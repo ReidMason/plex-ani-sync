@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/ReidMason/plex-ani-sync/internal/anilisttest"
+	"github.com/ReidMason/plex-ani-sync/internal/datasettest"
+	"github.com/ReidMason/plex-ani-sync/internal/plexservertest"
 )
 
 type applyItem struct {
@@ -41,6 +43,11 @@ func (r applyResponse) result(anilistID int64) applyResult {
 func (b *browser) applySync(items ...applyItem) (int, applyResponse) {
 	b.t.Helper()
 	b.app.clock.Advance(time.Minute)
+	return b.applySyncWithoutAdvancing(items...)
+}
+
+func (b *browser) applySyncWithoutAdvancing(items ...applyItem) (int, applyResponse) {
+	b.t.Helper()
 	payload, _ := json.Marshal(map[string]any{"items": items})
 	req, _ := http.NewRequest(http.MethodPost, b.app.URL+"/api/sync/apply", bytes.NewReader(payload))
 	req.Header.Set("Content-Type", "application/json")
@@ -263,6 +270,36 @@ func TestApplyValidationDoesNotFetchUncachedMetadataFromAniList(t *testing.T) {
 
 	if status != http.StatusOK || out.result(99).Result != "synced" || p.anilist.Requests()-before != 1 {
 		t.Errorf("status %d %+v, requests %d, want only the write", status, out, p.anilist.Requests()-before)
+	}
+}
+
+func TestApplyWaitsOutAMetadataFetchThatTakesTheSlotMeanwhile(t *testing.T) {
+	t.Parallel()
+	p, b := authorisedSetup(t, withAniListRequestsPerMinute(120), withFribb(datasettest.FribbEntry{AniDBID: 1, AniListID: 11, TVDBID: 77, Season: tvdb(1), Type: "TV"}))
+	p.anilist.Set(anilisttest.Media{ID: 11, Episodes: ptr(12)})
+	p.plexServer.AddEpisode("2", plexservertest.Episode{Show: "Slow", Season: 1, Number: 1, Title: "x"})
+	p.plexServer.SetShowGUIDs("2", "Slow", "tvdb://77")
+	selectAnime(b, p.plexServer)
+	authorisedOnList(p, b)
+	type reply struct {
+		status int
+		out    applyResponse
+	}
+	done := make(chan reply)
+	go func() {
+		status, out := b.applySyncWithoutAdvancing(applyItem{AniListID: 10, Status: "CURRENT", Progress: 4})
+		done <- reply{status, out}
+	}()
+
+	time.Sleep(100 * time.Millisecond)
+	b.mappedShows()
+	p.clock.Advance(500 * time.Millisecond)
+	time.Sleep(600 * time.Millisecond)
+	p.clock.Advance(500 * time.Millisecond)
+	got := <-done
+
+	if got.status != http.StatusOK || got.out.result(10).Result != "synced" || p.anilist.Writes() != 1 {
+		t.Errorf("status %d %+v, writes %d", got.status, got.out, p.anilist.Writes())
 	}
 }
 
