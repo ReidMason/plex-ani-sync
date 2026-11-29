@@ -50,9 +50,16 @@ type cachedMedia struct {
 
 // mediaFor serves cached rows, including stale ones, and queues stale IDs for the background worker.
 func (c *aniListCache) mediaFor(ctx context.Context, ids []int) map[int]anilist.Media {
-	out := map[int]anilist.Media{}
+	out, fresh := c.cachedMedia(ctx, ids)
+	c.enqueue(slices.DeleteFunc(slices.Clone(ids), func(id int) bool { return fresh[id] }))
+	return out
+}
+
+// cachedMedia reads the cache without queueing fetches; fresh marks IDs within the TTL.
+func (c *aniListCache) cachedMedia(ctx context.Context, ids []int) (media map[int]anilist.Media, fresh map[int]bool) {
+	media, fresh = map[int]anilist.Media{}, map[int]bool{}
 	if len(ids) == 0 {
-		return out
+		return media, fresh
 	}
 	wanted := make([]int64, len(ids))
 	for i, id := range ids {
@@ -63,17 +70,15 @@ func (c *aniListCache) mediaFor(ctx context.Context, ids []int) map[int]anilist.
 		c.logger.Warn("could not read anilist cache", "error", err)
 	}
 	now := c.clock.Now()
-	fresh := map[int]bool{}
 	for _, row := range rows {
 		id := int(row.AnilistID)
 		fresh[id] = now.Sub(row.FetchedAt.Time) < c.ttl
 		if row.Missing {
 			continue
 		}
-		out[id] = anilist.Media{ID: id, Episodes: optionalInt(row.Episodes), TitleRomaji: row.TitleRomaji, TitleEnglish: row.TitleEnglish}
+		media[id] = anilist.Media{ID: id, Episodes: optionalInt(row.Episodes), TitleRomaji: row.TitleRomaji, TitleEnglish: row.TitleEnglish}
 	}
-	c.enqueue(slices.DeleteFunc(slices.Clone(ids), func(id int) bool { return fresh[id] }))
-	return out
+	return media, fresh
 }
 
 func (c *aniListCache) enqueue(ids []int) {

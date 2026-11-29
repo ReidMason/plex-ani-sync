@@ -213,6 +213,7 @@ type envelope struct {
 	Errors []struct {
 		Message string `json:"message"`
 		Status  int    `json:"status"`
+		Path    []any  `json:"path"`
 	} `json:"errors"`
 }
 
@@ -225,6 +226,11 @@ func (c *Client) sendAs(ctx context.Context, token, q string, vars map[string]an
 	if err := c.reserve(); err != nil {
 		return nil, err
 	}
+	return c.sendReserved(ctx, token, q, vars)
+}
+
+// sendReserved sends a request whose slot the caller already holds.
+func (c *Client) sendReserved(ctx context.Context, token, q string, vars map[string]any) (*envelope, error) {
 	env, err := c.post(ctx, token, q, vars)
 	var limited *rateLimitedError
 	switch {
