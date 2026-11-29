@@ -74,5 +74,9 @@ The number of an Entry's Episodes that are Watched, counted across every Season 
 _Avoid_: Position, last episode
 
 **Sync Plan**:
-The changes a sync would make to a User's Tracker, each with the Entry's current and proposed state and a reason, plus the Shows skipped and why. It is computed on request and never applied.
+The changes a sync would make to a User's Tracker, each with the Entry's current and proposed state and a reason, plus the Shows skipped and why. It is computed on request; the User then chooses which of its changes to Sync.
 _Avoid_: Diff, preview
+
+**Sync**:
+Writing a chosen change from a Sync Plan to the User's Authorised Tracker, one Entry or many at once. Each Entry succeeds or fails on its own.
+_Avoid_: Push, apply
