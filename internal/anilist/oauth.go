@@ -60,7 +60,7 @@ func (o OAuth) Exchange(ctx context.Context, code string) (string, error) {
 
 // Viewer returns the username of the account token belongs to, or ErrUnauthorised.
 func (c *Client) Viewer(ctx context.Context, token string) (string, error) {
-	env, err := c.sendAs(ctx, token, viewerQuery, nil)
+	env, err := c.send(ctx, interactive, token, viewerQuery, nil)
 	if err != nil {
 		return "", err
 	}

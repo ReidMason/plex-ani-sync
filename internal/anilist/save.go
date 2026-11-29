@@ -5,19 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 )
 
-const (
-	// SaveChunkSize is how many entries one write request carries.
-	SaveChunkSize = 25
-
-	// maxPacingWait is the longest gap worth sleeping through; a longer pause is throttling the caller should be told about.
-	maxPacingWait = 5 * time.Second
-
-	// maxReserveAttempts bounds how often a write loses its slot to another caller before reporting throttling.
-	maxReserveAttempts = 3
-)
+// SaveChunkSize is how many entries one write request carries.
+const SaveChunkSize = 25
 
 // SaveEntry is the status and progress to write for one Entry on the User's list.
 type SaveEntry struct {
@@ -47,43 +38,17 @@ func (c *Client) SaveEntries(ctx context.Context, token string, entries []SaveEn
 		var throttled *ThrottledError
 		switch {
 		case err == nil:
+		case errors.Is(err, errNotSent) && ctx.Err() != nil:
+			return append(outcomes, notAttempted(entries[start:])...), ctx.Err()
 		case errors.Is(err, ErrUnauthorised):
 			return nil, err
 		case errors.As(err, &throttled):
-			for _, e := range entries[start:] {
-				outcomes = append(outcomes, SaveOutcome{MediaID: e.MediaID, Err: ErrNotAttempted})
-			}
-			return outcomes, err
+			return append(outcomes, notAttempted(entries[start:])...), err
 		default:
 			// saveChunk folds every other error into per-entry outcomes, so there is nothing more to report.
 		}
 	}
 	return outcomes, nil
-}
-
-// reserveForWrite claims a slot, sleeping through short pauses such as another caller taking the slot first; a longer pause is returned as throttling.
-func (c *Client) reserveForWrite(ctx context.Context) error {
-	for attempt := 0; ; attempt++ {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		err := c.reserve()
-		var throttled *ThrottledError
-		if err == nil || !errors.As(err, &throttled) {
-			return err
-		}
-		wait := throttled.Until.Sub(c.now())
-		if wait > maxPacingWait || attempt >= maxReserveAttempts {
-			return err
-		}
-		timer := time.NewTimer(max(wait, 0))
-		select {
-		case <-timer.C:
-		case <-ctx.Done():
-			timer.Stop()
-			return ctx.Err()
-		}
-	}
 }
 
 func (c *Client) saveChunk(ctx context.Context, token string, chunk []SaveEntry) ([]SaveOutcome, error) {
@@ -97,18 +62,12 @@ func (c *Client) saveChunk(ctx context.Context, token string, chunk []SaveEntry)
 		vars[fmt.Sprintf("progress%d", i)] = e.Progress
 	}
 	q := "mutation (" + strings.Join(decl, ", ") + ") { " + strings.Join(fields, " ") + " }"
-	if err := c.reserveForWrite(ctx); err != nil {
-		if isThrottled(err) {
-			return nil, err
-		}
-		return failAll(chunk, "AniList did not respond"), nil
-	}
-	env, err := c.sendReserved(ctx, token, q, vars)
+	env, err := c.send(ctx, interactive, token, q, vars)
 	var limited *rateLimitedError
 	switch {
 	case errors.As(err, &limited):
 		return nil, &ThrottledError{Until: c.now().Add(limited.retryAfter)}
-	case err != nil && (errors.Is(err, ErrUnauthorised) || isThrottled(err)):
+	case err != nil && (errors.Is(err, ErrUnauthorised) || errors.Is(err, errNotSent) || isThrottled(err)):
 		return nil, err
 	case err != nil:
 		return failAll(chunk, "AniList did not respond"), nil
@@ -139,6 +98,14 @@ func failAll(chunk []SaveEntry, reason string) []SaveOutcome {
 	out := make([]SaveOutcome, len(chunk))
 	for i, e := range chunk {
 		out[i] = SaveOutcome{MediaID: e.MediaID, Err: errors.New(reason)}
+	}
+	return out
+}
+
+func notAttempted(entries []SaveEntry) []SaveOutcome {
+	out := make([]SaveOutcome, len(entries))
+	for i, e := range entries {
+		out[i] = SaveOutcome{MediaID: e.MediaID, Err: ErrNotAttempted}
 	}
 	return out
 }

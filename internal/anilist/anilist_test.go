@@ -207,3 +207,59 @@ func TestUserListSharesTheThrottleGate(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func newWaiting(t *testing.T, wait func(context.Context, time.Duration) error) (*anilist.Client, *int) {
+	t.Helper()
+	requests := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		_, _ = w.Write([]byte(`{"data":{"MediaListCollection":{"lists":[]},"m0":{"id":1}}}`))
+	}))
+	t.Cleanup(srv.Close)
+	clock := &fakeClock{now: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+	c := anilist.New(anilist.Options{URL: srv.URL, HTTP: srv.Client(), Now: clock.Now, Wait: wait, RequestsPerMinute: 30})
+	return c, &requests
+}
+
+func TestRequestCancelledAsItsSlotArrivesIsNotSent(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(context.Background())
+	c, requests := newWaiting(t, func(context.Context, time.Duration) error {
+		cancel()
+		return nil
+	})
+	if _, err := c.UserList(context.Background(), "demo"); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := c.UserList(ctx, "demo")
+
+	if !errors.Is(err, context.Canceled) || *requests != 1 {
+		t.Errorf("err = %v, requests = %d", err, *requests)
+	}
+}
+
+func TestSaveCancelledMidBatchReportsTheRestNotAttempted(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(context.Background())
+	c, requests := newWaiting(t, func(ctx context.Context, _ time.Duration) error {
+		cancel()
+		return ctx.Err()
+	})
+	var entries []anilist.SaveEntry
+	for id := 1; id <= 60; id++ {
+		entries = append(entries, anilist.SaveEntry{MediaID: id, Status: "CURRENT", Progress: 1})
+	}
+
+	outcomes, err := c.SaveEntries(ctx, "token", entries)
+
+	notAttempted := 0
+	for _, o := range outcomes {
+		if errors.Is(o.Err, anilist.ErrNotAttempted) {
+			notAttempted++
+		}
+	}
+	if !errors.Is(err, context.Canceled) || len(outcomes) != 60 || notAttempted != 35 || *requests != 1 {
+		t.Errorf("err = %v, outcomes = %d, not attempted = %d, requests = %d", err, len(outcomes), notAttempted, *requests)
+	}
+}

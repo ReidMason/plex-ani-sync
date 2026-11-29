@@ -55,27 +55,34 @@ type Options struct {
 	URL  string
 	HTTP *http.Client
 	// Now defaults to time.Now.
-	Now func() time.Time
+	Now  func() time.Time
+	Wait func(ctx context.Context, d time.Duration) error
 	// RequestsPerMinute spaces requests evenly; zero means no spacing.
 	RequestsPerMinute int
 }
 
-// Client shares one pause gate across every request, so a 429 holds back all callers.
+// Client shares one dispatcher across every request, so a 429 holds back all callers.
 type Client struct {
 	url     string
 	http    *http.Client
 	now     func() time.Time
+	wait    func(ctx context.Context, d time.Duration) error
 	spacing time.Duration
 
-	mu            sync.Mutex
-	nextAllowedAt time.Time
-	failures      int
+	mu          sync.Mutex
+	nextSlot    time.Time
+	queue       []*waiter
+	pausedUntil time.Time
+	failures    int
 }
 
 func New(o Options) *Client {
-	c := &Client{url: o.URL, http: o.HTTP, now: o.Now}
+	c := &Client{url: o.URL, http: o.HTTP, now: o.Now, wait: o.Wait}
 	if c.now == nil {
 		c.now = time.Now
+	}
+	if c.wait == nil {
+		c.wait = Sleep
 	}
 	if o.RequestsPerMinute > 0 {
 		c.spacing = time.Minute / time.Duration(o.RequestsPerMinute)
@@ -83,23 +90,11 @@ func New(o Options) *Client {
 	return c
 }
 
-// reserve claims the next request slot, or reports when AniList may be called again.
-func (c *Client) reserve() error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	now := c.now()
-	if now.Before(c.nextAllowedAt) {
-		return &ThrottledError{Until: c.nextAllowedAt}
-	}
-	c.nextAllowedAt = now.Add(c.spacing)
-	return nil
-}
-
 func (c *Client) pauseFor(d time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if until := c.now().Add(d); until.After(c.nextAllowedAt) {
-		c.nextAllowedAt = until
+	if until := c.now().Add(d); until.After(c.pausedUntil) {
+		c.pausedUntil = until
 	}
 }
 
@@ -132,7 +127,7 @@ func (c *Client) Fetch(ctx context.Context, ids []int) ([]Media, error) {
 	if len(ids) > MaxBatch {
 		return nil, fmt.Errorf("anilist: %d ids exceeds batch size %d", len(ids), MaxBatch)
 	}
-	env, err := c.send(ctx, query, map[string]any{"ids": ids, "perPage": MaxBatch})
+	env, err := c.send(ctx, background, "", query, map[string]any{"ids": ids, "perPage": MaxBatch})
 	if err != nil {
 		return nil, err
 	}
@@ -163,7 +158,7 @@ func (c *Client) Fetch(ctx context.Context, ids []int) ([]Media, error) {
 
 // UserList reads a public user's anime list; it returns ErrUserNotFound or ErrPrivateList when it can't.
 func (c *Client) UserList(ctx context.Context, username string) ([]ListEntry, error) {
-	env, err := c.send(ctx, userListQuery, map[string]any{"name": username})
+	env, err := c.send(ctx, interactive, "", userListQuery, map[string]any{"name": username})
 	if err != nil {
 		return nil, err
 	}
@@ -218,19 +213,10 @@ type envelope struct {
 }
 
 // GraphQL errors come back in the envelope, not as an error.
-func (c *Client) send(ctx context.Context, q string, vars map[string]any) (*envelope, error) {
-	return c.sendAs(ctx, "", q, vars)
-}
-
-func (c *Client) sendAs(ctx context.Context, token, q string, vars map[string]any) (*envelope, error) {
-	if err := c.reserve(); err != nil {
+func (c *Client) send(ctx context.Context, l lane, token, q string, vars map[string]any) (*envelope, error) {
+	if err := c.acquire(ctx, l); err != nil {
 		return nil, err
 	}
-	return c.sendReserved(ctx, token, q, vars)
-}
-
-// sendReserved sends a request whose slot the caller already holds.
-func (c *Client) sendReserved(ctx context.Context, token, q string, vars map[string]any) (*envelope, error) {
 	env, err := c.post(ctx, token, q, vars)
 	var limited *rateLimitedError
 	switch {

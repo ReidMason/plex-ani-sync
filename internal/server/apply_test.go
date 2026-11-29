@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -64,15 +65,55 @@ func (b *browser) applySyncWithoutAdvancing(items ...applyItem) (int, applyRespo
 	return resp.StatusCode, out
 }
 
+type applyReply struct {
+	status int
+	out    applyResponse
+}
+
+func (b *browser) applySyncInBackground(ctx context.Context, items ...applyItem) <-chan applyReply {
+	done := make(chan applyReply, 1)
+	go func() {
+		payload, _ := json.Marshal(map[string]any{"items": items})
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, b.app.URL+"/api/sync/apply", bytes.NewReader(payload))
+		req.Header.Set("Content-Type", "application/json")
+		for _, c := range b.cookies {
+			req.AddCookie(c)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			done <- applyReply{}
+			return
+		}
+		defer resp.Body.Close()
+		var out applyResponse
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		done <- applyReply{resp.StatusCode, out}
+	}()
+	return done
+}
+
+// applySyncSteppingClock advances the fake clock to each slot the request queues for.
+func (b *browser) applySyncSteppingClock(items ...applyItem) (int, applyResponse) {
+	b.t.Helper()
+	done := b.applySyncInBackground(context.Background(), items...)
+	stop := make(chan struct{})
+	stepped := make(chan struct{})
+	go func() {
+		defer close(stepped)
+		b.app.clock.RunUntil(stop)
+	}()
+	reply := <-done
+	close(stop)
+	<-stepped
+	return reply.status, reply.out
+}
+
 func authorisedSetup(t *testing.T, opts ...appOption) (*app, *browser) {
 	t.Helper()
 	p := startApp(t, append([]appOption{withAniListCredentials()}, opts...)...)
 	b, _ := animeSetup(t, p)
 	return p, b
 }
-
-// noPacing exceeds the nanoseconds in a minute, so the client's request spacing rounds down to zero.
-const noPacing = 2 * int(time.Minute)
 
 func authorisedOnList(p *app, b *browser, list ...anilisttest.ListEntry) {
 	p.anilist.SetUserList("alice_anime", list...)
@@ -168,14 +209,14 @@ func TestOneFailingEntryDoesNotStopTheOthersInItsRequest(t *testing.T) {
 
 func TestApplySendsLargeBatchesInChunks(t *testing.T) {
 	t.Parallel()
-	p, b := authorisedSetup(t, withAniListRequestsPerMinute(noPacing))
+	p, b := authorisedSetup(t)
 	authorisedOnList(p, b)
 	var items []applyItem
 	for id := 1; id <= 60; id++ {
 		items = append(items, applyItem{AniListID: int64(id), Status: "CURRENT", Progress: 1})
 	}
 
-	status, out := b.applySync(items...)
+	status, out := b.applySyncSteppingClock(items...)
 
 	synced := 0
 	for _, r := range out.Results {
@@ -190,7 +231,7 @@ func TestApplySendsLargeBatchesInChunks(t *testing.T) {
 
 func TestThrottlingLeavesTheRestOfTheBatchNotAttempted(t *testing.T) {
 	t.Parallel()
-	p, b := authorisedSetup(t, withAniListRequestsPerMinute(noPacing))
+	p, b := authorisedSetup(t)
 	authorisedOnList(p, b)
 	p.anilist.ThrottleWritesAfter(1, 90)
 	var items []applyItem
@@ -198,7 +239,7 @@ func TestThrottlingLeavesTheRestOfTheBatchNotAttempted(t *testing.T) {
 		items = append(items, applyItem{AniListID: int64(id), Status: "CURRENT", Progress: 1})
 	}
 
-	status, out := b.applySync(items...)
+	status, out := b.applySyncSteppingClock(items...)
 
 	counts := map[string]int{}
 	for _, r := range out.Results {
@@ -273,33 +314,128 @@ func TestApplyValidationDoesNotFetchUncachedMetadataFromAniList(t *testing.T) {
 	}
 }
 
+func TestApplyWaitsForItsSlotInsteadOfBeingRefused(t *testing.T) {
+	t.Parallel()
+	p, b := authorisedSetup(t)
+	authorisedOnList(p, b)
+	done := b.applySyncInBackground(context.Background(), applyItem{AniListID: 10, Status: "CURRENT", Progress: 4})
+
+	p.clock.AwaitWaiting(t, 1)
+	queuedWrites := p.anilist.Writes()
+	p.clock.Advance(2 * time.Second)
+	got := <-done
+
+	if queuedWrites != 0 || got.status != http.StatusOK || got.out.result(10).Result != "synced" || p.anilist.Writes() != 1 {
+		t.Errorf("writes while queued %d, status %d %+v, writes %d", queuedWrites, got.status, got.out, p.anilist.Writes())
+	}
+}
+
 func TestApplyWaitsOutAMetadataFetchThatTakesTheSlotMeanwhile(t *testing.T) {
 	t.Parallel()
-	p, b := authorisedSetup(t, withAniListRequestsPerMinute(120), withFribb(datasettest.FribbEntry{AniDBID: 1, AniListID: 11, TVDBID: 77, Season: tvdb(1), Type: "TV"}))
+	p, b := authorisedSetup(t, withFribb(datasettest.FribbEntry{AniDBID: 1, AniListID: 11, TVDBID: 77, Season: tvdb(1), Type: "TV"}))
 	p.anilist.Set(anilisttest.Media{ID: 11, Episodes: ptr(12)})
 	p.plexServer.AddEpisode("2", plexservertest.Episode{Show: "Slow", Season: 1, Number: 1, Title: "x"})
 	p.plexServer.SetShowGUIDs("2", "Slow", "tvdb://77")
 	selectAnime(b, p.plexServer)
 	authorisedOnList(p, b)
-	type reply struct {
-		status int
-		out    applyResponse
-	}
-	done := make(chan reply)
-	go func() {
-		status, out := b.applySyncWithoutAdvancing(applyItem{AniListID: 10, Status: "CURRENT", Progress: 4})
-		done <- reply{status, out}
-	}()
-
-	time.Sleep(100 * time.Millisecond)
+	p.clock.Advance(time.Minute)
 	b.mappedShows()
-	p.clock.Advance(500 * time.Millisecond)
-	time.Sleep(600 * time.Millisecond)
-	p.clock.Advance(500 * time.Millisecond)
+	p.drainAniList()
+	before := p.anilist.Requests()
+
+	done := b.applySyncInBackground(context.Background(), applyItem{AniListID: 10, Status: "CURRENT", Progress: 4})
+	p.clock.AwaitWaiting(t, 1)
+	p.clock.Advance(2 * time.Second)
 	got := <-done
 
-	if got.status != http.StatusOK || got.out.result(10).Result != "synced" || p.anilist.Writes() != 1 {
-		t.Errorf("status %d %+v, writes %d", got.status, got.out, p.anilist.Writes())
+	if got.status != http.StatusOK || got.out.result(10).Result != "synced" || p.anilist.Writes() != 1 || p.anilist.Requests() != before+1 {
+		t.Errorf("status %d %+v, writes %d, requests %d -> %d", got.status, got.out, p.anilist.Writes(), before, p.anilist.Requests())
+	}
+}
+
+func TestApplyBeyondTheWaitCapIsThrottledWithoutSending(t *testing.T) {
+	t.Parallel()
+	p, b := authorisedSetup(t, withAniListRequestsPerMinute(1))
+	authorisedOnList(p, b)
+
+	status, out := b.applySyncWithoutAdvancing(applyItem{AniListID: 10, Status: "CURRENT", Progress: 4})
+
+	if status != http.StatusOK || out.result(10).Result != "not_attempted" || !out.Until.After(p.clock.Now().Add(30*time.Second)) || p.anilist.Writes() != 0 {
+		t.Errorf("status %d %+v, writes %d", status, out, p.anilist.Writes())
+	}
+}
+
+func TestApplyWaitsThroughAShortAniListPause(t *testing.T) {
+	t.Parallel()
+	p, b := authorisedSetup(t)
+	authorisedOnList(p, b)
+	p.anilist.FailWithRetryAfter(http.StatusTooManyRequests, 10)
+	b.syncNow()
+	p.anilist.FailWith(0)
+	writes := p.anilist.Writes()
+
+	done := b.applySyncInBackground(context.Background(), applyItem{AniListID: 10, Status: "CURRENT", Progress: 4})
+	p.clock.AwaitWaiting(t, 1)
+	p.clock.Advance(10 * time.Second)
+	got := <-done
+
+	if got.status != http.StatusOK || got.out.result(10).Result != "synced" || p.anilist.Writes() != writes+1 {
+		t.Errorf("status %d %+v, writes %d -> %d", got.status, got.out, writes, p.anilist.Writes())
+	}
+}
+
+func TestApplyDuringALongAniListPauseFailsFastWithItsEndTime(t *testing.T) {
+	t.Parallel()
+	p, b := authorisedSetup(t)
+	authorisedOnList(p, b)
+	p.anilist.FailWithRetryAfter(http.StatusTooManyRequests, 120)
+	b.syncNow()
+	pauseEnd := p.clock.Now().Add(120 * time.Second)
+	p.anilist.FailWith(0)
+	writes := p.anilist.Writes()
+	p.clock.Advance(5 * time.Second)
+
+	status, out := b.applySyncWithoutAdvancing(applyItem{AniListID: 10, Status: "CURRENT", Progress: 4})
+
+	if status != http.StatusOK || out.result(10).Result != "not_attempted" || !out.Until.Equal(pauseEnd) || p.anilist.Writes() != writes {
+		t.Errorf("status %d %+v, until want %v, writes %d -> %d", status, out, pauseEnd, writes, p.anilist.Writes())
+	}
+}
+
+func TestApplyWaitsThroughAShortFailureBackoff(t *testing.T) {
+	t.Parallel()
+	p, b := authorisedSetup(t)
+	authorisedOnList(p, b)
+	p.anilist.FailWith(http.StatusInternalServerError)
+	b.syncNow()
+	p.anilist.FailWith(0)
+	writes := p.anilist.Writes()
+
+	done := b.applySyncInBackground(context.Background(), applyItem{AniListID: 10, Status: "CURRENT", Progress: 4})
+	p.clock.AwaitWaiting(t, 1)
+	p.clock.Advance(time.Minute)
+	got := <-done
+
+	if got.status != http.StatusOK || got.out.result(10).Result != "synced" || p.anilist.Writes() != writes+1 {
+		t.Errorf("status %d %+v, writes %d -> %d", got.status, got.out, writes, p.anilist.Writes())
+	}
+}
+
+func TestApplyCancelledWhileQueuedIsNeverSent(t *testing.T) {
+	t.Parallel()
+	p, b := authorisedSetup(t)
+	authorisedOnList(p, b)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := b.applySyncInBackground(ctx, applyItem{AniListID: 10, Status: "CURRENT", Progress: 4})
+	p.clock.AwaitWaiting(t, 1)
+
+	cancel()
+	<-done
+	p.clock.AwaitWaiting(t, 0)
+	p.clock.Advance(time.Minute)
+
+	if p.anilist.Writes() != 0 {
+		t.Errorf("writes = %d, want the cancelled request dropped", p.anilist.Writes())
 	}
 }
 
@@ -311,5 +447,174 @@ func TestApplyRequiresASession(t *testing.T) {
 
 	if status != http.StatusUnauthorized {
 		t.Errorf("status %d", status)
+	}
+}
+
+func unmappedShowNeedingMetadata(t *testing.T) (*app, *browser) {
+	t.Helper()
+	p, b := authorisedSetup(t, withFribb(datasettest.FribbEntry{AniDBID: 1, AniListID: 11, TVDBID: 77, Season: tvdb(1), Type: "TV"}))
+	p.anilist.Set(anilisttest.Media{ID: 11, Episodes: ptr(12)})
+	p.plexServer.AddEpisode("2", plexservertest.Episode{Show: "Slow", Season: 1, Number: 1, Title: "x"})
+	p.plexServer.SetShowGUIDs("2", "Slow", "tvdb://77")
+	selectAnime(b, p.plexServer)
+	authorisedOnList(p, b)
+	return p, b
+}
+
+func TestApplyWriteIsSentBeforeAQueuedBackgroundFetch(t *testing.T) {
+	t.Parallel()
+	p, b := unmappedShowNeedingMetadata(t)
+	done := b.applySyncInBackground(context.Background(), applyItem{AniListID: 10, Status: "CURRENT", Progress: 4})
+	p.clock.AwaitWaiting(t, 1)
+	before := p.anilist.Requests()
+
+	b.mappedShows()
+	p.drainAniList()
+	duringQueue := p.anilist.Requests() - before
+	p.clock.Advance(2 * time.Second)
+	got := <-done
+	writesAfterSlot := p.anilist.Writes()
+	p.clock.Advance(2 * time.Second)
+	p.drainAniList()
+
+	if duringQueue != 0 || got.out.result(10).Result != "synced" || writesAfterSlot != 1 || p.anilist.Requests() != before+2 {
+		t.Errorf("requests while write queued %d, %+v, writes %d, requests %d", duringQueue, got.out, writesAfterSlot, p.anilist.Requests()-before)
+	}
+}
+
+func TestBackgroundFetchProceedsWhenNoInteractiveRequestIsWaiting(t *testing.T) {
+	t.Parallel()
+	p, b := unmappedShowNeedingMetadata(t)
+	p.clock.Advance(time.Minute)
+	before := p.anilist.Requests()
+
+	b.mappedShows()
+	p.drainAniList()
+
+	if p.anilist.Requests() != before+1 {
+		t.Errorf("requests %d -> %d, want the background fetch sent", before, p.anilist.Requests())
+	}
+}
+
+func TestInteractiveRequestsAreSentInArrivalOrder(t *testing.T) {
+	t.Parallel()
+	p, alice := authorisedSetup(t)
+	bob := p.signedIn("sub-bob", "Bob")
+	p.anilist.SetUserList("bob_anime")
+	p.anilist.ApproveAs("bob_anime")
+	bob.authorise()
+	authorisedOnList(p, alice)
+
+	first := alice.applySyncInBackground(context.Background(), applyItem{AniListID: 10, Status: "CURRENT", Progress: 1})
+	p.clock.AwaitWaiting(t, 1)
+	second := bob.applySyncInBackground(context.Background(), applyItem{AniListID: 12, Status: "CURRENT", Progress: 2})
+	p.clock.AwaitWaiting(t, 2)
+	p.clock.Advance(2 * time.Second)
+	r1 := <-first
+	writesAfterFirstSlot := p.anilist.Writes()
+	p.clock.Advance(2 * time.Second)
+	r2 := <-second
+
+	if writesAfterFirstSlot != 1 || r1.out.result(10).Result != "synced" || r2.out.result(12).Result != "synced" || p.anilist.Writes() != 2 {
+		t.Errorf("writes after first slot %d, %+v, %+v", writesAfterFirstSlot, r1.out, r2.out)
+	}
+}
+
+func within(t *testing.T, done <-chan applyReply) (applyReply, bool) {
+	t.Helper()
+	select {
+	case got := <-done:
+		return got, true
+	case <-time.After(2 * time.Second):
+		return applyReply{}, false
+	}
+}
+
+func (a *app) drainQueued(pending ...<-chan applyReply) {
+	stop := make(chan struct{})
+	stepped := make(chan struct{})
+	go func() {
+		defer close(stepped)
+		a.clock.RunUntil(stop)
+	}()
+	for _, done := range pending {
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+		}
+	}
+	close(stop)
+	<-stepped
+}
+
+func TestQueuedApplyKeepsArrivalOrderThroughAPause(t *testing.T) {
+	t.Parallel()
+	p, alice := authorisedSetup(t)
+	bob := p.signedIn("sub-bob", "Bob")
+	p.anilist.SetUserList("bob_anime")
+	p.anilist.ApproveAs("bob_anime")
+	bob.authorise()
+	authorisedOnList(p, alice)
+	p.anilist.ThrottleWritesAfter(0, 10)
+	first := alice.applySyncInBackground(context.Background(), applyItem{AniListID: 10, Status: "CURRENT", Progress: 1})
+	p.clock.AwaitWaiting(t, 1)
+	second := bob.applySyncInBackground(context.Background(), applyItem{AniListID: 12, Status: "CURRENT", Progress: 2})
+	p.clock.AwaitWaiting(t, 2)
+
+	p.clock.Advance(2 * time.Second)
+	<-first
+	p.anilist.ThrottleWritesAfter(1000, 10)
+	p.clock.Advance(time.Second)
+	late := alice.applySyncInBackground(context.Background(), applyItem{AniListID: 14, Status: "CURRENT", Progress: 3})
+	p.clock.AwaitWaiting(t, 2)
+	p.clock.Advance(2 * time.Second)
+	p.clock.AwaitWaiting(t, 2)
+	p.clock.Advance(7 * time.Second)
+
+	got, ok := within(t, second)
+	if !ok {
+		defer p.drainQueued(second, late)
+	} else {
+		defer p.drainQueued(late)
+	}
+	if !ok || got.out.result(12).Result != "synced" || p.anilist.Writes() != 2 {
+		t.Errorf("earlier request sent first: %v, %+v, writes %d", ok, got.out, p.anilist.Writes())
+	}
+}
+
+func TestCancellingAQueuedApplyFreesItsSlotForTheOnesBehindIt(t *testing.T) {
+	t.Parallel()
+	p, alice := authorisedSetup(t)
+	bob := p.signedIn("sub-bob", "Bob")
+	p.anilist.SetUserList("bob_anime")
+	p.anilist.ApproveAs("bob_anime")
+	bob.authorise()
+	carol := p.signedIn("sub-carol", "Carol")
+	p.anilist.SetUserList("carol_anime")
+	p.anilist.ApproveAs("carol_anime")
+	carol.authorise()
+	authorisedOnList(p, alice)
+	first := alice.applySyncInBackground(context.Background(), applyItem{AniListID: 10, Status: "CURRENT", Progress: 1})
+	p.clock.AwaitWaiting(t, 1)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancelled := bob.applySyncInBackground(ctx, applyItem{AniListID: 12, Status: "CURRENT", Progress: 2})
+	p.clock.AwaitWaiting(t, 2)
+	third := carol.applySyncInBackground(context.Background(), applyItem{AniListID: 14, Status: "CURRENT", Progress: 3})
+	p.clock.AwaitWaiting(t, 3)
+
+	cancel()
+	<-cancelled
+	p.clock.AwaitWaiting(t, 2)
+	p.clock.Advance(2 * time.Second)
+	<-first
+	p.clock.AwaitWaiting(t, 1)
+	p.clock.Advance(2 * time.Second)
+
+	got, ok := within(t, third)
+	if !ok {
+		defer p.drainQueued(third)
+	}
+	if !ok || got.out.result(14).Result != "synced" || p.anilist.Writes() != 2 {
+		t.Errorf("third sent in the cancelled slot: %v, %+v, writes %d", ok, got.out, p.anilist.Writes())
 	}
 }

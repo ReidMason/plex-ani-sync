@@ -35,6 +35,12 @@ type fakeClock struct {
 	mu      sync.Mutex
 	now     time.Time
 	tickers map[*fakeTicker]struct{}
+	waiters map[*fakeWaiter]struct{}
+}
+
+type fakeWaiter struct {
+	until time.Time
+	done  chan struct{}
 }
 
 type fakeTicker struct {
@@ -44,7 +50,7 @@ type fakeTicker struct {
 }
 
 func newFakeClock() *fakeClock {
-	return &fakeClock{now: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), tickers: map[*fakeTicker]struct{}{}}
+	return &fakeClock{now: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), tickers: map[*fakeTicker]struct{}{}, waiters: map[*fakeWaiter]struct{}{}}
 }
 
 func (c *fakeClock) Now() time.Time {
@@ -65,6 +71,65 @@ func (c *fakeClock) Every(d time.Duration, fn func()) func() {
 	}
 }
 
+func (c *fakeClock) Wait(ctx context.Context, d time.Duration) error {
+	c.mu.Lock()
+	w := &fakeWaiter{until: c.now.Add(d), done: make(chan struct{})}
+	c.waiters[w] = struct{}{}
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		delete(c.waiters, w)
+		c.mu.Unlock()
+	}()
+	select {
+	case <-w.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (c *fakeClock) Waiting() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.waiters)
+}
+
+func (c *fakeClock) AwaitWaiting(t *testing.T, n int) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for c.Waiting() != n {
+		if time.Now().After(deadline) {
+			t.Fatalf("waiting callers = %d, want %d", c.Waiting(), n)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func (c *fakeClock) RunUntil(done <-chan struct{}) {
+	for {
+		select {
+		case <-done:
+			return
+		default:
+		}
+		c.mu.Lock()
+		var next time.Time
+		for w := range c.waiters {
+			if next.IsZero() || w.until.Before(next) {
+				next = w.until
+			}
+		}
+		now := c.now
+		c.mu.Unlock()
+		if next.IsZero() {
+			time.Sleep(time.Millisecond)
+			continue
+		}
+		c.Advance(max(next.Sub(now), 0))
+	}
+}
+
 // Advance moves time forward by d; like time.Ticker, a ticker that fell several periods behind fires once.
 func (c *fakeClock) Advance(d time.Duration) {
 	c.mu.Lock()
@@ -77,13 +142,18 @@ func (c *fakeClock) Advance(d time.Duration) {
 		due = append(due, tk.fn)
 		tk.next = tk.next.Add((c.now.Sub(tk.next)/tk.period + 1) * tk.period)
 	}
+	for w := range c.waiters {
+		if !c.now.Before(w.until) {
+			delete(c.waiters, w)
+			close(w.done)
+		}
+	}
 	c.mu.Unlock()
 	for _, fn := range due {
 		fn()
 	}
 }
 
-// app is a running server wired to fakes for every external dependency.
 type app struct {
 	t          *testing.T
 	URL        string
