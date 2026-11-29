@@ -15,27 +15,70 @@ type Change = SyncPlan["changes"][number];
 
 function Plan({ plan, authorised }: { plan: SyncPlan; authorised: boolean }) {
   const [outcomes, setOutcomes] = useState<Record<number, ApplyResult>>({});
-  const [busy, setBusy] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const changes = plan.changes.filter((c) => outcomes[c.anilistId]?.result !== "synced");
+  const selectedCount = changes.filter((c) => selected.has(c.anilistId)).length;
+  const allSelected = changes.length > 0 && selectedCount === changes.length;
 
-  async function syncOne(c: Change) {
-    setBusy(c.anilistId);
+  function toggle(id: number) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }
+
+  function toggleAll() {
+    setSelected(allSelected ? new Set() : new Set(changes.map((c) => c.anilistId)));
+  }
+
+  async function sync(targets: Change[]) {
+    setBusy(true);
     setError(null);
     try {
-      const [result] = await applySync([{ anilistId: c.anilistId, status: c.proposed.status, progress: c.proposed.progress }]);
-      setOutcomes((prev) => ({ ...prev, [c.anilistId]: result }));
+      const results = await applySync(
+        targets.map((c) => ({ anilistId: c.anilistId, status: c.proposed.status, progress: c.proposed.progress })),
+      );
+      setOutcomes((prev) => {
+        const next = { ...prev };
+        for (const r of results) next[r.anilistId] = r;
+        return next;
+      });
+      setSelected((prev) => {
+        const next = new Set(prev);
+        for (const r of results) if (r.result !== "not_attempted") next.delete(r.anilistId);
+        return next;
+      });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Sync failed");
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   }
 
   return (
     <div className="flex flex-col gap-6">
       <section className="flex flex-col gap-2">
-        <h2 className="font-display text-lg font-semibold">Changes ({changes.length})</h2>
+        <div className="flex items-center justify-between gap-4">
+          <h2 className="font-display text-lg font-semibold">Changes ({changes.length})</h2>
+          {changes.length > 0 && (
+            <div className="flex items-center gap-4">
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={allSelected} disabled={!authorised || busy} onChange={toggleAll} />
+                Select all
+              </label>
+              <Button
+                size="sm"
+                disabled={!authorised || busy || selectedCount === 0}
+                onClick={() => sync(changes.filter((c) => selected.has(c.anilistId)))}
+              >
+                {busy ? "Syncing" : `Sync selected (${selectedCount})`}
+              </Button>
+            </div>
+          )}
+        </div>
         {!authorised && (
           <p className="text-sm text-muted-foreground">
             Syncing is disabled until you <a className="underline" href="/auth/anilist/start?return=settings">authorise AniList</a>.
@@ -50,8 +93,16 @@ function Plan({ plan, authorised }: { plan: SyncPlan; authorised: boolean }) {
               {changes.map((c) => {
                 const outcome = outcomes[c.anilistId];
                 return (
-                  <li key={c.anilistId} className="flex items-start justify-between gap-4 px-4 py-3">
-                    <div className="flex flex-col gap-1">
+                  <li key={c.anilistId} className="flex items-start gap-4 px-4 py-3">
+                    <input
+                      type="checkbox"
+                      className="mt-1"
+                      aria-label={`Select ${c.title}`}
+                      checked={selected.has(c.anilistId)}
+                      disabled={!authorised || busy}
+                      onChange={() => toggle(c.anilistId)}
+                    />
+                    <div className="flex flex-1 flex-col gap-1">
                       <p className="font-medium">
                         {c.title}
                         <span className="font-normal text-muted-foreground"> · {seasonLabel(c.seasons)}</span>
@@ -66,8 +117,8 @@ function Plan({ plan, authorised }: { plan: SyncPlan; authorised: boolean }) {
                         <p className="text-sm text-muted-foreground">Not sent because AniList is busy. Try again shortly.</p>
                       )}
                     </div>
-                    <Button size="sm" disabled={!authorised || busy !== null} onClick={() => syncOne(c)}>
-                      {busy === c.anilistId ? "Syncing" : "Sync"}
+                    <Button size="sm" disabled={!authorised || busy} onClick={() => sync([c])}>
+                      Sync
                     </Button>
                   </li>
                 );
