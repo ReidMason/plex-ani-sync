@@ -112,7 +112,6 @@ func (p *plexLink) applySync(w http.ResponseWriter, r *http.Request, s dbgen.Get
 	writeJSON(w, resp)
 }
 
-// validateApplyItems returns an error code for the first item AniList would not accept; progress is bounded by the Entry's total when known.
 func (p *plexLink) validateApplyItems(r *http.Request, username string, items []applyItem) string {
 	for _, item := range items {
 		if item.AniListID <= 0 {
@@ -125,7 +124,7 @@ func (p *plexLink) validateApplyItems(r *http.Request, username string, items []
 			return "invalid_progress"
 		}
 	}
-	// Only cached data is consulted so validation never spends an AniList request slot the write needs.
+	// Cached data only: queueing a fetch here could take the request slot the write needs.
 	list, _ := p.lists.get(r.Context(), username, func() ([]anilist.ListEntry, error) { return nil, errListNotCached })
 	totals := map[int64]*int{}
 	for _, e := range list {
@@ -135,7 +134,7 @@ func (p *plexLink) validateApplyItems(r *http.Request, username string, items []
 	for i, item := range items {
 		ids[i] = int(item.AniListID)
 	}
-	media := p.anilist.mediaFor(r.Context(), ids)
+	media, _ := p.anilist.cachedMedia(r.Context(), ids)
 	for _, item := range items {
 		total := totals[item.AniListID]
 		if total == nil {

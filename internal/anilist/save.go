@@ -12,6 +12,7 @@ const (
 	// SaveChunkSize is how many entries one write request carries.
 	SaveChunkSize = 25
 
+	// maxPacingWait is the longest gap worth sleeping through; a longer pause is throttling the caller should be told about.
 	maxPacingWait = 5 * time.Second
 )
 
@@ -40,24 +41,23 @@ func (c *Client) SaveEntries(ctx context.Context, token string, entries []SaveEn
 		chunk := entries[start:min(start+SaveChunkSize, len(entries))]
 		chunkOutcomes, err := c.saveChunk(ctx, token, chunk)
 		outcomes = append(outcomes, chunkOutcomes...)
-		if err == nil {
-			continue
-		}
-		if errors.Is(err, ErrUnauthorised) {
-			return nil, err
-		}
 		var throttled *ThrottledError
-		if errors.As(err, &throttled) {
+		switch {
+		case err == nil:
+		case errors.Is(err, ErrUnauthorised):
+			return nil, err
+		case errors.As(err, &throttled):
 			for _, e := range entries[start:] {
 				outcomes = append(outcomes, SaveOutcome{MediaID: e.MediaID, Err: ErrNotAttempted})
 			}
 			return outcomes, err
+		default:
+			// saveChunk folds every other error into per-entry outcomes, so there is nothing more to report.
 		}
 	}
 	return outcomes, nil
 }
 
-// waitForSlot sleeps through a short pacing gap between a User's own chunks; longer pauses are left to reserve to report.
 func (c *Client) waitForSlot(ctx context.Context) {
 	c.mu.Lock()
 	wait := c.nextAllowedAt.Sub(c.now())

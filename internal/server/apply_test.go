@@ -64,7 +64,8 @@ func authorisedSetup(t *testing.T, opts ...appOption) (*app, *browser) {
 	return p, b
 }
 
-const noPacing = 1_000_000_000_000
+// noPacing exceeds the nanoseconds in a minute, so the client's request spacing rounds down to zero.
+const noPacing = 2 * int(time.Minute)
 
 func authorisedOnList(p *app, b *browser, list ...anilisttest.ListEntry) {
 	p.anilist.SetUserList("alice_anime", list...)
@@ -247,6 +248,21 @@ func TestApplyAfterAniListRevokesTheTokenAsksToAuthoriseAgain(t *testing.T) {
 
 	if status != http.StatusConflict || out.Error != "anilist_not_authorised" {
 		t.Errorf("status %d %+v", status, out)
+	}
+}
+
+func TestApplyValidationDoesNotFetchUncachedMetadataFromAniList(t *testing.T) {
+	t.Parallel()
+	p, b := authorisedSetup(t, withAniListRequestsPerMinute(1))
+	authorisedOnList(p, b)
+	before := p.anilist.Requests()
+
+	status, out := b.applySync(applyItem{AniListID: 99, Status: "CURRENT", Progress: 1})
+	time.Sleep(200 * time.Millisecond)
+	t.Logf("req %d writes %d", p.anilist.Requests()-before, p.anilist.Writes())
+
+	if status != http.StatusOK || out.result(99).Result != "synced" || p.anilist.Requests()-before != 1 {
+		t.Errorf("status %d %+v, requests %d, want only the write", status, out, p.anilist.Requests()-before)
 	}
 }
 
