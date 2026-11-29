@@ -55,8 +55,7 @@ type Options struct {
 	URL  string
 	HTTP *http.Client
 	// Now defaults to time.Now.
-	Now func() time.Time
-	// Wait blocks for d or until ctx ends, returning ctx's error in that case. Defaults to a real timer.
+	Now  func() time.Time
 	Wait func(ctx context.Context, d time.Duration) error
 	// RequestsPerMinute spaces requests evenly; zero means no spacing.
 	RequestsPerMinute int
@@ -72,6 +71,7 @@ type Client struct {
 
 	mu          sync.Mutex
 	nextSlot    time.Time
+	queue       []*waiter
 	pausedUntil time.Time
 	failures    int
 }
@@ -82,7 +82,7 @@ func New(o Options) *Client {
 		c.now = time.Now
 	}
 	if c.wait == nil {
-		c.wait = sleep
+		c.wait = Sleep
 	}
 	if o.RequestsPerMinute > 0 {
 		c.spacing = time.Minute / time.Duration(o.RequestsPerMinute)

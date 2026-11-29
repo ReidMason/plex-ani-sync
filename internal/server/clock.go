@@ -4,6 +4,8 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"github.com/ReidMason/plex-ani-sync/internal/anilist"
 )
 
 // Clock is the app's source of time: the current instant and periodic ticks.
@@ -19,16 +21,7 @@ type realClock struct{}
 
 func (realClock) Now() time.Time { return time.Now() }
 
-func (realClock) Wait(ctx context.Context, d time.Duration) error {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
+func (realClock) Wait(ctx context.Context, d time.Duration) error { return anilist.Sleep(ctx, d) }
 
 func (realClock) Every(d time.Duration, fn func()) func() {
 	ticker := time.NewTicker(d)

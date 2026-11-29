@@ -519,3 +519,102 @@ func TestInteractiveRequestsAreSentInArrivalOrder(t *testing.T) {
 		t.Errorf("writes after first slot %d, %+v, %+v", writesAfterFirstSlot, r1.out, r2.out)
 	}
 }
+
+func within(t *testing.T, done <-chan applyReply) (applyReply, bool) {
+	t.Helper()
+	select {
+	case got := <-done:
+		return got, true
+	case <-time.After(2 * time.Second):
+		return applyReply{}, false
+	}
+}
+
+func (a *app) drainQueued(pending ...<-chan applyReply) {
+	stop := make(chan struct{})
+	stepped := make(chan struct{})
+	go func() {
+		defer close(stepped)
+		a.clock.RunUntil(stop)
+	}()
+	for _, done := range pending {
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+		}
+	}
+	close(stop)
+	<-stepped
+}
+
+func TestQueuedApplyKeepsArrivalOrderThroughAPause(t *testing.T) {
+	t.Parallel()
+	p, alice := authorisedSetup(t)
+	bob := p.signedIn("sub-bob", "Bob")
+	p.anilist.SetUserList("bob_anime")
+	p.anilist.ApproveAs("bob_anime")
+	bob.authorise()
+	authorisedOnList(p, alice)
+	p.anilist.ThrottleWritesAfter(0, 10)
+	first := alice.applySyncInBackground(context.Background(), applyItem{AniListID: 10, Status: "CURRENT", Progress: 1})
+	p.clock.AwaitWaiting(t, 1)
+	second := bob.applySyncInBackground(context.Background(), applyItem{AniListID: 12, Status: "CURRENT", Progress: 2})
+	p.clock.AwaitWaiting(t, 2)
+
+	p.clock.Advance(2 * time.Second)
+	<-first
+	p.anilist.ThrottleWritesAfter(1000, 10)
+	p.clock.Advance(time.Second)
+	late := alice.applySyncInBackground(context.Background(), applyItem{AniListID: 14, Status: "CURRENT", Progress: 3})
+	p.clock.AwaitWaiting(t, 2)
+	p.clock.Advance(2 * time.Second)
+	p.clock.AwaitWaiting(t, 2)
+	p.clock.Advance(7 * time.Second)
+
+	got, ok := within(t, second)
+	if !ok {
+		defer p.drainQueued(second, late)
+	} else {
+		defer p.drainQueued(late)
+	}
+	if !ok || got.out.result(12).Result != "synced" || p.anilist.Writes() != 2 {
+		t.Errorf("earlier request sent first: %v, %+v, writes %d", ok, got.out, p.anilist.Writes())
+	}
+}
+
+func TestCancellingAQueuedApplyFreesItsSlotForTheOnesBehindIt(t *testing.T) {
+	t.Parallel()
+	p, alice := authorisedSetup(t)
+	bob := p.signedIn("sub-bob", "Bob")
+	p.anilist.SetUserList("bob_anime")
+	p.anilist.ApproveAs("bob_anime")
+	bob.authorise()
+	carol := p.signedIn("sub-carol", "Carol")
+	p.anilist.SetUserList("carol_anime")
+	p.anilist.ApproveAs("carol_anime")
+	carol.authorise()
+	authorisedOnList(p, alice)
+	first := alice.applySyncInBackground(context.Background(), applyItem{AniListID: 10, Status: "CURRENT", Progress: 1})
+	p.clock.AwaitWaiting(t, 1)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancelled := bob.applySyncInBackground(ctx, applyItem{AniListID: 12, Status: "CURRENT", Progress: 2})
+	p.clock.AwaitWaiting(t, 2)
+	third := carol.applySyncInBackground(context.Background(), applyItem{AniListID: 14, Status: "CURRENT", Progress: 3})
+	p.clock.AwaitWaiting(t, 3)
+
+	cancel()
+	<-cancelled
+	p.clock.AwaitWaiting(t, 2)
+	p.clock.Advance(2 * time.Second)
+	<-first
+	p.clock.AwaitWaiting(t, 1)
+	p.clock.Advance(2 * time.Second)
+
+	got, ok := within(t, third)
+	if !ok {
+		defer p.drainQueued(third)
+	}
+	if !ok || got.out.result(14).Result != "synced" || p.anilist.Writes() != 2 {
+		t.Errorf("third sent in the cancelled slot: %v, %+v, writes %d", ok, got.out, p.anilist.Writes())
+	}
+}

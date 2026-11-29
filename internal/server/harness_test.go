@@ -89,14 +89,12 @@ func (c *fakeClock) Wait(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// Waiting reports how many callers are blocked in Wait.
 func (c *fakeClock) Waiting() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return len(c.waiters)
 }
 
-// AwaitWaiting blocks until n callers are blocked in Wait.
 func (c *fakeClock) AwaitWaiting(t *testing.T, n int) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -108,7 +106,6 @@ func (c *fakeClock) AwaitWaiting(t *testing.T, n int) {
 	}
 }
 
-// RunUntil steps the clock to each pending wait until done closes.
 func (c *fakeClock) RunUntil(done <-chan struct{}) {
 	for {
 		select {
@@ -157,7 +154,6 @@ func (c *fakeClock) Advance(d time.Duration) {
 	}
 }
 
-// app is a running server wired to fakes for every external dependency.
 type app struct {
 	t          *testing.T
 	URL        string
