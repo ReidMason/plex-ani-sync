@@ -237,13 +237,13 @@ const applyErrors: Record<string, string> = {
   invalid_items: "Nothing valid to sync",
 };
 
-export async function applySync(items: ApplyItem[]): Promise<ApplyResult[]> {
+export async function applySync(items: ApplyItem[]): Promise<{ results: ApplyResult[]; until?: string }> {
   const res = await fetch("/api/sync/apply", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ items }),
   });
-  if (res.ok) return (await res.json()).results;
+  if (res.ok) return res.json();
   const body = await res.json().catch(() => ({ error: "" }));
   throw new Error(applyErrors[body.error] ?? `Sync failed (${res.status})`);
 }

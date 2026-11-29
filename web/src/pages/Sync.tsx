@@ -13,11 +13,12 @@ function seasonLabel(seasons: number[]) {
 
 type Change = SyncPlan["changes"][number];
 
-function Plan({ plan, authorised }: { plan: SyncPlan; authorised: boolean }) {
+function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; authorised: boolean; needsAuthorisation: boolean }) {
   const [outcomes, setOutcomes] = useState<Record<number, ApplyResult>>({});
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
+  const [retryAt, setRetryAt] = useState<Date | null>(null);
   const changes = plan.changes.filter((c) => outcomes[c.anilistId]?.result !== "synced");
   const selectedCount = changes.filter((c) => selected.has(c.anilistId)).length;
   const allSelected = changes.length > 0 && selectedCount === changes.length;
@@ -38,9 +39,10 @@ function Plan({ plan, authorised }: { plan: SyncPlan; authorised: boolean }) {
     setBusy(true);
     setError(null);
     try {
-      const results = await applySync(
+      const { results, until } = await applySync(
         targets.map((c) => ({ anilistId: c.anilistId, status: c.proposed.status, progress: c.proposed.progress })),
       );
+      setRetryAt(until ? new Date(until) : null);
       setOutcomes((prev) => {
         const next = { ...prev };
         for (const r of results) next[r.anilistId] = r;
@@ -79,7 +81,7 @@ function Plan({ plan, authorised }: { plan: SyncPlan; authorised: boolean }) {
             </div>
           )}
         </div>
-        {!authorised && (
+        {needsAuthorisation && (
           <p className="text-sm text-muted-foreground">
             Syncing is disabled until you <a className="underline" href="/auth/anilist/start?return=settings">authorise AniList</a>.
           </p>
@@ -114,7 +116,9 @@ function Plan({ plan, authorised }: { plan: SyncPlan; authorised: boolean }) {
                       <p className="text-sm text-muted-foreground">{c.reason}</p>
                       {outcome?.result === "failed" && <p className="text-sm text-destructive">Failed: {outcome.reason}</p>}
                       {outcome?.result === "not_attempted" && (
-                        <p className="text-sm text-muted-foreground">Not sent because AniList is busy. Try again shortly.</p>
+                        <p className="text-sm text-muted-foreground">Not sent because AniList is busy.{" "}
+                          {retryAt ? `Try again after ${retryAt.toLocaleTimeString()}.` : "Try again shortly."}
+                        </p>
                       )}
                     </div>
                     <Button size="sm" disabled={!authorised || busy} onClick={() => sync([c])}>
@@ -159,7 +163,7 @@ export function Sync() {
         </Button>
       </div>
       {sync.isError && <p className="text-destructive">{sync.error.message}</p>}
-      {sync.isSuccess && <Plan key={sync.submittedAt} plan={sync.data} authorised={status.data?.authorised ?? false} />}
+      {sync.isSuccess && <Plan key={sync.submittedAt} plan={sync.data} authorised={status.data?.authorised ?? false} needsAuthorisation={status.isSuccess && !status.data.authorised} />}
     </>
   );
 }
