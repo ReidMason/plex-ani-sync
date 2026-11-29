@@ -412,3 +412,73 @@ func TestApplyRequiresASession(t *testing.T) {
 		t.Errorf("status %d", status)
 	}
 }
+
+func unmappedShowNeedingMetadata(t *testing.T) (*app, *browser) {
+	t.Helper()
+	p, b := authorisedSetup(t, withFribb(datasettest.FribbEntry{AniDBID: 1, AniListID: 11, TVDBID: 77, Season: tvdb(1), Type: "TV"}))
+	p.anilist.Set(anilisttest.Media{ID: 11, Episodes: ptr(12)})
+	p.plexServer.AddEpisode("2", plexservertest.Episode{Show: "Slow", Season: 1, Number: 1, Title: "x"})
+	p.plexServer.SetShowGUIDs("2", "Slow", "tvdb://77")
+	selectAnime(b, p.plexServer)
+	authorisedOnList(p, b)
+	return p, b
+}
+
+func TestApplyWriteIsSentBeforeAQueuedBackgroundFetch(t *testing.T) {
+	t.Parallel()
+	p, b := unmappedShowNeedingMetadata(t)
+	done := b.applySyncInBackground(context.Background(), applyItem{AniListID: 10, Status: "CURRENT", Progress: 4})
+	p.clock.AwaitWaiting(t, 1)
+	before := p.anilist.Requests()
+
+	b.mappedShows()
+	p.drainAniList()
+	duringQueue := p.anilist.Requests() - before
+	p.clock.Advance(2 * time.Second)
+	got := <-done
+	writesAfterSlot := p.anilist.Writes()
+	p.clock.Advance(2 * time.Second)
+	p.drainAniList()
+
+	if duringQueue != 0 || got.out.result(10).Result != "synced" || writesAfterSlot != 1 || p.anilist.Requests() != before+2 {
+		t.Errorf("requests while write queued %d, %+v, writes %d, requests %d", duringQueue, got.out, writesAfterSlot, p.anilist.Requests()-before)
+	}
+}
+
+func TestBackgroundFetchProceedsWhenNoInteractiveRequestIsWaiting(t *testing.T) {
+	t.Parallel()
+	p, b := unmappedShowNeedingMetadata(t)
+	p.clock.Advance(time.Minute)
+	before := p.anilist.Requests()
+
+	b.mappedShows()
+	p.drainAniList()
+
+	if p.anilist.Requests() != before+1 {
+		t.Errorf("requests %d -> %d, want the background fetch sent", before, p.anilist.Requests())
+	}
+}
+
+func TestInteractiveRequestsAreSentInArrivalOrder(t *testing.T) {
+	t.Parallel()
+	p, alice := authorisedSetup(t)
+	bob := p.signedIn("sub-bob", "Bob")
+	p.anilist.SetUserList("bob_anime")
+	p.anilist.ApproveAs("bob_anime")
+	bob.authorise()
+	authorisedOnList(p, alice)
+
+	first := alice.applySyncInBackground(context.Background(), applyItem{AniListID: 10, Status: "CURRENT", Progress: 1})
+	p.clock.AwaitWaiting(t, 1)
+	second := bob.applySyncInBackground(context.Background(), applyItem{AniListID: 12, Status: "CURRENT", Progress: 2})
+	p.clock.AwaitWaiting(t, 2)
+	p.clock.Advance(2 * time.Second)
+	r1 := <-first
+	writesAfterFirstSlot := p.anilist.Writes()
+	p.clock.Advance(2 * time.Second)
+	r2 := <-second
+
+	if writesAfterFirstSlot != 1 || r1.out.result(10).Result != "synced" || r2.out.result(12).Result != "synced" || p.anilist.Writes() != 2 {
+		t.Errorf("writes after first slot %d, %+v, %+v", writesAfterFirstSlot, r1.out, r2.out)
+	}
+}
