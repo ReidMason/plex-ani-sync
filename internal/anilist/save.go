@@ -5,19 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 )
 
-const (
-	// SaveChunkSize is how many entries one write request carries.
-	SaveChunkSize = 25
-
-	// maxPacingWait is the longest gap worth sleeping through; a longer pause is throttling the caller should be told about.
-	maxPacingWait = 5 * time.Second
-
-	// maxReserveAttempts bounds how often a write loses its slot to another caller before reporting throttling.
-	maxReserveAttempts = 3
-)
+// SaveChunkSize is how many entries one write request carries.
+const SaveChunkSize = 25
 
 // SaveEntry is the status and progress to write for one Entry on the User's list.
 type SaveEntry struct {
@@ -61,31 +52,6 @@ func (c *Client) SaveEntries(ctx context.Context, token string, entries []SaveEn
 	return outcomes, nil
 }
 
-// reserveForWrite claims a slot, sleeping through short pauses such as another caller taking the slot first; a longer pause is returned as throttling.
-func (c *Client) reserveForWrite(ctx context.Context) error {
-	for attempt := 0; ; attempt++ {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		err := c.reserve()
-		var throttled *ThrottledError
-		if err == nil || !errors.As(err, &throttled) {
-			return err
-		}
-		wait := throttled.Until.Sub(c.now())
-		if wait > maxPacingWait || attempt >= maxReserveAttempts {
-			return err
-		}
-		timer := time.NewTimer(max(wait, 0))
-		select {
-		case <-timer.C:
-		case <-ctx.Done():
-			timer.Stop()
-			return ctx.Err()
-		}
-	}
-}
-
 func (c *Client) saveChunk(ctx context.Context, token string, chunk []SaveEntry) ([]SaveOutcome, error) {
 	var decl, fields []string
 	vars := map[string]any{}
@@ -97,13 +63,7 @@ func (c *Client) saveChunk(ctx context.Context, token string, chunk []SaveEntry)
 		vars[fmt.Sprintf("progress%d", i)] = e.Progress
 	}
 	q := "mutation (" + strings.Join(decl, ", ") + ") { " + strings.Join(fields, " ") + " }"
-	if err := c.reserveForWrite(ctx); err != nil {
-		if isThrottled(err) {
-			return nil, err
-		}
-		return failAll(chunk, "AniList did not respond"), nil
-	}
-	env, err := c.sendReserved(ctx, token, q, vars)
+	env, err := c.send(ctx, interactive, token, q, vars)
 	var limited *rateLimitedError
 	switch {
 	case errors.As(err, &limited):

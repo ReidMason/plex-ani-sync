@@ -146,7 +146,7 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 		aniListPoll = time.Second
 	}
 	aniListHTTP := &http.Client{Timeout: aniListHTTPTimeout}
-	aniListClient := anilist.New(anilist.Options{URL: cfg.ExternalURLs.AniList, HTTP: aniListHTTP, Now: clock.Now, RequestsPerMinute: aniListRate})
+	aniListClient := anilist.New(anilist.Options{URL: cfg.ExternalURLs.AniList, HTTP: aniListHTTP, Now: clock.Now, Wait: clock.Wait, RequestsPerMinute: aniListRate})
 	aniListWorker := newAniListCache(aniListClient, queries, clock, defaultAniListMetadataTTL, aniListPoll, logger)
 	aniListCtx, stopAniList := context.WithCancel(ctx)
 	aniListDone := make(chan struct{})

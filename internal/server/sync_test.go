@@ -217,7 +217,7 @@ func TestSyncReportsAniListThrottle(t *testing.T) {
 	t.Parallel()
 	p, b, _ := syncSetup(t)
 	linkedToList(p, b)
-	p.anilist.FailWithRetryAfter(http.StatusTooManyRequests, 90)
+	p.anilist.FailWithRetryAfter(http.StatusTooManyRequests, 600)
 	b.syncNow()
 
 	status, plan := b.syncNow()
