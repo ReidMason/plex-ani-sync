@@ -216,3 +216,34 @@ export async function syncNow(): Promise<SyncPlan> {
   if (body.error === "throttled") throw new Error(`AniList is busy. Try again at ${new Date(body.until).toLocaleTimeString()}`);
   throw new Error(syncErrors[body.error] ?? `Sync failed (${res.status})`);
 }
+
+export interface ApplyItem {
+  anilistId: number;
+  status: string;
+  progress: number;
+}
+
+export interface ApplyResult {
+  anilistId: number;
+  result: "synced" | "failed" | "not_attempted";
+  reason?: string;
+}
+
+const applyErrors: Record<string, string> = {
+  anilist_not_authorised: "Authorise AniList to sync changes",
+  sync_in_progress: "A sync is already running",
+  invalid_status: "That status is not valid on AniList",
+  invalid_progress: "That progress is outside the episodes AniList has for this entry",
+  invalid_items: "Nothing valid to sync",
+};
+
+export async function applySync(items: ApplyItem[]): Promise<ApplyResult[]> {
+  const res = await fetch("/api/sync/apply", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ items }),
+  });
+  if (res.ok) return (await res.json()).results;
+  const body = await res.json().catch(() => ({ error: "" }));
+  throw new Error(applyErrors[body.error] ?? `Sync failed (${res.status})`);
+}
