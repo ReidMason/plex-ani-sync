@@ -384,6 +384,43 @@ func TestApplyWaitsThroughAShortAniListPause(t *testing.T) {
 	}
 }
 
+func TestApplyDuringALongAniListPauseFailsFastWithItsEndTime(t *testing.T) {
+	t.Parallel()
+	p, b := authorisedSetup(t)
+	authorisedOnList(p, b)
+	p.anilist.FailWithRetryAfter(http.StatusTooManyRequests, 120)
+	b.syncNow()
+	pauseEnd := p.clock.Now().Add(120 * time.Second)
+	p.anilist.FailWith(0)
+	writes := p.anilist.Writes()
+	p.clock.Advance(5 * time.Second)
+
+	status, out := b.applySyncWithoutAdvancing(applyItem{AniListID: 10, Status: "CURRENT", Progress: 4})
+
+	if status != http.StatusOK || out.result(10).Result != "not_attempted" || !out.Until.Equal(pauseEnd) || p.anilist.Writes() != writes {
+		t.Errorf("status %d %+v, until want %v, writes %d -> %d", status, out, pauseEnd, writes, p.anilist.Writes())
+	}
+}
+
+func TestApplyWaitsThroughAShortFailureBackoff(t *testing.T) {
+	t.Parallel()
+	p, b := authorisedSetup(t)
+	authorisedOnList(p, b)
+	p.anilist.FailWith(http.StatusInternalServerError)
+	b.syncNow()
+	p.anilist.FailWith(0)
+	writes := p.anilist.Writes()
+
+	done := b.applySyncInBackground(context.Background(), applyItem{AniListID: 10, Status: "CURRENT", Progress: 4})
+	p.clock.AwaitWaiting(t, 1)
+	p.clock.Advance(time.Minute)
+	got := <-done
+
+	if got.status != http.StatusOK || got.out.result(10).Result != "synced" || p.anilist.Writes() != writes+1 {
+		t.Errorf("status %d %+v, writes %d -> %d", got.status, got.out, writes, p.anilist.Writes())
+	}
+}
+
 func TestApplyCancelledWhileQueuedIsNeverSent(t *testing.T) {
 	t.Parallel()
 	p, b := authorisedSetup(t)
