@@ -213,6 +213,7 @@ type envelope struct {
 	Errors []struct {
 		Message string `json:"message"`
 		Status  int    `json:"status"`
+		Path    []any  `json:"path"`
 	} `json:"errors"`
 }
 

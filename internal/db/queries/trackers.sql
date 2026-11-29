@@ -17,3 +17,6 @@ SELECT username, (token_encrypted IS NOT NULL)::boolean AS authorised FROM track
 
 -- name: DeleteTracker :exec
 DELETE FROM trackers WHERE user_id = $1 AND kind = $2;
+
+-- name: GetTrackerToken :one
+SELECT token_encrypted FROM trackers WHERE user_id = $1 AND kind = $2 AND token_encrypted IS NOT NULL;

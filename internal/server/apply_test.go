@@ -1,0 +1,262 @@
+package server_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/ReidMason/plex-ani-sync/internal/anilisttest"
+)
+
+type applyItem struct {
+	AniListID int64  `json:"anilistId"`
+	Status    string `json:"status"`
+	Progress  int    `json:"progress"`
+}
+
+type applyResult struct {
+	AniListID int64  `json:"anilistId"`
+	Result    string `json:"result"`
+	Reason    string `json:"reason"`
+}
+
+type applyResponse struct {
+	Results []applyResult `json:"results"`
+	Error   string        `json:"error"`
+	Until   time.Time     `json:"until"`
+}
+
+func (r applyResponse) result(anilistID int64) applyResult {
+	for _, x := range r.Results {
+		if x.AniListID == anilistID {
+			return x
+		}
+	}
+	return applyResult{}
+}
+
+func (b *browser) applySync(items ...applyItem) (int, applyResponse) {
+	b.t.Helper()
+	b.app.clock.Advance(time.Minute)
+	payload, _ := json.Marshal(map[string]any{"items": items})
+	req, _ := http.NewRequest(http.MethodPost, b.app.URL+"/api/sync/apply", bytes.NewReader(payload))
+	req.Header.Set("Content-Type", "application/json")
+	for _, c := range b.cookies {
+		req.AddCookie(c)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out applyResponse
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	return resp.StatusCode, out
+}
+
+func authorisedSetup(t *testing.T, opts ...appOption) (*app, *browser) {
+	t.Helper()
+	p := startApp(t, append([]appOption{withAniListCredentials()}, opts...)...)
+	b, _ := animeSetup(t, p)
+	return p, b
+}
+
+const noPacing = 1_000_000_000_000
+
+func authorisedOnList(p *app, b *browser, list ...anilisttest.ListEntry) {
+	p.anilist.SetUserList("alice_anime", list...)
+	p.anilist.ApproveAs("alice_anime")
+	b.authorise()
+}
+
+func TestApplyIsRefusedUntilTheTrackerIsAuthorised(t *testing.T) {
+	t.Parallel()
+	p, b, _ := syncSetup(t)
+	linkedToList(p, b)
+
+	status, out := b.applySync(applyItem{AniListID: 10, Status: "CURRENT", Progress: 2})
+
+	if status != http.StatusConflict || out.Error != "anilist_not_authorised" || p.anilist.Writes() != 0 {
+		t.Errorf("status %d %+v, writes %d", status, out, p.anilist.Writes())
+	}
+}
+
+func TestApplyWritesTheProposedStatusAndProgressToAniList(t *testing.T) {
+	t.Parallel()
+	p, b := authorisedSetup(t)
+	authorisedOnList(p, b, anilisttest.ListEntry{MediaID: 10, Status: "CURRENT", Progress: 1})
+
+	status, out := b.applySync(applyItem{AniListID: 10, Status: "PAUSED", Progress: 3}, applyItem{AniListID: 20, Status: "CURRENT", Progress: 2})
+
+	list := p.anilist.List("alice_anime")
+	if status != http.StatusOK || out.result(10).Result != "synced" || out.result(20).Result != "synced" {
+		t.Fatalf("status %d %+v", status, out)
+	}
+	if len(list) != 2 || list[0] != (anilisttest.ListEntry{MediaID: 10, Status: "PAUSED", Progress: 3}) || list[1] != (anilisttest.ListEntry{MediaID: 20, Status: "CURRENT", Progress: 2}) {
+		t.Errorf("list %+v", list)
+	}
+}
+
+func TestApplyWritesWithTheUsersOwnToken(t *testing.T) {
+	t.Parallel()
+	p, b := authorisedSetup(t)
+	authorisedOnList(p, b)
+
+	b.applySync(applyItem{AniListID: 10, Status: "CURRENT", Progress: 1})
+
+	if got, want := p.anilist.WriteTokens(), p.anilist.IssuedTokens(); len(got) != 1 || len(want) != 1 || got[0] != want[0] {
+		t.Errorf("write tokens %v, issued %v", got, want)
+	}
+}
+
+func TestApplyRejectsInvalidStatusAndOutOfRangeProgressWithoutWriting(t *testing.T) {
+	t.Parallel()
+	p, b := authorisedSetup(t)
+	authorisedOnList(p, b, anilisttest.ListEntry{MediaID: 10, Status: "CURRENT", Progress: 1, Episodes: ptr(12)})
+	b.syncNow()
+	for name, item := range map[string]applyItem{
+		"status":   {AniListID: 10, Status: "WATCHING", Progress: 2},
+		"negative": {AniListID: 10, Status: "CURRENT", Progress: -1},
+		"too far":  {AniListID: 10, Status: "CURRENT", Progress: 13},
+	} {
+		status, out := b.applySync(item)
+		if status != http.StatusBadRequest || out.Error == "" || p.anilist.Writes() != 0 {
+			t.Errorf("%s: status %d %+v, writes %d", name, status, out, p.anilist.Writes())
+		}
+	}
+}
+
+func TestApplyAcceptsProgressUpToTheKnownTotal(t *testing.T) {
+	t.Parallel()
+	p, b := authorisedSetup(t)
+	authorisedOnList(p, b, anilisttest.ListEntry{MediaID: 10, Status: "CURRENT", Progress: 1, Episodes: ptr(12)})
+	b.syncNow()
+
+	status, out := b.applySync(applyItem{AniListID: 10, Status: "COMPLETED", Progress: 12})
+
+	if status != http.StatusOK || out.result(10).Result != "synced" {
+		t.Errorf("status %d %+v", status, out)
+	}
+}
+
+func TestOneFailingEntryDoesNotStopTheOthersInItsRequest(t *testing.T) {
+	t.Parallel()
+	p, b := authorisedSetup(t)
+	authorisedOnList(p, b)
+	p.anilist.FailSaving(20, "Media not found")
+
+	status, out := b.applySync(applyItem{AniListID: 10, Status: "CURRENT", Progress: 1}, applyItem{AniListID: 20, Status: "CURRENT", Progress: 1}, applyItem{AniListID: 30, Status: "CURRENT", Progress: 1})
+
+	if status != http.StatusOK || out.result(10).Result != "synced" || out.result(30).Result != "synced" {
+		t.Fatalf("status %d %+v", status, out)
+	}
+	if got := out.result(20); got.Result != "failed" || got.Reason != "Media not found" || len(p.anilist.List("alice_anime")) != 2 {
+		t.Errorf("failed entry %+v", got)
+	}
+}
+
+func TestApplySendsLargeBatchesInChunks(t *testing.T) {
+	t.Parallel()
+	p, b := authorisedSetup(t, withAniListRequestsPerMinute(noPacing))
+	authorisedOnList(p, b)
+	var items []applyItem
+	for id := 1; id <= 60; id++ {
+		items = append(items, applyItem{AniListID: int64(id), Status: "CURRENT", Progress: 1})
+	}
+
+	status, out := b.applySync(items...)
+
+	synced := 0
+	for _, r := range out.Results {
+		if r.Result == "synced" {
+			synced++
+		}
+	}
+	if status != http.StatusOK || synced != 60 || !slices.Equal(p.anilist.WriteSizes(), []int{25, 25, 10}) {
+		t.Errorf("status %d, synced %d, request sizes %v", status, synced, p.anilist.WriteSizes())
+	}
+}
+
+func TestThrottlingLeavesTheRestOfTheBatchNotAttempted(t *testing.T) {
+	t.Parallel()
+	p, b := authorisedSetup(t, withAniListRequestsPerMinute(noPacing))
+	authorisedOnList(p, b)
+	p.anilist.ThrottleWritesAfter(1, 90)
+	var items []applyItem
+	for id := 1; id <= 60; id++ {
+		items = append(items, applyItem{AniListID: int64(id), Status: "CURRENT", Progress: 1})
+	}
+
+	status, out := b.applySync(items...)
+
+	counts := map[string]int{}
+	for _, r := range out.Results {
+		counts[r.Result]++
+	}
+	if status != http.StatusOK || counts["synced"] != 25 || counts["not_attempted"] != 35 || !out.Until.After(p.clock.Now()) || len(p.anilist.List("alice_anime")) != 25 {
+		t.Errorf("status %d, counts %v, until %v", status, counts, out.Until)
+	}
+}
+
+func TestApplyRefreshesTheCachedAniListList(t *testing.T) {
+	t.Parallel()
+	p, b := authorisedSetup(t)
+	authorisedOnList(p, b, anilisttest.ListEntry{MediaID: 10, Status: "CURRENT", Progress: 1})
+	b.syncNow()
+	b.applySync(applyItem{AniListID: 10, Status: "CURRENT", Progress: 5})
+	before := p.anilist.Requests()
+
+	b.syncNow()
+
+	if p.anilist.Requests() != before+1 {
+		t.Errorf("anilist requests %d -> %d, want the list refetched", before, p.anilist.Requests())
+	}
+}
+
+func TestApplyDuringASyncIsRejected(t *testing.T) {
+	t.Parallel()
+	p, b := authorisedSetup(t)
+	authorisedOnList(p, b)
+	p.clock.Advance(10 * time.Minute)
+	arrived, release := p.anilist.HoldUserLists()
+	first := make(chan int)
+	go func() {
+		status, _ := b.syncNow()
+		first <- status
+	}()
+	<-arrived
+
+	status, out := b.applySync(applyItem{AniListID: 10, Status: "CURRENT", Progress: 1})
+	release()
+
+	if status != http.StatusConflict || out.Error != "sync_in_progress" || <-first != http.StatusOK || p.anilist.Writes() != 0 {
+		t.Errorf("status %d %+v", status, out)
+	}
+}
+
+func TestApplyAfterAniListRevokesTheTokenAsksToAuthoriseAgain(t *testing.T) {
+	t.Parallel()
+	p, b := authorisedSetup(t)
+	authorisedOnList(p, b)
+	p.anilist.RejectTokens()
+
+	status, out := b.applySync(applyItem{AniListID: 10, Status: "CURRENT", Progress: 1})
+
+	if status != http.StatusConflict || out.Error != "anilist_not_authorised" {
+		t.Errorf("status %d %+v", status, out)
+	}
+}
+
+func TestApplyRequiresASession(t *testing.T) {
+	t.Parallel()
+	p := startApp(t, withAniListCredentials())
+
+	status, _ := p.browser().applySync(applyItem{AniListID: 10, Status: "CURRENT", Progress: 1})
+
+	if status != http.StatusUnauthorized {
+		t.Errorf("status %d", status)
+	}
+}

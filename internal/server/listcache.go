@@ -18,6 +18,12 @@ type aniListListCache struct {
 	logger *slog.Logger
 }
 
+func (c *aniListListCache) invalidate(ctx context.Context, username string) {
+	if err := c.store.Delete(ctx, "anilist-list:"+username); err != nil {
+		c.logger.Warn("anilist list cache invalidation failed", "error", err)
+	}
+}
+
 func (c *aniListListCache) get(ctx context.Context, username string, load func() ([]anilist.ListEntry, error)) ([]anilist.ListEntry, error) {
 	key := "anilist-list:" + username
 	if raw, ok, err := c.store.Get(ctx, key); err != nil {

@@ -3,6 +3,7 @@ package anilisttest
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -48,6 +49,13 @@ type Host struct {
 	writes   int
 	hold     chan struct{}
 	arrived  chan struct{}
+
+	saveFailures    map[int]string
+	throttling      bool
+	throttleAfter   int
+	throttleSeconds int
+	writeSizes      []int
+	writeTokens     []string
 
 	approver     string
 	deny         bool
@@ -236,7 +244,114 @@ func (h *Host) Requests() int {
 	return h.requests
 }
 
+// List returns the entries on username's list as AniList currently holds them.
+func (h *Host) List(username string) []ListEntry {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]ListEntry(nil), h.lists[username]...)
+}
+
+// FailSaving makes saving the entry for mediaID fail with message while the rest of its request succeeds.
+func (h *Host) FailSaving(mediaID int, message string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.saveFailures == nil {
+		h.saveFailures = map[int]string{}
+	}
+	h.saveFailures[mediaID] = message
+}
+
+// ThrottleWritesAfter lets n write requests through, then answers every later one with 429 and a Retry-After of seconds.
+func (h *Host) ThrottleWritesAfter(n, seconds int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.throttleAfter = n
+	h.throttleSeconds = seconds
+	h.throttling = true
+}
+
+// WriteSizes lists how many entries each write request tried to save, in arrival order.
+func (h *Host) WriteSizes() []int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]int(nil), h.writeSizes...)
+}
+
+// WriteTokens lists the bearer token of each write request, in arrival order.
+func (h *Host) WriteTokens() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]string(nil), h.writeTokens...)
+}
+
+func (h *Host) serveWrite(w http.ResponseWriter, r *http.Request, vars map[string]json.RawMessage) {
+	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	h.mu.Lock()
+	h.requests++
+	h.writes++
+	account, ok := h.tokens[token]
+	rejected := h.rejectTokens
+	throttled := h.throttling && h.writes > h.throttleAfter
+	seconds := h.throttleSeconds
+	failStatus := h.status
+	h.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	switch {
+	case !ok || rejected:
+		w.WriteHeader(http.StatusUnauthorized)
+		_ = json.NewEncoder(w).Encode(map[string]any{"errors": []map[string]any{{"message": "Invalid token", "status": 401}}})
+		return
+	case throttled:
+		w.Header().Set("Retry-After", strconv.Itoa(seconds))
+		http.Error(w, "slow down", http.StatusTooManyRequests)
+		return
+	case failStatus != 0:
+		http.Error(w, "failing", failStatus)
+		return
+	}
+	data := map[string]any{}
+	var errs []map[string]any
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.writeTokens = append(h.writeTokens, token)
+	size := 0
+	for i := 0; ; i++ {
+		rawID, found := vars[fmt.Sprintf("id%d", i)]
+		if !found {
+			break
+		}
+		size++
+		alias := fmt.Sprintf("m%d", i)
+		var entry ListEntry
+		_ = json.Unmarshal(rawID, &entry.MediaID)
+		_ = json.Unmarshal(vars[fmt.Sprintf("status%d", i)], &entry.Status)
+		_ = json.Unmarshal(vars[fmt.Sprintf("progress%d", i)], &entry.Progress)
+		if message, fails := h.saveFailures[entry.MediaID]; fails {
+			data[alias] = nil
+			errs = append(errs, map[string]any{"message": message, "status": 400, "path": []string{alias}})
+			continue
+		}
+		h.save(account, entry)
+		data[alias] = map[string]any{"id": entry.MediaID}
+	}
+	h.writeSizes = append(h.writeSizes, size)
+	_ = json.NewEncoder(w).Encode(map[string]any{"data": data, "errors": errs})
+}
+
+func (h *Host) save(account string, entry ListEntry) {
+	list := h.lists[account]
+	for i := range list {
+		if list[i].MediaID == entry.MediaID {
+			entry.Episodes = list[i].Episodes
+			list[i] = entry
+			return
+		}
+	}
+	h.lists[account] = append(list, entry)
+}
+
 func (h *Host) serve(w http.ResponseWriter, r *http.Request) {
+	raw, _ := io.ReadAll(r.Body)
 	var body struct {
 		Query     string `json:"query"`
 		Variables struct {
@@ -244,16 +359,21 @@ func (h *Host) serve(w http.ResponseWriter, r *http.Request) {
 			Name *string `json:"name"`
 		} `json:"variables"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&body)
+	_ = json.Unmarshal(raw, &body)
 	if strings.Contains(body.Query, "Viewer") {
 		h.serveViewer(w, r)
 		return
 	}
+	if strings.Contains(strings.ToLower(body.Query), "mutation") {
+		var all struct {
+			Variables map[string]json.RawMessage `json:"variables"`
+		}
+		_ = json.Unmarshal(raw, &all)
+		h.serveWrite(w, r, all.Variables)
+		return
+	}
 	h.mu.Lock()
 	h.requests++
-	if strings.Contains(strings.ToLower(body.Query), "mutation") {
-		h.writes++
-	}
 	hold, arrived := h.hold, h.arrived
 	status, retry := h.status, h.retry
 	found := []Media{}

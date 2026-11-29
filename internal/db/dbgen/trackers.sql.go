@@ -44,6 +44,22 @@ func (q *Queries) GetTrackerStatus(ctx context.Context, arg GetTrackerStatusPara
 	return i, err
 }
 
+const getTrackerToken = `-- name: GetTrackerToken :one
+SELECT token_encrypted FROM trackers WHERE user_id = $1 AND kind = $2 AND token_encrypted IS NOT NULL
+`
+
+type GetTrackerTokenParams struct {
+	UserID int64
+	Kind   string
+}
+
+func (q *Queries) GetTrackerToken(ctx context.Context, arg GetTrackerTokenParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, getTrackerToken, arg.UserID, arg.Kind)
+	var token_encrypted []byte
+	err := row.Scan(&token_encrypted)
+	return token_encrypted, err
+}
+
 const getTrackerUsername = `-- name: GetTrackerUsername :one
 SELECT username FROM trackers WHERE user_id = $1 AND kind = $2
 `
