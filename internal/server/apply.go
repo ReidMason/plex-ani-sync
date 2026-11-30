@@ -78,7 +78,9 @@ func (p *plexLink) applySync(w http.ResponseWriter, r *http.Request, s dbgen.Get
 	}
 	defer release()
 
-	if code := p.validateApplyItems(r, *username, body.Items); code != "" {
+	// Cached data only: queueing a fetch here could take the request slot the write needs.
+	list, _ := p.lists.get(r.Context(), *username, func() ([]anilist.ListEntry, error) { return nil, errListNotCached })
+	if code := p.validateApplyItems(r, list, body.Items); code != "" {
 		writeError(w, http.StatusBadRequest, code)
 		return
 	}
@@ -86,6 +88,7 @@ func (p *plexLink) applySync(w http.ResponseWriter, r *http.Request, s dbgen.Get
 	for i, item := range body.Items {
 		entries[i] = anilist.SaveEntry{MediaID: int(item.AniListID), Status: item.Status, Progress: item.Progress}
 	}
+	before := auditStatesBefore(list)
 	outcomes, err := p.anilistClient.SaveEntries(r.Context(), string(token), entries)
 	p.lists.invalidate(r.Context(), *username)
 	var throttled *anilist.ThrottledError
@@ -98,22 +101,30 @@ func (p *plexLink) applySync(w http.ResponseWriter, r *http.Request, s dbgen.Get
 		return
 	}
 	resp := applyResponse{Results: make([]applyResult, len(outcomes))}
+	changes := make([]auditChange, len(outcomes))
 	for i, o := range outcomes {
-		resp.Results[i] = applyResult{AniListID: int64(o.MediaID), Result: resultSynced}
+		id := int64(o.MediaID)
+		resp.Results[i] = applyResult{AniListID: id, Result: resultSynced}
+		changes[i] = auditChange{AniListID: id, After: auditState{Status: entries[i].Status, Progress: entries[i].Progress}, Outcome: outcomeSucceeded}
+		if prev, ok := before[id]; ok {
+			changes[i].Before = &prev
+		}
 		switch {
 		case errors.Is(o.Err, anilist.ErrNotAttempted):
-			resp.Results[i].Result = resultNotAttempted
+			resp.Results[i].Result, changes[i].Outcome = resultNotAttempted, outcomeNotAttempted
 		case o.Err != nil:
 			resp.Results[i].Result, resp.Results[i].Reason = resultFailed, o.Err.Error()
+			changes[i].Outcome = outcomeFailed
 		}
 	}
+	p.recordAudit(r.Context(), s.UserID, triggerManual, changes)
 	if throttled != nil {
 		resp.Until = &throttled.Until
 	}
 	writeJSON(w, resp)
 }
 
-func (p *plexLink) validateApplyItems(r *http.Request, username string, items []applyItem) string {
+func (p *plexLink) validateApplyItems(r *http.Request, list []anilist.ListEntry, items []applyItem) string {
 	for _, item := range items {
 		if item.AniListID <= 0 {
 			return "invalid_items"
@@ -125,8 +136,6 @@ func (p *plexLink) validateApplyItems(r *http.Request, username string, items []
 			return "invalid_progress"
 		}
 	}
-	// Cached data only: queueing a fetch here could take the request slot the write needs.
-	list, _ := p.lists.get(r.Context(), username, func() ([]anilist.ListEntry, error) { return nil, errListNotCached })
 	totals := map[int64]*int{}
 	for _, e := range list {
 		totals[int64(e.MediaID)] = e.Episodes

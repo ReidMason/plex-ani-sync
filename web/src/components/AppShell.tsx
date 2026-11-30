@@ -29,6 +29,9 @@ export function AppShell({ me }: { me: Me }) {
           <Link to="/sync" className={navClass} activeProps={{ className: navActiveClass }}>
             Sync
           </Link>
+          <Link to="/audit" className={navClass} activeProps={{ className: navActiveClass }}>
+            Audit log
+          </Link>
           <Link to="/media-sources" className={navClass} activeProps={{ className: navActiveClass }}>
             Media sources
           </Link>
