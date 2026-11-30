@@ -11,18 +11,25 @@ export function AddServer({ onAdded }: { onAdded: () => void }) {
   const [manualOpen, setManualOpen] = useState(false);
   const queryClient = useQueryClient();
   const servers = useDiscoveredServers();
-  const onChanged = () => {
-    void queryClient.invalidateQueries({ queryKey: ["discovered-servers"] });
-    onAdded();
-  };
+  const updateServers = (update: (server: DiscoveredServer) => DiscoveredServer) =>
+    queryClient.setQueryData<DiscoveredServer[]>(["discovered-servers"], (list) => list?.map(update));
   const add = useMutation({
     mutationFn: addMediaSource,
-    onSuccess: () => {
+    onSuccess: (source) => {
       setUrl("");
-      onChanged();
+      updateServers((server) =>
+        server.reachableUrl === source.url ? { ...server, mediaSourceId: source.id } : server,
+      );
+      onAdded();
     },
   });
-  const remove = useMutation({ mutationFn: removeMediaSource, onSuccess: onChanged });
+  const remove = useMutation({
+    mutationFn: removeMediaSource,
+    onSuccess: (_, id) => {
+      updateServers((server) => (server.mediaSourceId === id ? { ...server, mediaSourceId: null } : server));
+      onAdded();
+    },
+  });
   const busy = add.isPending || remove.isPending;
   const hasDiscovery = !servers.isError && !(servers.data && servers.data.length === 0);
 

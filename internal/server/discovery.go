@@ -54,7 +54,6 @@ func (p *plexLink) listDiscoveredServers(w http.ResponseWriter, r *http.Request,
 	out := make([]discoveredServerJSON, len(servers))
 	var wg sync.WaitGroup
 	for i, srv := range servers {
-		p.logger.Info("discovered server", "name", srv.Name, "owned", srv.Owned, "local", srv.LocalConnections, "remote", srv.RemoteConnections)
 		out[i] = discoveredServerJSON{ID: srv.ID, Name: srv.Name, Owned: srv.Owned, MediaSourceID: srv.MediaSourceID(sourceIDs)}
 		wg.Add(1)
 		go func() {
@@ -79,9 +78,7 @@ func (p *plexLink) firstReachable(ctx context.Context, token string, uris []stri
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			err := p.server.CheckAccess(ctx, p.clientID, uri, token)
-			p.logger.Info("probed connection", "uri", uri, "error", err)
-			if err == nil {
+			if p.server.CheckAccess(ctx, p.clientID, uri, token) == nil {
 				reachable <- uri
 			}
 		}()
