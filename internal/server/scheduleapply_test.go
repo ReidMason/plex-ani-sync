@@ -132,12 +132,31 @@ func TestAnApplyRunReportsApplyModeWhileItIsStillWriting(t *testing.T) {
 	b.setSchedule(true, "apply")
 	arrived, release := p.anilist.HoldWrites()
 	defer release()
+	stop := make(chan struct{})
+	defer close(stop)
+	go p.clock.RunUntil(stop)
 
-	p.advance(24 * time.Hour)
-	stored := b.awaitStoredPlan()
+	p.clock.Advance(24 * time.Hour)
 	<-arrived
+	_, stored := b.storedPlan()
 
 	if stored.Mode != "apply" || stored.Written != 0 {
 		t.Errorf("stored %+v", stored)
+	}
+}
+
+func TestAnApplyRunWhoseTokenAniListRejectsDegradesToADryRunWithANotice(t *testing.T) {
+	t.Parallel()
+	p, b := applyScheduleSetup(t)
+	p.anilist.RejectTokens()
+	b.setSchedule(true, "apply")
+	stream := b.activityStream()
+
+	p.advance(24 * time.Hour)
+	stored := b.awaitApplied()
+
+	got := stream.types(4)
+	if stored.Mode != "dry_run" || stored.Notice != "not_authorised" || stored.Outcome != "succeeded" || got[3] != "finished" {
+		t.Errorf("stored %+v events %v", stored, got)
 	}
 }

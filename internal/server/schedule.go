@@ -211,7 +211,7 @@ func (p *plexLink) applyPlan(ctx context.Context, run *runActivity, userID int64
 	results, throttled, err := p.writeEntries(ctx, run, userID, triggerScheduled, token, username, list, entries)
 	if errors.Is(err, anilist.ErrUnauthorised) {
 		out.notice = noticeNotAuthorised
-		run.failed(err)
+		run.finished(len(plan.Changes), 0, 0)
 		return out
 	}
 	if err != nil {
