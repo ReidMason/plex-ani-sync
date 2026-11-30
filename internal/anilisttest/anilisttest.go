@@ -52,6 +52,9 @@ type Host struct {
 	holdOnly []string
 	arrived  chan struct{}
 
+	writeHold    chan struct{}
+	writeArrived chan struct{}
+
 	saveFailures    map[int]string
 	throttling      bool
 	throttleAfter   int
@@ -234,6 +237,17 @@ func (h *Host) HoldUserLists(usernames ...string) (arrived <-chan struct{}, rele
 	return h.arrived, func() { once.Do(func() { close(hold) }) }
 }
 
+// HoldWrites makes write requests block once they arrive, until release is called; arrived receives one value per held request.
+func (h *Host) HoldWrites() (arrived <-chan struct{}, release func()) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.writeHold = make(chan struct{})
+	h.writeArrived = make(chan struct{}, 16)
+	var once sync.Once
+	hold := h.writeHold
+	return h.writeArrived, func() { once.Do(func() { close(hold) }) }
+}
+
 // Writes counts requests that tried to change data on AniList.
 func (h *Host) Writes() int {
 	h.mu.Lock()
@@ -297,7 +311,12 @@ func (h *Host) serveWrite(w http.ResponseWriter, r *http.Request, vars map[strin
 	throttled := h.throttling && h.writes > h.throttleAfter
 	seconds := h.throttleSeconds
 	failStatus := h.status
+	hold, arrived := h.writeHold, h.writeArrived
 	h.mu.Unlock()
+	if hold != nil {
+		arrived <- struct{}{}
+		<-hold
+	}
 	w.Header().Set("Content-Type", "application/json")
 	switch {
 	case !ok || rejected:

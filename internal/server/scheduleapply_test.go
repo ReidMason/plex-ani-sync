@@ -125,3 +125,19 @@ func TestAScheduledApplyRunReportsItsWritesAsActivity(t *testing.T) {
 		t.Errorf("events %v", got)
 	}
 }
+
+func TestAnApplyRunReportsApplyModeWhileItIsStillWriting(t *testing.T) {
+	t.Parallel()
+	p, b := applyScheduleSetup(t)
+	b.setSchedule(true, "apply")
+	arrived, release := p.anilist.HoldWrites()
+	defer release()
+
+	p.advance(24 * time.Hour)
+	stored := b.awaitStoredPlan()
+	<-arrived
+
+	if stored.Mode != "apply" || stored.Written != 0 {
+		t.Errorf("stored %+v", stored)
+	}
+}

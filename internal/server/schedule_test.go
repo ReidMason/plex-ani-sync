@@ -1,8 +1,8 @@
 package server_test
 
 import (
-	"context"
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"testing"
@@ -292,5 +292,21 @@ func TestAManualSyncDuringAScheduledRunJoinsItInsteadOfPullingAgain(t *testing.T
 	_, stored := b.storedPlan()
 	if status != http.StatusOK || stored.Trigger != "scheduled" || p.anilist.Requests() != pulls {
 		t.Errorf("status %d stored %+v, extra requests %d", status, stored, p.anilist.Requests()-pulls)
+	}
+}
+
+func TestAFailedScheduledRunKeepsTheLastGoodPlanAndWhenItWasComputed(t *testing.T) {
+	t.Parallel()
+	p, b := scheduleSetup(t)
+	b.syncNow()
+	_, good := b.storedPlan()
+	b.setSchedule(true, "dry_run")
+	p.anilist.FailWith(http.StatusInternalServerError)
+
+	p.advance(24 * time.Hour)
+	failed := b.awaitPlan(func(s storedSyncPlan) bool { return s.Outcome == "failed" })
+
+	if !failed.ComputedAt.Equal(good.ComputedAt) || failed.Trigger != "manual" || failed.change(10) == nil {
+		t.Errorf("good %+v failed %+v", good, failed)
 	}
 }

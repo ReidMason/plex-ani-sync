@@ -97,7 +97,7 @@ func (p *plexLink) storedPlan(w http.ResponseWriter, r *http.Request, s dbgen.Ge
 
 func (p *plexLink) runSync(ctx context.Context, userID int64, username, trigger string) (plan syncPlanJSON, err error) {
 	run := p.activity.begin(userID, trigger)
-	plan, err = p.computeSyncPlan(ctx, run, userID, username, trigger)
+	plan, err = p.computeSyncPlan(ctx, run, userID, username, trigger, scheduleModeDryRun)
 	if err != nil {
 		run.failed(err)
 		return plan, err
@@ -106,7 +106,7 @@ func (p *plexLink) runSync(ctx context.Context, userID int64, username, trigger 
 	return plan, nil
 }
 
-func (p *plexLink) computeSyncPlan(ctx context.Context, run *runActivity, userID int64, username, trigger string) (plan syncPlanJSON, err error) {
+func (p *plexLink) computeSyncPlan(ctx context.Context, run *runActivity, userID int64, username, trigger, mode string) (plan syncPlanJSON, err error) {
 	run.readingPlex()
 	shows, err := p.userShows(ctx, userID)
 	if err != nil {
@@ -121,7 +121,7 @@ func (p *plexLink) computeSyncPlan(ctx context.Context, run *runActivity, userID
 		return syncPlanJSON{}, err
 	}
 	plan = p.planFor(ctx, shows, list)
-	if err := p.storePlan(ctx, userID, plan, trigger); err != nil {
+	if err := p.storePlan(ctx, userID, plan, trigger, mode); err != nil {
 		return syncPlanJSON{}, err
 	}
 	return plan, nil
@@ -164,13 +164,13 @@ func (p *plexLink) planFor(ctx context.Context, shows []showJSON, list []anilist
 	return plan
 }
 
-func (p *plexLink) storePlan(ctx context.Context, userID int64, plan syncPlanJSON, trigger string) error {
+func (p *plexLink) storePlan(ctx context.Context, userID int64, plan syncPlanJSON, trigger, mode string) error {
 	raw, err := json.Marshal(plan)
 	if err != nil {
 		return err
 	}
 	return p.queries.UpsertSyncPlan(ctx, dbgen.UpsertSyncPlanParams{
-		UserID: userID, Plan: raw, ComputedAt: pgtype.Timestamptz{Time: p.now(), Valid: true}, Trigger: trigger, Outcome: outcomeSucceeded,
+		UserID: userID, Plan: raw, ComputedAt: pgtype.Timestamptz{Time: p.now(), Valid: true}, Trigger: trigger, Outcome: outcomeSucceeded, Mode: mode,
 	})
 }
 

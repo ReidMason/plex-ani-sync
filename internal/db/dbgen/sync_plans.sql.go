@@ -44,14 +44,7 @@ func (q *Queries) GetSyncPlan(ctx context.Context, userID int64) (GetSyncPlanRow
 
 const recordFailedSyncPlan = `-- name: RecordFailedSyncPlan :exec
 INSERT INTO sync_plans (user_id, plan, computed_at, trigger, outcome) VALUES ($1, '{"changes":[],"skipped":[]}', $2, $3, 'failed')
-ON CONFLICT (user_id) DO UPDATE SET
-    computed_at = EXCLUDED.computed_at,
-    trigger = EXCLUDED.trigger,
-    outcome = 'failed',
-    mode = 'dry_run',
-    written = 0,
-    failed = '[]',
-    notice = NULL
+ON CONFLICT (user_id) DO UPDATE SET outcome = 'failed'
 `
 
 type RecordFailedSyncPlanParams struct {
@@ -91,13 +84,13 @@ func (q *Queries) RecordSyncPlanApplied(ctx context.Context, arg RecordSyncPlanA
 }
 
 const upsertSyncPlan = `-- name: UpsertSyncPlan :exec
-INSERT INTO sync_plans (user_id, plan, computed_at, trigger, outcome) VALUES ($1, $2, $3, $4, $5)
+INSERT INTO sync_plans (user_id, plan, computed_at, trigger, outcome, mode) VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (user_id) DO UPDATE SET
     plan = EXCLUDED.plan,
     computed_at = EXCLUDED.computed_at,
     trigger = EXCLUDED.trigger,
     outcome = EXCLUDED.outcome,
-    mode = 'dry_run',
+    mode = EXCLUDED.mode,
     written = 0,
     failed = '[]',
     notice = NULL
@@ -109,6 +102,7 @@ type UpsertSyncPlanParams struct {
 	ComputedAt pgtype.Timestamptz
 	Trigger    string
 	Outcome    string
+	Mode       string
 }
 
 func (q *Queries) UpsertSyncPlan(ctx context.Context, arg UpsertSyncPlanParams) error {
@@ -118,6 +112,7 @@ func (q *Queries) UpsertSyncPlan(ctx context.Context, arg UpsertSyncPlanParams) 
 		arg.ComputedAt,
 		arg.Trigger,
 		arg.Outcome,
+		arg.Mode,
 	)
 	return err
 }
