@@ -89,14 +89,17 @@ func (p *plexLink) applySync(w http.ResponseWriter, r *http.Request, s dbgen.Get
 		entries[i] = anilist.SaveEntry{MediaID: int(item.AniListID), Status: item.Status, Progress: item.Progress}
 	}
 	before := auditStatesBefore(list)
+	run := p.activity.begin(s.UserID, triggerManual)
 	outcomes, err := p.anilistClient.SaveEntries(r.Context(), string(token), entries)
 	p.lists.invalidate(r.Context(), *username)
 	var throttled *anilist.ThrottledError
 	switch {
 	case errors.Is(err, anilist.ErrUnauthorised):
+		run.failed(err)
 		writeError(w, http.StatusConflict, "anilist_not_authorised")
 		return
 	case err != nil && !errors.As(err, &throttled):
+		run.failed(err)
 		p.writeAniListError(w, err)
 		return
 	}
@@ -121,6 +124,7 @@ func (p *plexLink) applySync(w http.ResponseWriter, r *http.Request, s dbgen.Get
 	if throttled != nil {
 		resp.Until = &throttled.Until
 	}
+	p.reportChanges(run, r, s.UserID, changes, resp.Results, err)
 	writeJSON(w, resp)
 }
 

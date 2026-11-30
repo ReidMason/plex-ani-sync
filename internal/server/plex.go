@@ -39,6 +39,7 @@ type plexLink struct {
 	lists         *aniListListCache
 	shows         *showsCache
 	coordinator   *runCoordinator
+	activity      *activityPublisher
 }
 
 func (p *plexLink) register(mux *http.ServeMux, a *auth) {
