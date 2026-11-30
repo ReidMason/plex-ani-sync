@@ -34,6 +34,25 @@ func (q *Queries) GetSyncPlan(ctx context.Context, userID int64) (GetSyncPlanRow
 	return i, err
 }
 
+const recordFailedSyncPlan = `-- name: RecordFailedSyncPlan :exec
+INSERT INTO sync_plans (user_id, plan, computed_at, trigger, outcome) VALUES ($1, '{"changes":[],"skipped":[]}', $2, $3, 'failed')
+ON CONFLICT (user_id) DO UPDATE SET
+    computed_at = EXCLUDED.computed_at,
+    trigger = EXCLUDED.trigger,
+    outcome = 'failed'
+`
+
+type RecordFailedSyncPlanParams struct {
+	UserID     int64
+	ComputedAt pgtype.Timestamptz
+	Trigger    string
+}
+
+func (q *Queries) RecordFailedSyncPlan(ctx context.Context, arg RecordFailedSyncPlanParams) error {
+	_, err := q.db.Exec(ctx, recordFailedSyncPlan, arg.UserID, arg.ComputedAt, arg.Trigger)
+	return err
+}
+
 const upsertSyncPlan = `-- name: UpsertSyncPlan :exec
 INSERT INTO sync_plans (user_id, plan, computed_at, trigger, outcome) VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (user_id) DO UPDATE SET

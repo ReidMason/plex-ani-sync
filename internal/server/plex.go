@@ -40,6 +40,7 @@ type plexLink struct {
 	shows         *showsCache
 	coordinator   *runCoordinator
 	activity      *activityPublisher
+	scheduler     *scheduler
 }
 
 func (p *plexLink) register(mux *http.ServeMux, a *auth) {

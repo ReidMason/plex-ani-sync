@@ -74,7 +74,7 @@ func (p *plexLink) registerAnime(mux *http.ServeMux, a *auth) {
 }
 
 func (p *plexLink) anime(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
-	out, err := p.userShows(r, s.UserID)
+	out, err := p.userShows(r.Context(), s.UserID)
 	if err != nil {
 		p.writeMediaError(w, err)
 		return
@@ -82,20 +82,20 @@ func (p *plexLink) anime(w http.ResponseWriter, r *http.Request, s dbgen.GetSess
 	writeJSON(w, out)
 }
 
-func (p *plexLink) userShows(r *http.Request, userID int64) ([]showJSON, error) {
-	rows, err := p.queries.ListAnimeLibrariesForUser(r.Context(), userID)
+func (p *plexLink) userShows(ctx context.Context, userID int64) ([]showJSON, error) {
+	rows, err := p.queries.ListAnimeLibrariesForUser(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
 	out := []showJSON{}
 	if len(rows) > 0 {
-		token, err := p.accountToken(r, userID)
+		token, err := p.accountToken(ctx, userID)
 		if err != nil {
 			return nil, err
 		}
 		selections := groupSelections(rows)
 		perSource := make([][]media.Show, len(selections))
-		g, gctx := errgroup.WithContext(r.Context())
+		g, gctx := errgroup.WithContext(ctx)
 		for i, sel := range selections {
 			g.Go(func() (err error) {
 				perSource[i], err = p.listShows(gctx, sel, token)
@@ -111,7 +111,7 @@ func (p *plexLink) userShows(r *http.Request, userID int64) ([]showJSON, error) 
 			}
 		}
 	}
-	if err := p.attachMappings(r.Context(), out); err != nil {
+	if err := p.attachMappings(ctx, out); err != nil {
 		return nil, err
 	}
 	slices.SortStableFunc(out, func(a, b showJSON) int { return strings.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title)) })

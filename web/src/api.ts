@@ -291,3 +291,26 @@ export function useAuditRecords() {
     },
   });
 }
+
+export type ScheduleMode = "dry_run" | "apply";
+export type Schedule = { enabled: boolean; mode: ScheduleMode; timezone: string };
+
+export function useSchedule() {
+  return useQuery({
+    queryKey: ["schedule"],
+    queryFn: async (): Promise<Schedule> => {
+      const res = await fetch("/api/schedule");
+      if (!res.ok) throw new Error(`Could not load the schedule (${res.status})`);
+      return res.json();
+    },
+  });
+}
+
+export async function saveSchedule(enabled: boolean, mode: ScheduleMode): Promise<void> {
+  const res = await fetch("/api/schedule", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled, mode }),
+  });
+  if (!res.ok) throw new Error(`Saving the schedule failed (${res.status})`);
+}

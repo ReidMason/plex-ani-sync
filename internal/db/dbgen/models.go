@@ -71,6 +71,14 @@ type PlexAccount struct {
 	UpdatedAt      pgtype.Timestamptz
 }
 
+type ScheduledSync struct {
+	UserID          int64
+	Enabled         bool
+	Mode            string
+	EnabledAt       pgtype.Timestamptz
+	LastSucceededAt pgtype.Timestamptz
+}
+
 type Session struct {
 	IDHash      []byte
 	UserID      int64

@@ -51,7 +51,7 @@ func (p *plexLink) syncNow(w http.ResponseWriter, r *http.Request, s dbgen.GetSe
 		return
 	}
 	plan, ok, err := p.coordinator.compute(s.UserID, func() (syncPlanJSON, error) {
-		return p.runSync(r, s.UserID, *username, triggerManual)
+		return p.runSync(r.Context(), s.UserID, *username, triggerManual)
 	})
 	var media mediaError
 	switch {
@@ -83,7 +83,7 @@ func (p *plexLink) storedPlan(w http.ResponseWriter, r *http.Request, s dbgen.Ge
 	writeJSON(w, out)
 }
 
-func (p *plexLink) runSync(r *http.Request, userID int64, username, trigger string) (plan syncPlanJSON, err error) {
+func (p *plexLink) runSync(ctx context.Context, userID int64, username, trigger string) (plan syncPlanJSON, err error) {
 	run := p.activity.begin(userID, trigger)
 	defer func() {
 		if err != nil {
@@ -93,26 +93,26 @@ func (p *plexLink) runSync(r *http.Request, userID int64, username, trigger stri
 		run.finished(len(plan.Changes), 0, 0)
 	}()
 	run.readingPlex()
-	shows, err := p.userShows(r, userID)
+	shows, err := p.userShows(ctx, userID)
 	if err != nil {
 		return syncPlanJSON{}, mediaError{err}
 	}
 	run.readingAniList()
-	p.lists.invalidate(r.Context(), username)
-	list, err := p.lists.get(r.Context(), username, func() ([]anilist.ListEntry, error) {
-		return p.anilistClient.UserList(r.Context(), username)
+	p.lists.invalidate(ctx, username)
+	list, err := p.lists.get(ctx, username, func() ([]anilist.ListEntry, error) {
+		return p.anilistClient.UserList(ctx, username)
 	})
 	if err != nil {
 		return syncPlanJSON{}, err
 	}
-	plan = p.planFor(r, shows, list)
-	if err := p.storePlan(r.Context(), userID, plan, trigger); err != nil {
+	plan = p.planFor(ctx, shows, list)
+	if err := p.storePlan(ctx, userID, plan, trigger); err != nil {
 		return syncPlanJSON{}, err
 	}
 	return plan, nil
 }
 
-func (p *plexLink) planFor(r *http.Request, shows []showJSON, list []anilist.ListEntry) syncPlanJSON {
+func (p *plexLink) planFor(ctx context.Context, shows []showJSON, list []anilist.ListEntry) syncPlanJSON {
 	current := map[int64]listState{}
 	totals := map[int64]*int{}
 	for _, e := range list {
@@ -131,7 +131,7 @@ func (p *plexLink) planFor(r *http.Request, shows []showJSON, list []anilist.Lis
 	for i, f := range facts {
 		ids[i] = int(f.anilistID)
 	}
-	media := p.anilist.mediaFor(r.Context(), ids)
+	media := p.anilist.mediaFor(ctx, ids)
 	for _, f := range facts {
 		f.total = totals[f.anilistID]
 		if f.total == nil {

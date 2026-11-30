@@ -78,7 +78,7 @@ func (p *plexLink) addMediaSource(w http.ResponseWriter, r *http.Request, s dbge
 		writeError(w, http.StatusBadRequest, "invalid_url")
 		return
 	}
-	token, err := p.accountToken(r, s.UserID)
+	token, err := p.accountToken(r.Context(), s.UserID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusConflict, "plex_not_linked")
 		return
@@ -115,8 +115,8 @@ func (p *plexLink) addMediaSource(w http.ResponseWriter, r *http.Request, s dbge
 	writeJSON(w, mediaSourceJSON{ID: row.ID, URL: row.Url, Kind: mediaKind(row.Kind)})
 }
 
-func (p *plexLink) accountToken(r *http.Request, userID int64) (string, error) {
-	sealed, err := p.queries.GetPlexAccount(r.Context(), userID)
+func (p *plexLink) accountToken(ctx context.Context, userID int64) (string, error) {
+	sealed, err := p.queries.GetPlexAccount(ctx, userID)
 	if err != nil {
 		return "", err
 	}
@@ -204,7 +204,7 @@ func (p *plexLink) loadLibraries(w http.ResponseWriter, r *http.Request, s dbgen
 		internalError(w, p.logger, err)
 		return src, nil, false
 	}
-	token, err := p.accountToken(r, s.UserID)
+	token, err := p.accountToken(r.Context(), s.UserID)
 	if err != nil {
 		internalError(w, p.logger, err)
 		return src, nil, false
