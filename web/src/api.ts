@@ -143,6 +143,7 @@ export function useAniListStatus() {
 }
 
 export interface DiscoveredServer {
+  id: string;
   name: string;
   owned: boolean;
   added: boolean;

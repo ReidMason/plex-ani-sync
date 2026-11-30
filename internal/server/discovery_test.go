@@ -10,6 +10,7 @@ import (
 )
 
 type discoveredServer struct {
+	ID           string  `json:"id"`
 	Name         string  `json:"name"`
 	Owned        bool    `json:"owned"`
 	Added        bool    `json:"added"`
@@ -38,7 +39,7 @@ func TestOwnedAndSharedServersAreListedWithTheirReachableLocalConnection(t *test
 	mine.Allow("tok-a")
 	friends.Allow("tok-a")
 	p.tv.SetServers("tok-a",
-		plextest.Resource{Name: "Mine", Owned: true, Connections: []plextest.Connection{local(mine.URL)}},
+		plextest.Resource{ID: "id-mine", Name: "Mine", Owned: true, Connections: []plextest.Connection{local(mine.URL)}},
 		plextest.Resource{Name: "Friend's", Connections: []plextest.Connection{local(friends.URL)}},
 	)
 
@@ -47,7 +48,7 @@ func TestOwnedAndSharedServersAreListedWithTheirReachableLocalConnection(t *test
 	if status != http.StatusOK || len(got) != 2 {
 		t.Fatalf("status %d got %+v", status, got)
 	}
-	if got[0].Name != "Mine" || !got[0].Owned || got[0].ReachableURL == nil || *got[0].ReachableURL != mine.URL {
+	if got[0].ID != "id-mine" || got[0].Name != "Mine" || !got[0].Owned || got[0].ReachableURL == nil || *got[0].ReachableURL != mine.URL {
 		t.Errorf("owned = %+v", got[0])
 	}
 	if got[1].Name != "Friend's" || got[1].Owned || got[1].ReachableURL == nil || *got[1].ReachableURL != friends.URL {

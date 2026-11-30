@@ -33,6 +33,7 @@ type Client interface {
 }
 
 type Server struct {
+	ID               string
 	Name             string
 	Owned            bool
 	LocalConnections []string
@@ -93,6 +94,7 @@ func (c *HTTPClient) Username(ctx context.Context, clientID, token string) (stri
 
 func (c *HTTPClient) Servers(ctx context.Context, clientID, token string) ([]Server, error) {
 	var body []struct {
+		ID          string `json:"clientIdentifier"`
 		Name        string `json:"name"`
 		Provides    string `json:"provides"`
 		Owned       bool   `json:"owned"`
@@ -110,7 +112,7 @@ func (c *HTTPClient) Servers(ctx context.Context, clientID, token string) ([]Ser
 		if !slices.Contains(strings.Split(r.Provides, ","), "server") {
 			continue
 		}
-		srv := Server{Name: r.Name, Owned: r.Owned}
+		srv := Server{ID: r.ID, Name: r.Name, Owned: r.Owned}
 		for _, conn := range r.Connections {
 			if conn.Local && !conn.Relay {
 				srv.LocalConnections = append(srv.LocalConnections, conn.URI)
@@ -148,4 +150,11 @@ func setPlexHeaders(req *http.Request, clientID, token string) {
 	if token != "" {
 		req.Header.Set("X-Plex-Token", token)
 	}
+}
+
+func (s Server) HasConnectionIn(urls []string) bool {
+	return slices.ContainsFunc(s.LocalConnections, func(uri string) bool {
+		normalized, err := NormalizeServerURL(uri)
+		return err == nil && slices.Contains(urls, normalized)
+	})
 }

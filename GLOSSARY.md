@@ -25,7 +25,7 @@ A Plex server the User's Plex Account can access, found through plex.tv and not 
 _Avoid_: Detected server, available server
 
 **Connection**:
-One address a Discovered Server can be reached at. Adding the server picks the first Connection that responds and saves that address as the Media Source.
+One address a Discovered Server can be reached at. Listing probes each Connection and offers the first that responds; adding the server saves that address as the Media Source.
 _Avoid_: Endpoint, URI
 
 **Library**:

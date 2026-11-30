@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { addMediaSource, useDiscoveredServers } from "@/api";
+import { type DiscoveredServer, addMediaSource, useDiscoveredServers } from "@/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -9,7 +9,7 @@ export function AddServer({ onAdded }: { onAdded: () => void }) {
   const [url, setUrl] = useState("");
   const queryClient = useQueryClient();
   const add = useMutation({
-    mutationFn: (address: string) => addMediaSource(address),
+    mutationFn: addMediaSource,
     onSuccess: () => {
       setUrl("");
       void queryClient.invalidateQueries({ queryKey: ["discovered-servers"] });
@@ -47,6 +47,14 @@ export function AddServer({ onAdded }: { onAdded: () => void }) {
   );
 }
 
+type ServerState = { kind: "pickable"; url: string } | { kind: "added"; label: string } | { kind: "unreachable"; label: string };
+
+function serverState(server: DiscoveredServer): ServerState {
+  if (server.added) return { kind: "added", label: "Added" };
+  if (server.reachableUrl) return { kind: "pickable", url: server.reachableUrl };
+  return { kind: "unreachable", label: "Not reachable from here" };
+}
+
 function DiscoveredServers({ onPick, disabled }: { onPick: (url: string) => void; disabled: boolean }) {
   const servers = useDiscoveredServers();
 
@@ -60,21 +68,20 @@ function DiscoveredServers({ onPick, disabled }: { onPick: (url: string) => void
           <li className="rounded-md border px-3 py-2 text-sm text-muted-foreground">Checking…</li>
         )}
         {servers.data?.map((server) => {
-          const reachableUrl = server.added ? null : server.reachableUrl;
-          const status = server.added ? "Added" : server.reachableUrl ? null : "Not reachable from here";
+          const state = serverState(server);
           return (
-            <li key={`${server.name}-${server.owned}`}>
+            <li key={server.id}>
               <button
                 type="button"
-                disabled={disabled || !reachableUrl}
-                onClick={() => reachableUrl && onPick(reachableUrl)}
+                disabled={disabled || state.kind !== "pickable"}
+                onClick={() => state.kind === "pickable" && onPick(state.url)}
                 className="flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left text-sm enabled:hover:bg-accent disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <span>
                   {server.name}
                   <span className="ml-2 text-muted-foreground">{server.owned ? "Owned" : "Shared"}</span>
                 </span>
-                {status && <span className="text-muted-foreground">{status}</span>}
+                {state.kind !== "pickable" && <span className="text-muted-foreground">{state.label}</span>}
               </button>
             </li>
           );

@@ -4,19 +4,18 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"slices"
 	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/ReidMason/plex-ani-sync/internal/db/dbgen"
-	"github.com/ReidMason/plex-ani-sync/internal/plex"
 )
 
 const probeTimeout = 2 * time.Second
 
 type discoveredServerJSON struct {
+	ID           string  `json:"id"`
 	Name         string  `json:"name"`
 	Owned        bool    `json:"owned"`
 	Added        bool    `json:"added"`
@@ -55,7 +54,7 @@ func (p *plexLink) listDiscoveredServers(w http.ResponseWriter, r *http.Request,
 	out := make([]discoveredServerJSON, len(servers))
 	var wg sync.WaitGroup
 	for i, srv := range servers {
-		out[i] = discoveredServerJSON{Name: srv.Name, Owned: srv.Owned, Added: anyAdded(srv, added)}
+		out[i] = discoveredServerJSON{ID: srv.ID, Name: srv.Name, Owned: srv.Owned, Added: srv.HasConnectionIn(added)}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -66,30 +65,23 @@ func (p *plexLink) listDiscoveredServers(w http.ResponseWriter, r *http.Request,
 	writeJSON(w, out)
 }
 
-func anyAdded(srv plex.Server, added []string) bool {
-	return slices.ContainsFunc(srv.LocalConnections, func(uri string) bool {
-		normalized, err := plex.NormalizeServerURL(uri)
-		return err == nil && slices.Contains(added, normalized)
-	})
-}
-
 // firstReachable probes every connection in parallel and returns the first to answer, or nil.
 func (p *plexLink) firstReachable(ctx context.Context, token string, uris []string) *string {
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
-	won := make(chan string, len(uris))
+	reachable := make(chan string, len(uris))
 	var wg sync.WaitGroup
 	for _, uri := range uris {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			if p.server.CheckAccess(ctx, p.clientID, uri, token) == nil {
-				won <- uri
+				reachable <- uri
 			}
 		}()
 	}
-	go func() { wg.Wait(); close(won) }()
-	if uri, ok := <-won; ok {
+	go func() { wg.Wait(); close(reachable) }()
+	if uri, ok := <-reachable; ok {
 		return &uri
 	}
 	return nil

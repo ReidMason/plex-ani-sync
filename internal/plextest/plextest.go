@@ -39,6 +39,7 @@ type Connection struct {
 
 // Resource is a Plex server on an account, owned by it or shared with it.
 type Resource struct {
+	ID          string
 	Name        string
 	Owned       bool
 	Connections []Connection
@@ -191,7 +192,7 @@ func (tv *TV) listResources(w http.ResponseWriter, r *http.Request) {
 		for _, c := range s.Connections {
 			conns = append(conns, map[string]any{"uri": c.URI, "local": c.Local, "relay": c.Relay})
 		}
-		out = append(out, map[string]any{"name": s.Name, "provides": "server", "owned": s.Owned, "connections": conns})
+		out = append(out, map[string]any{"clientIdentifier": s.ID, "name": s.Name, "provides": "server", "owned": s.Owned, "connections": conns})
 	}
 	out = append(out, map[string]any{"name": "Living room TV", "provides": "client,player", "owned": true, "connections": []map[string]any{{"uri": "http://192.0.2.9:32500", "local": true}}})
 	writeJSON(w, out)
