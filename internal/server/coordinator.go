@@ -1,11 +1,15 @@
 package server
 
-import "sync"
+import (
+	"context"
+	"sync"
+)
 
 type activeRun struct {
-	done chan struct{}
-	plan syncPlanJSON
-	err  error
+	writing bool
+	done    chan struct{}
+	plan    syncPlanJSON
+	err     error
 }
 
 // runCoordinator lets one run per User happen at a time.
@@ -18,17 +22,21 @@ func newRunCoordinator() *runCoordinator {
 	return &runCoordinator{active: map[int64]*activeRun{}}
 }
 
-// compute runs fn unless a plan is already being computed for the User, in which case it waits and returns that run's result.
+// compute runs fn unless a plan is already being computed for the User, in which case it waits for that run until ctx ends.
 // It reports false when a Sync is writing instead.
-func (c *runCoordinator) compute(userID int64, fn func() (syncPlanJSON, error)) (syncPlanJSON, bool, error) {
+func (c *runCoordinator) compute(ctx context.Context, userID int64, fn func() (syncPlanJSON, error)) (syncPlanJSON, bool, error) {
 	c.mu.Lock()
 	if run, busy := c.active[userID]; busy {
 		c.mu.Unlock()
-		if run.done == nil {
+		if run.writing {
 			return syncPlanJSON{}, false, nil
 		}
-		<-run.done
-		return run.plan, true, run.err
+		select {
+		case <-run.done:
+			return run.plan, true, run.err
+		case <-ctx.Done():
+			return syncPlanJSON{}, true, ctx.Err()
+		}
 	}
 	run := &activeRun{done: make(chan struct{})}
 	c.active[userID] = run
@@ -51,7 +59,7 @@ func (c *runCoordinator) write(userID int64) (release func(), ok bool) {
 	if _, busy := c.active[userID]; busy {
 		return nil, false
 	}
-	c.active[userID] = &activeRun{}
+	c.active[userID] = &activeRun{writing: true}
 	return func() {
 		c.mu.Lock()
 		delete(c.active, userID)

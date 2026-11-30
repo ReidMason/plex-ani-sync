@@ -54,8 +54,8 @@ func (p *plexLink) syncNow(w http.ResponseWriter, r *http.Request, s dbgen.GetSe
 		writeError(w, http.StatusConflict, "anilist_not_linked")
 		return
 	}
-	plan, ok, err := p.coordinator.compute(s.UserID, func() (syncPlanJSON, error) {
-		return p.runSync(r.Context(), s.UserID, *username, triggerManual)
+	plan, ok, err := p.coordinator.compute(r.Context(), s.UserID, func() (syncPlanJSON, error) {
+		return p.runSync(p.runCtx, s.UserID, *username, triggerManual)
 	})
 	var media mediaError
 	switch {

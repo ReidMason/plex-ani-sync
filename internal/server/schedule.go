@@ -35,8 +35,26 @@ type scheduleJSON struct {
 }
 
 type scheduler struct {
-	mu  sync.Mutex
-	loc *time.Location
+	loc      *time.Location
+	mu       sync.Mutex
+	inflight map[int64]struct{}
+	runs     sync.WaitGroup
+}
+
+func (s *scheduler) claim(userID int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, busy := s.inflight[userID]; busy {
+		return false
+	}
+	s.inflight[userID] = struct{}{}
+	return true
+}
+
+func (s *scheduler) release(userID int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.inflight, userID)
 }
 
 func (p *plexLink) registerSchedule(mux *http.ServeMux, a *auth) {
@@ -63,9 +81,13 @@ func (p *plexLink) nextScheduledRun(enabled bool) *time.Time {
 	if !enabled {
 		return nil
 	}
-	year, month, day := p.now().In(p.scheduler.loc).Date()
-	next := time.Date(year, month, day+1, 0, 0, 0, 0, p.scheduler.loc)
+	next := p.midnight(1)
 	return &next
+}
+
+func (p *plexLink) midnight(daysAhead int) time.Time {
+	year, month, day := p.now().In(p.scheduler.loc).Date()
+	return time.Date(year, month, day+daysAhead, 0, 0, 0, 0, p.scheduler.loc)
 }
 
 func (p *plexLink) putSchedule(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
@@ -87,23 +109,23 @@ func (p *plexLink) putSchedule(w http.ResponseWriter, r *http.Request, s dbgen.G
 	writeJSON(w, scheduleJSON{Enabled: body.Enabled, Mode: body.Mode, Timezone: p.scheduler.loc.String(), NextRun: p.nextScheduledRun(body.Enabled)})
 }
 
-// runDueSyncs runs a Scheduled Sync for every enabled User who has not had a successful one since the most recent midnight.
+// runDueSyncs starts a Scheduled Sync for every enabled User who has not had a successful one since the most recent midnight.
+// Runs are independent, so a hung one only holds up its own User.
 func (p *plexLink) runDueSyncs(ctx context.Context) {
-	p.scheduler.mu.Lock()
-	defer p.scheduler.mu.Unlock()
 	rows, err := p.queries.ListEnabledScheduledSyncs(ctx)
 	if err != nil {
 		p.logger.Error("list scheduled syncs failed", "error", err)
 		return
 	}
-	now := p.now().In(p.scheduler.loc)
-	year, month, day := now.Date()
-	midnight := time.Date(year, month, day, 0, 0, 0, 0, p.scheduler.loc)
+	midnight := p.midnight(0)
 	for _, row := range rows {
 		enabledBefore := row.EnabledAt.Valid && row.EnabledAt.Time.Before(midnight)
 		ranSince := row.LastSucceededAt.Valid && !row.LastSucceededAt.Time.Before(midnight)
-		if enabledBefore && !ranSince && ctx.Err() == nil {
-			p.runScheduled(ctx, row.UserID, row.Username, row.Mode)
+		if enabledBefore && !ranSince && ctx.Err() == nil && p.scheduler.claim(row.UserID) {
+			p.scheduler.runs.Go(func() {
+				defer p.scheduler.release(row.UserID)
+				p.runScheduled(ctx, row.UserID, row.Username, row.Mode)
+			})
 		}
 	}
 }
@@ -111,7 +133,7 @@ func (p *plexLink) runDueSyncs(ctx context.Context) {
 func (p *plexLink) runScheduled(ctx context.Context, userID int64, username, mode string) {
 	ran := false
 	var applied appliedRun
-	_, ok, err := p.coordinator.compute(userID, func() (syncPlanJSON, error) {
+	_, ok, err := p.coordinator.compute(ctx, userID, func() (syncPlanJSON, error) {
 		ran = true
 		run := p.activity.begin(userID, triggerScheduled)
 		plan, err := p.computeSyncPlan(ctx, run, userID, username, triggerScheduled)

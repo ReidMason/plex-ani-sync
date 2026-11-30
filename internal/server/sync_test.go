@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -54,6 +55,24 @@ func (b *browser) syncNow() (int, syncPlan) {
 	var out syncPlan
 	_ = json.NewDecoder(resp.Body).Decode(&out)
 	return resp.StatusCode, out
+}
+
+func (b *browser) syncNowInBackground(ctx context.Context) <-chan int {
+	done := make(chan int, 1)
+	go func() {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, b.app.URL+"/api/sync", nil)
+		for _, c := range b.cookies {
+			req.AddCookie(c)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			done <- 0
+			return
+		}
+		defer resp.Body.Close()
+		done <- resp.StatusCode
+	}()
+	return done
 }
 
 func (p syncPlan) change(anilistID int) *planChange {
@@ -585,5 +604,33 @@ func TestChangesNameThePlexSeasonsEachEntryCovers(t *testing.T) {
 	first, second := plan.change(1001), plan.change(2002)
 	if first == nil || !slices.Equal(first.Seasons, []int{1}) || second == nil || !slices.Equal(second.Seasons, []int{2}) {
 		t.Fatalf("plan %+v", plan)
+	}
+}
+
+func TestACancelledSyncRequestDoesNotFailTheRunOthersAreWaitingOn(t *testing.T) {
+	t.Parallel()
+	p, b, _ := syncSetup(t)
+	linkedToList(p, b)
+	arrived, release := p.anilist.HoldUserLists()
+	p.clock.Advance(time.Minute)
+	stop := make(chan struct{})
+	defer close(stop)
+	go p.clock.RunUntil(stop)
+	ctx, cancel := context.WithCancel(context.Background())
+	first := b.syncNowInBackground(ctx)
+	<-arrived
+	second := b.syncNowInBackground(context.Background())
+	time.Sleep(100 * time.Millisecond)
+	cancel()
+	<-first
+	release()
+
+	select {
+	case status := <-second:
+		if status != http.StatusOK {
+			t.Errorf("status %d", status)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("second sync never finished")
 	}
 }

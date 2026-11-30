@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -48,6 +49,7 @@ type Host struct {
 	requests int
 	writes   int
 	hold     chan struct{}
+	holdOnly []string
 	arrived  chan struct{}
 
 	saveFailures    map[int]string
@@ -220,10 +222,11 @@ func (h *Host) FailWithRetryAfter(status, seconds int) {
 	h.retry = strconv.Itoa(seconds)
 }
 
-// HoldUserLists makes user list requests block once they arrive, until release is called; arrived receives one value per held request.
-func (h *Host) HoldUserLists() (arrived <-chan struct{}, release func()) {
+// HoldUserLists makes user list requests, only for usernames when given, block once they arrive until release is called; arrived receives one value per held request.
+func (h *Host) HoldUserLists(usernames ...string) (arrived <-chan struct{}, release func()) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.holdOnly = usernames
 	h.hold = make(chan struct{})
 	h.arrived = make(chan struct{}, 16)
 	var once sync.Once
@@ -374,7 +377,7 @@ func (h *Host) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	h.mu.Lock()
 	h.requests++
-	hold, arrived := h.hold, h.arrived
+	hold, arrived, holdOnly := h.hold, h.arrived, h.holdOnly
 	status, retry := h.status, h.retry
 	found := []Media{}
 	for _, id := range body.Variables.IDs {
@@ -390,7 +393,7 @@ func (h *Host) serve(w http.ResponseWriter, r *http.Request) {
 		private = h.private[*name]
 	}
 	h.mu.Unlock()
-	if hold != nil && name != nil {
+	if hold != nil && name != nil && (len(holdOnly) == 0 || slices.Contains(holdOnly, *name)) {
 		arrived <- struct{}{}
 		<-hold
 	}

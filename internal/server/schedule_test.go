@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"context"
 	"bytes"
 	"encoding/json"
 	"net/http"
@@ -57,18 +58,33 @@ func (a *app) advance(d time.Duration) {
 	<-stepped
 }
 
-func (b *browser) awaitStoredPlan() storedSyncPlan {
+func (b *browser) awaitPlan(done func(storedSyncPlan) bool) storedSyncPlan {
 	b.t.Helper()
+	stop, stepped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stepped)
+		b.app.clock.RunUntil(stop)
+	}()
+	defer func() {
+		close(stop)
+		<-stepped
+	}()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		if status, stored := b.storedPlan(); status == http.StatusOK {
+		status, stored := b.storedPlan()
+		if status == http.StatusOK && done(stored) {
 			return stored
 		}
 		if time.Now().After(deadline) {
-			b.t.Fatal("no stored plan appeared")
+			b.t.Fatalf("stored plan never reached the expected state: %+v", stored)
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+}
+
+func (b *browser) awaitStoredPlan() storedSyncPlan {
+	b.t.Helper()
+	return b.awaitPlan(func(storedSyncPlan) bool { return true })
 }
 
 func scheduleSetup(t *testing.T, opts ...appOption) (*app, *browser) {
@@ -148,7 +164,8 @@ func TestEachScheduledRunPullsAniListAfresh(t *testing.T) {
 
 	p.advance(24 * time.Hour)
 
-	if _, stored := b.storedPlan(); stored.change(10) != nil || !stored.ComputedAt.Equal(p.clock.Now()) {
+	stored := b.awaitPlan(func(s storedSyncPlan) bool { return s.change(10) == nil })
+	if !stored.ComputedAt.Equal(p.clock.Now()) {
 		t.Errorf("stored %+v", stored)
 	}
 }
@@ -159,11 +176,11 @@ func TestAFailedScheduledRunRetriesOnTheNextHourlyCheckAndStopsAfterASuccess(t *
 	b.setSchedule(true, "dry_run")
 	p.anilist.FailWith(http.StatusInternalServerError)
 	p.advance(24 * time.Hour)
-	_, failed := b.storedPlan()
+	failed := b.awaitPlan(func(s storedSyncPlan) bool { return s.Outcome == "failed" })
 	p.anilist.FailWith(0)
 
 	p.advance(time.Hour)
-	_, recovered := b.storedPlan()
+	recovered := b.awaitPlan(func(s storedSyncPlan) bool { return s.Outcome == "succeeded" })
 	p.advance(3 * time.Hour)
 	_, later := b.storedPlan()
 
@@ -232,5 +249,48 @@ func TestScheduleReportsTheNextMidnightOnlyWhileEnabled(t *testing.T) {
 
 	if off.NextRun != "" || on.NextRun != "2026-01-02T00:00:00Z" {
 		t.Errorf("off %q on %q", off.NextRun, on.NextRun)
+	}
+}
+
+func TestOneUsersHungScheduledRunDoesNotHoldUpAnotherUsers(t *testing.T) {
+	t.Parallel()
+	p, alice := scheduleSetup(t)
+	p.anilist.SetUserList("bob_anime")
+	bob := p.signedIn("sub-bob", "Bob")
+	bob.linkAniList("bob_anime")
+	alice.setSchedule(true, "dry_run")
+	bob.setSchedule(true, "dry_run")
+	_, release := p.anilist.HoldUserLists("alice_anime")
+	defer release()
+
+	p.advance(24 * time.Hour)
+	stored := bob.awaitStoredPlan()
+	aliceStatus, _ := alice.storedPlan()
+
+	if stored.Trigger != "scheduled" || aliceStatus != http.StatusNotFound {
+		t.Errorf("bob %+v alice status %d", stored, aliceStatus)
+	}
+}
+
+func TestAManualSyncDuringAScheduledRunJoinsItInsteadOfPullingAgain(t *testing.T) {
+	t.Parallel()
+	p, b := scheduleSetup(t)
+	b.setSchedule(true, "dry_run")
+	arrived, release := p.anilist.HoldUserLists()
+	stop := make(chan struct{})
+	defer close(stop)
+	go p.clock.RunUntil(stop)
+	p.clock.Advance(24 * time.Hour)
+	<-arrived
+	pulls := p.anilist.Requests()
+
+	manual := b.syncNowInBackground(context.Background())
+	time.Sleep(100 * time.Millisecond)
+	release()
+
+	status := <-manual
+	_, stored := b.storedPlan()
+	if status != http.StatusOK || stored.Trigger != "scheduled" || p.anilist.Requests() != pulls {
+		t.Errorf("status %d stored %+v, extra requests %d", status, stored, p.anilist.Requests()-pulls)
 	}
 }

@@ -1,7 +1,6 @@
 package server_test
 
 import (
-	"net/http"
 	"testing"
 	"time"
 
@@ -11,17 +10,9 @@ import (
 
 func (b *browser) awaitApplied() storedSyncPlan {
 	b.t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		status, s := b.storedPlan()
-		if status == http.StatusOK && (s.Written > 0 || len(s.Failed) > 0 || s.Notice != "" || s.Outcome == "failed") {
-			return s
-		}
-		if time.Now().After(deadline) {
-			b.t.Fatalf("run never finished: %+v", s)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	return b.awaitPlan(func(s storedSyncPlan) bool {
+		return s.Written > 0 || len(s.Failed) > 0 || s.Notice != "" || s.Outcome == "failed"
+	})
 }
 
 func applyScheduleSetup(t *testing.T) (*app, *browser) {
@@ -110,7 +101,7 @@ func TestAThrottledApplyRunRetriesAtTheNextHourlyCheck(t *testing.T) {
 	p.anilist.ThrottleWritesAfter(1000, 60)
 
 	p.advance(time.Hour)
-	second := b.awaitApplied()
+	second := b.awaitPlan(func(s storedSyncPlan) bool { return s.Outcome == "succeeded" && s.Written > 0 })
 
 	if first.Outcome != "failed" || second.Outcome != "succeeded" || second.Written != 2 {
 		t.Errorf("first %+v second %+v", first, second)
