@@ -1,7 +1,8 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { type ApplyResult, type SyncPlan, applySync, syncNow, useAniListStatus } from "@/api";
+import { type ApplyResult, type SyncPlan, applySync, syncNow, useAniListStatus, useStoredSyncPlan } from "@/api";
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -151,19 +152,47 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
 }
 
 export function Sync() {
-  const sync = useMutation({ mutationFn: syncNow });
+  const queryClient = useQueryClient();
+  const sync = useMutation({ mutationFn: syncNow, onSuccess: () => queryClient.invalidateQueries({ queryKey: ["sync-plan"] }) });
+  const stored = useStoredSyncPlan();
   const status = useAniListStatus();
 
   return (
     <>
       <PageHeader title="Sync" description="Preview what your AniList list would look like if it matched Plex, then sync changes to AniList." />
-      <div className="mb-6">
+      <div className="mb-6 flex items-center gap-4">
         <Button disabled={sync.isPending} onClick={() => sync.mutate()}>
           {sync.isPending ? "Syncing" : "Sync now"}
         </Button>
+        {stored.data && (
+          <p className="text-sm text-muted-foreground">
+            Computed {new Date(stored.data.computedAt).toLocaleString()} by a {stored.data.trigger} sync
+          </p>
+        )}
       </div>
+      {stored.data?.notice === "not_authorised" && (
+        <p className="mb-4 rounded-md border p-3 text-sm">
+          The last scheduled sync could not write to AniList because it is not authorised, so it only refreshed this preview.{" "}
+          <Link to="/settings" className="text-primary hover:underline">
+            Authorise AniList
+          </Link>
+        </p>
+      )}
+      {stored.data && (stored.data.written > 0 || stored.data.failed.length > 0) && (
+        <p className="mb-4 text-sm text-muted-foreground">
+          Wrote {stored.data.written} changes to AniList.
+          {stored.data.failed.length > 0 && ` Failed: ${stored.data.failed.map((f) => f.title).join(", ")}.`}
+        </p>
+      )}
       {sync.isError && <p className="text-destructive">{sync.error.message}</p>}
-      {sync.isSuccess && <Plan key={sync.submittedAt} plan={sync.data} authorised={status.data?.authorised ?? false} needsAuthorisation={status.isSuccess && !status.data.authorised} />}
+      {stored.data && (
+        <Plan
+          key={stored.data.computedAt}
+          plan={stored.data}
+          authorised={status.data?.authorised ?? false}
+          needsAuthorisation={status.isSuccess && !status.data.authorised}
+        />
+      )}
     </>
   );
 }

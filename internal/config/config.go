@@ -6,6 +6,9 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
+
+	_ "time/tzdata" // zones must resolve in minimal container images
 
 	"github.com/ReidMason/plex-ani-sync/internal/secretbox"
 )
@@ -22,9 +25,14 @@ type Config struct {
 	AniListClientSecret string
 	// AniListRequestsPerMinute caps requests to AniList; it defaults to 30, well below AniList's documented limit.
 	AniListRequestsPerMinute int
+	// ScheduleTimezone is the IANA zone whose midnight starts each Scheduled Sync day; it defaults to UTC.
+	ScheduleTimezone string
 }
 
-const DefaultAniListRequestsPerMinute = 30
+const (
+	DefaultAniListRequestsPerMinute = 30
+	DefaultScheduleTimezone         = "UTC"
+)
 
 // Load reads configuration through getenv and names every missing variable, or the first invalid one.
 func Load(getenv func(string) string) (Config, error) {
@@ -79,6 +87,13 @@ func Load(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf("ANILIST_REQUESTS_PER_MINUTE must be a positive whole number (see README)")
 		}
 		cfg.AniListRequestsPerMinute = n
+	}
+	cfg.ScheduleTimezone = DefaultScheduleTimezone
+	if v := getenv("SCHEDULE_TIMEZONE"); v != "" {
+		if _, err := time.LoadLocation(v); err != nil {
+			return Config{}, fmt.Errorf("SCHEDULE_TIMEZONE must be an IANA timezone such as Europe/London (see README)")
+		}
+		cfg.ScheduleTimezone = v
 	}
 	return cfg, nil
 }

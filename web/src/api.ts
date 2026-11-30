@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 
 export class Unauthenticated extends Error {}
 
@@ -201,6 +202,28 @@ export interface SyncPlan {
   skipped: { title: string; status: "needs_review" | "unmapped"; reason: string }[];
 }
 
+export interface StoredSyncPlan extends SyncPlan {
+  computedAt: string;
+  trigger: "scheduled" | "manual";
+  outcome: "succeeded" | "failed";
+  mode: ScheduleMode;
+  written: number;
+  failed: { anilistId: number; title: string; reason: string }[];
+  notice?: "not_authorised";
+}
+
+export function useStoredSyncPlan() {
+  return useQuery({
+    queryKey: ["sync-plan"],
+    queryFn: async (): Promise<StoredSyncPlan | null> => {
+      const res = await fetch("/api/sync/plan");
+      if (res.status === 404) return null;
+      if (!res.ok) throw new Error(`Could not load the sync plan (${res.status})`);
+      return res.json();
+    },
+  });
+}
+
 const syncErrors: Record<string, string> = {
   anilist_not_linked: "Link your AniList username in Settings first",
   sync_in_progress: "A sync is already running",
@@ -246,4 +269,85 @@ export async function applySync(items: ApplyItem[]): Promise<{ results: ApplyRes
   if (res.ok) return res.json();
   const body = await res.json().catch(() => ({ error: "" }));
   throw new Error(applyErrors[body.error] ?? `Sync failed (${res.status})`);
+}
+
+interface AuditState {
+  status: string;
+  progress: number;
+}
+
+export interface AuditRecord {
+  id: number;
+  anilistId: number;
+  title: string;
+  trigger: "manual" | "scheduled";
+  createdAt: string;
+  before: AuditState | null;
+  after: AuditState;
+  outcome: "succeeded" | "failed" | "not_attempted";
+}
+
+export function useAuditRecords() {
+  return useQuery({
+    queryKey: ["audit-records"],
+    queryFn: async (): Promise<AuditRecord[]> => {
+      const res = await fetch("/api/audit-records");
+      if (!res.ok) throw new Error(`listing audit records failed: ${res.status}`);
+      return res.json();
+    },
+  });
+}
+
+export type ScheduleMode = "dry_run" | "apply";
+export type Schedule = { enabled: boolean; mode: ScheduleMode; timezone: string; nextRunAt?: string };
+
+export function useSchedule() {
+  return useQuery({
+    queryKey: ["schedule"],
+    queryFn: async (): Promise<Schedule> => {
+      const res = await fetch("/api/schedule");
+      if (!res.ok) throw new Error(`Could not load the schedule (${res.status})`);
+      return res.json();
+    },
+  });
+}
+
+export async function saveSchedule(enabled: boolean, mode: ScheduleMode): Promise<void> {
+  const res = await fetch("/api/schedule", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled, mode }),
+  });
+  if (!res.ok) throw new Error(`Saving the schedule failed (${res.status})`);
+}
+
+export interface ActivityEvent {
+  type: "started" | "reading_plex" | "reading_anilist" | "change_written" | "change_failed" | "finished" | "failed";
+  at: string;
+  trigger?: "scheduled" | "manual";
+  mode?: "dry_run" | "apply";
+  title?: string;
+  changes?: number;
+  written?: number;
+  failed?: number;
+  reason?: string;
+  until?: string;
+}
+
+export function useRunActivity(): ActivityEvent[] {
+  const queryClient = useQueryClient();
+  const [events, setEvents] = useState<ActivityEvent[]>([]);
+  useEffect(() => {
+    const source = new EventSource("/api/sync/activity");
+    source.onmessage = (m) => {
+      const e: ActivityEvent = JSON.parse(m.data);
+      setEvents((prev) => (e.type === "started" ? [e] : [...prev, e]));
+      if (e.type === "finished" || e.type === "failed") {
+        void queryClient.invalidateQueries({ queryKey: ["sync-plan"] });
+        void queryClient.invalidateQueries({ queryKey: ["audit-records"] });
+      }
+    };
+    return () => source.close();
+  }, [queryClient]);
+  return events;
 }

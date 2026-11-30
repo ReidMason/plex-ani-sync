@@ -74,9 +74,24 @@ The number of an Entry's Episodes that are Watched, counted across every Season 
 _Avoid_: Position, last episode
 
 **Sync Plan**:
-The changes a sync would make to a User's Tracker, each with the Entry's current and proposed state and a reason, plus the Shows skipped and why. It is computed on request; the User then chooses which of its changes to Sync.
+The changes a sync would make to a User's Tracker, each with the Entry's current and proposed state and a reason, plus the Shows skipped and why. The latest one is kept with when and how it was computed; a manual run or a Scheduled Sync replaces it. The User then chooses which of its changes to Sync.
 _Avoid_: Diff, preview
 
 **Sync**:
 Writing a chosen change from a Sync Plan to the User's Authorised Tracker, one Entry or many at once. Each Entry succeeds or fails on its own.
-_Avoid_: Push, apply
+_Avoid_: Push
+
+**Scheduled Sync**:
+A run the project makes for a User every day at midnight, once enabled. It always pulls the Tracker afresh, replaces the latest Sync Plan, and, in Apply mode, Syncs every change in it. A failed run retries until one succeeds. A User who enabled it after the most recent midnight waits for the next.
+_Avoid_: Auto sync, background sync
+
+**Dry run**:
+A Scheduled Sync mode that only replaces the latest Sync Plan and changes nothing on the Tracker. Also what an Apply run falls back to while the Tracker is not Authorised.
+
+**Apply**:
+A Scheduled Sync mode that also Syncs every change in the plan.
+_Avoid_: Full sync
+
+**Audit Record**:
+A permanent note of one change written, or attempted, on a Tracker: which User and Entry, whether a Scheduled Sync or a manual Sync made it, the Entry's state before and after, and whether it succeeded. A state before of "not on list" means the Entry was added. Kept so changes can be reviewed and later reverted.
+_Avoid_: History, log line

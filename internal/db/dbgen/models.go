@@ -27,6 +27,19 @@ type AppSetting struct {
 	Value string
 }
 
+type AuditRecord struct {
+	ID             int64
+	UserID         int64
+	CreatedAt      pgtype.Timestamptz
+	Trigger        string
+	AnilistID      int64
+	BeforeStatus   pgtype.Text
+	BeforeProgress pgtype.Int4
+	AfterStatus    string
+	AfterProgress  int32
+	Outcome        string
+}
+
 type Mapping struct {
 	ID                int64
 	TvdbID            int64
@@ -58,6 +71,14 @@ type PlexAccount struct {
 	UpdatedAt      pgtype.Timestamptz
 }
 
+type ScheduledSync struct {
+	UserID          int64
+	Enabled         bool
+	Mode            string
+	EnabledAt       pgtype.Timestamptz
+	LastSucceededAt pgtype.Timestamptz
+}
+
 type Session struct {
 	IDHash      []byte
 	UserID      int64
@@ -65,6 +86,18 @@ type Session struct {
 	CreatedAt   pgtype.Timestamptz
 	ExpiresAt   pgtype.Timestamptz
 	RevokedAt   pgtype.Timestamptz
+}
+
+type SyncPlan struct {
+	UserID     int64
+	Plan       []byte
+	ComputedAt pgtype.Timestamptz
+	Trigger    string
+	Outcome    string
+	Mode       string
+	Written    int32
+	Failed     []byte
+	Notice     pgtype.Text
 }
 
 type TmdbTvdbLink struct {

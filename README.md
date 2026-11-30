@@ -33,6 +33,7 @@ Open <http://localhost:8080>.
 | `LISTEN_ADDR` | Listen address, default `:8080` |
 | `ANILIST_CLIENT_ID` | AniList API client ID. Optional, but must be set together with `ANILIST_CLIENT_SECRET`; enables authorising Trackers on AniList. See [AniList setup](#anilist-setup) |
 | `ANILIST_CLIENT_SECRET` | AniList API client secret. Optional, but must be set together with `ANILIST_CLIENT_ID` |
+| `SCHEDULE_TIMEZONE` | IANA timezone whose midnight starts each Scheduled Sync day, default `UTC` |
 | `ANILIST_REQUESTS_PER_MINUTE` | Cap on requests to AniList, default `30` (AniList documents 90 but has lowered it before) |
 
 ## Authentik setup

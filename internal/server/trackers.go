@@ -112,15 +112,15 @@ func (p *plexLink) writeAniListError(w http.ResponseWriter, err error) {
 	var throttled *anilist.ThrottledError
 	switch {
 	case errors.Is(err, anilist.ErrUserNotFound):
-		writeError(w, http.StatusNotFound, "user_not_found")
+		writeError(w, http.StatusNotFound, reasonUserNotFound)
 	case errors.Is(err, anilist.ErrPrivateList):
-		writeError(w, http.StatusUnprocessableEntity, "private_list")
+		writeError(w, http.StatusUnprocessableEntity, reasonPrivateList)
 	case errors.As(err, &throttled):
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusTooManyRequests)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "throttled", "until": throttled.Until.UTC().Format(time.RFC3339)})
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": reasonThrottled, "until": throttled.Until.UTC().Format(time.RFC3339)})
 	default:
 		p.logger.Warn("anilist request failed", "error", err)
-		writeError(w, http.StatusBadGateway, "anilist_unavailable")
+		writeError(w, http.StatusBadGateway, reasonAniListUnavailable)
 	}
 }

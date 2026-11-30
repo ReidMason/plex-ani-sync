@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -39,7 +38,10 @@ type plexLink struct {
 	now           func() time.Time
 	lists         *aniListListCache
 	shows         *showsCache
-	syncing       sync.Map
+	coordinator   *runCoordinator
+	activity      *activityPublisher
+	scheduler     *scheduler
+	runCtx        context.Context
 }
 
 func (p *plexLink) register(mux *http.ServeMux, a *auth) {

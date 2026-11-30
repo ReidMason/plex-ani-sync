@@ -166,3 +166,23 @@ func TestLoadRejectsInvalidAniListRate(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadDefaultsScheduleTimezoneToUTCAndRejectsUnknownZones(t *testing.T) {
+	t.Parallel()
+	env := validEnv()
+	cfg, err := config.Load(func(k string) string { return env[k] })
+	if err != nil || cfg.ScheduleTimezone != "UTC" {
+		t.Fatalf("default: zone = %q, err = %v", cfg.ScheduleTimezone, err)
+	}
+
+	env["SCHEDULE_TIMEZONE"] = "Europe/London"
+	cfg, err = config.Load(func(k string) string { return env[k] })
+	if err != nil || cfg.ScheduleTimezone != "Europe/London" {
+		t.Errorf("override: zone = %q, err = %v", cfg.ScheduleTimezone, err)
+	}
+
+	env["SCHEDULE_TIMEZONE"] = "Mars/Olympus"
+	if _, err = config.Load(func(k string) string { return env[k] }); err == nil || !strings.Contains(err.Error(), "SCHEDULE_TIMEZONE") {
+		t.Errorf("invalid: err = %v", err)
+	}
+}
