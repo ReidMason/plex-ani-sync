@@ -277,6 +277,7 @@ type storedSyncPlan struct {
 	syncPlan
 	ComputedAt time.Time `json:"computedAt"`
 	Trigger    string    `json:"trigger"`
+	Outcome    string    `json:"outcome"`
 }
 
 func TestSyncPageHasNoStoredPlanUntilASyncRuns(t *testing.T) {

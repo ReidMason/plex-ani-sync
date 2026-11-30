@@ -166,6 +166,7 @@ type app struct {
 	datasets   *datasettest.Host
 	anilist    *anilisttest.Host
 	clock      *fakeClock
+	stop       func()
 }
 
 type appSettings struct {
@@ -286,7 +287,9 @@ func tryStartApp(t *testing.T, opts ...appOption) (*app, error) {
 	if err != nil {
 		return nil, err
 	}
-	t.Cleanup(closeFn)
+	var once sync.Once
+	a.stop = func() { once.Do(closeFn) }
+	t.Cleanup(a.stop)
 	a.server = httptest.NewServer(h)
 	t.Cleanup(a.server.Close)
 	a.URL = a.server.URL

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -74,6 +75,14 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 	logger := cfg.Logger
 	if logger == nil {
 		logger = slog.Default()
+	}
+	scheduleZone := cfg.Env.ScheduleTimezone
+	if scheduleZone == "" {
+		scheduleZone = config.DefaultScheduleTimezone
+	}
+	scheduleLoc, err := time.LoadLocation(scheduleZone)
+	if err != nil {
+		return nil, nil, fmt.Errorf("invalid schedule timezone %q: %w", scheduleZone, err)
 	}
 	pool, err := db.Open(ctx, cfg.Env.DatabaseURL)
 	if err != nil {
@@ -167,7 +176,7 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 	if listTTL == 0 {
 		listTTL = defaultAniListListTTL
 	}
-	p := &plexLink{coordinator: newRunCoordinator(), now: clock.Now, lists: &aniListListCache{store: store, ttl: listTTL, logger: logger}, shows: &showsCache{store: store, ttl: showsTTL, logger: logger}, usernames: newUsernameCache(clock.Now, ttl), client: plex.NewHTTPClient(cfg.ExternalURLs.PlexTV), server: serverClient, sources: map[mediaKind]media.Source{mediaKindPlex: serverClient.Source(clientID)}, clientID: clientID, box: box, queries: queries, pool: pool, logger: logger,
+	p := &plexLink{coordinator: newRunCoordinator(), scheduler: &scheduler{loc: scheduleLoc}, now: clock.Now, lists: &aniListListCache{store: store, ttl: listTTL, logger: logger}, shows: &showsCache{store: store, ttl: showsTTL, logger: logger}, usernames: newUsernameCache(clock.Now, ttl), client: plex.NewHTTPClient(cfg.ExternalURLs.PlexTV), server: serverClient, sources: map[mediaKind]media.Source{mediaKindPlex: serverClient.Source(clientID)}, clientID: clientID, box: box, queries: queries, pool: pool, logger: logger,
 		anilist: aniListWorker, anilistClient: aniListClient}
 	if cfg.Env.AniListAuthorisationAvailable() {
 		p.aniListOAuth = &anilist.OAuth{BaseURL: cfg.ExternalURLs.AniListOAuth, ClientID: cfg.Env.AniListClientID, ClientSecret: cfg.Env.AniListClientSecret, RedirectURI: cfg.Env.AniListRedirectURI(), HTTP: aniListHTTP}
@@ -175,6 +184,10 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 		stateKey.Write([]byte("plex-ani-sync/anilist-oauth-state"))
 		p.stateKey = stateKey.Sum(nil)
 	}
+	scheduleCtx, stopSchedule := context.WithCancel(ctx)
+	var scheduleRuns sync.WaitGroup
+	stopScheduleTicks := clock.Every(scheduleCheckInterval, func() { p.runDueSyncs(scheduleCtx) })
+	scheduleRuns.Go(func() { p.runDueSyncs(scheduleCtx) })
 	mux := http.NewServeMux()
 	a.register(mux)
 	p.register(mux, a)
@@ -185,6 +198,7 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 	p.registerSync(mux, a)
 	p.registerApply(mux, a)
 	p.registerAudit(mux, a)
+	p.registerSchedule(mux, a)
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		if _, err := queries.Ping(r.Context()); err != nil {
 			logger.Error("health check failed", "error", err)
@@ -195,6 +209,9 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 	})
 	mux.Handle("/", staticHandler(cfg.Assets))
 	return mux, func() {
+		stopSchedule()
+		stopScheduleTicks()
+		scheduleRuns.Wait()
 		cancelRefresh()
 		stopTicks()
 		stopAniList()
