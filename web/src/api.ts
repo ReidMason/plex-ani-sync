@@ -142,6 +142,25 @@ export function useAniListStatus() {
   });
 }
 
+export interface DiscoveredServer {
+  name: string;
+  owned: boolean;
+  added: boolean;
+  reachableUrl: string | null;
+}
+
+export function useDiscoveredServers() {
+  return useQuery({
+    queryKey: ["discovered-servers"],
+    queryFn: async (): Promise<DiscoveredServer[]> => {
+      const res = await fetch("/api/plex/servers");
+      if (!res.ok) throw new Error(`Could not list Plex servers (${res.status})`);
+      return res.json();
+    },
+    retry: false,
+  });
+}
+
 export function useMe() {
   return useQuery({ queryKey: ["me"], queryFn: fetchMe, retry: false });
 }
