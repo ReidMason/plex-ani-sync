@@ -1,11 +1,23 @@
 package server
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/ReidMason/plex-ani-sync/internal/anilist"
 	"github.com/ReidMason/plex-ani-sync/internal/db/dbgen"
+)
+
+const (
+	triggerManual    = "manual"
+	outcomeSucceeded = "succeeded"
 )
 
 type skippedJSON struct {
@@ -19,8 +31,18 @@ type syncPlanJSON struct {
 	Skipped []skippedJSON `json:"skipped"`
 }
 
+type storedPlanJSON struct {
+	syncPlanJSON
+	ComputedAt time.Time `json:"computedAt"`
+	Trigger    string    `json:"trigger"`
+	Outcome    string    `json:"outcome"`
+}
+
+type mediaError struct{ error }
+
 func (p *plexLink) registerSync(mux *http.ServeMux, a *auth) {
 	mux.HandleFunc("POST /api/sync", a.authenticated(p.syncNow))
+	mux.HandleFunc("GET /api/sync/plan", a.authenticated(p.storedPlan))
 }
 
 func (p *plexLink) syncNow(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
@@ -33,24 +55,59 @@ func (p *plexLink) syncNow(w http.ResponseWriter, r *http.Request, s dbgen.GetSe
 		writeError(w, http.StatusConflict, "anilist_not_linked")
 		return
 	}
-	if _, running := p.syncing.LoadOrStore(s.UserID, struct{}{}); running {
+	plan, ok, err := p.coordinator.compute(s.UserID, func() (syncPlanJSON, error) {
+		return p.runSync(r, s.UserID, *username, triggerManual)
+	})
+	var media mediaError
+	switch {
+	case !ok:
 		writeError(w, http.StatusConflict, "sync_in_progress")
+	case errors.As(err, &media):
+		p.writeMediaError(w, media.error)
+	case err != nil:
+		p.writeAniListError(w, err)
+	default:
+		writeJSON(w, plan)
+	}
+}
+
+func (p *plexLink) storedPlan(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
+	row, err := p.queries.GetSyncPlan(r.Context(), s.UserID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "no_plan")
 		return
 	}
-	defer p.syncing.Delete(s.UserID)
+	out := storedPlanJSON{ComputedAt: row.ComputedAt.Time, Trigger: row.Trigger, Outcome: row.Outcome}
+	if err == nil {
+		err = json.Unmarshal(row.Plan, &out.syncPlanJSON)
+	}
+	if err != nil {
+		internalError(w, p.logger, err)
+		return
+	}
+	writeJSON(w, out)
+}
 
-	list, err := p.lists.get(r.Context(), *username, func() ([]anilist.ListEntry, error) {
-		return p.anilistClient.UserList(r.Context(), *username)
+func (p *plexLink) runSync(r *http.Request, userID int64, username, trigger string) (syncPlanJSON, error) {
+	p.lists.invalidate(r.Context(), username)
+	list, err := p.lists.get(r.Context(), username, func() ([]anilist.ListEntry, error) {
+		return p.anilistClient.UserList(r.Context(), username)
 	})
 	if err != nil {
-		p.writeAniListError(w, err)
-		return
+		return syncPlanJSON{}, err
 	}
-	shows, err := p.userShows(r, s.UserID)
+	shows, err := p.userShows(r, userID)
 	if err != nil {
-		p.writeMediaError(w, err)
-		return
+		return syncPlanJSON{}, mediaError{err}
 	}
+	plan := p.planFor(r, shows, list)
+	if err := p.storePlan(r.Context(), userID, plan, trigger); err != nil {
+		return syncPlanJSON{}, err
+	}
+	return plan, nil
+}
+
+func (p *plexLink) planFor(r *http.Request, shows []showJSON, list []anilist.ListEntry) syncPlanJSON {
 	current := map[int64]listState{}
 	totals := map[int64]*int{}
 	for _, e := range list {
@@ -84,7 +141,17 @@ func (p *plexLink) syncNow(w http.ResponseWriter, r *http.Request, s dbgen.GetSe
 			plan.Changes = append(plan.Changes, change)
 		}
 	}
-	writeJSON(w, plan)
+	return plan
+}
+
+func (p *plexLink) storePlan(ctx context.Context, userID int64, plan syncPlanJSON, trigger string) error {
+	raw, err := json.Marshal(plan)
+	if err != nil {
+		return err
+	}
+	return p.queries.UpsertSyncPlan(ctx, dbgen.UpsertSyncPlanParams{
+		UserID: userID, Plan: raw, ComputedAt: pgtype.Timestamptz{Time: p.now(), Valid: true}, Trigger: trigger, Outcome: outcomeSucceeded,
+	})
 }
 
 func entryFactsOf(shows []showJSON) []entryFacts {

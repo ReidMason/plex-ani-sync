@@ -42,7 +42,14 @@ type syncPlan struct {
 func (b *browser) syncNow() (int, syncPlan) {
 	b.t.Helper()
 	b.app.clock.Advance(time.Minute)
+	stop, stepped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stepped)
+		b.app.clock.RunUntil(stop)
+	}()
 	resp := b.do(http.MethodPost, b.app.URL+"/api/sync")
+	close(stop)
+	<-stepped
 	defer resp.Body.Close()
 	var out syncPlan
 	_ = json.NewDecoder(resp.Body).Decode(&out)
@@ -227,26 +234,110 @@ func TestSyncReportsAniListThrottle(t *testing.T) {
 	}
 }
 
-func TestOnlyOneSyncRunsPerUserAtATime(t *testing.T) {
+func TestOverlappingSyncsForOneUserShareOnePlanAndOnePull(t *testing.T) {
 	t.Parallel()
 	p, alice, _ := syncSetup(t)
 	linkedToList(p, alice)
 	arrived, release := p.anilist.HoldUserLists()
-	first := make(chan int)
+	type result struct {
+		status int
+		plan   syncPlan
+	}
+	first := make(chan result)
 	go func() {
-		status, _ := alice.syncNow()
-		first <- status
+		status, plan := alice.syncNow()
+		first <- result{status, plan}
 	}()
 	<-arrived
-
-	status, plan := alice.syncNow()
+	before := p.anilist.Requests()
+	second := make(chan result)
+	go func() {
+		status, plan := alice.syncNow()
+		second <- result{status, plan}
+	}()
+	time.Sleep(100 * time.Millisecond)
 	release()
 
-	if status != http.StatusConflict || plan.Error != "sync_in_progress" || <-first != http.StatusOK {
-		t.Errorf("second sync: %d %+v", status, plan)
+	one, two := <-first, <-second
+	if one.status != http.StatusOK || two.status != http.StatusOK || p.anilist.Requests() != before {
+		t.Errorf("first %+v second %+v, extra requests %d", one, two, p.anilist.Requests()-before)
 	}
-	if after, _ := alice.syncNow(); after != http.StatusOK {
-		t.Errorf("sync after finishing: %d", after)
+}
+
+func (b *browser) storedPlan() (int, storedSyncPlan) {
+	b.t.Helper()
+	resp := b.do(http.MethodGet, b.app.URL+"/api/sync/plan")
+	defer resp.Body.Close()
+	var out storedSyncPlan
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	return resp.StatusCode, out
+}
+
+type storedSyncPlan struct {
+	syncPlan
+	ComputedAt time.Time `json:"computedAt"`
+	Trigger    string    `json:"trigger"`
+}
+
+func TestSyncPageHasNoStoredPlanUntilASyncRuns(t *testing.T) {
+	t.Parallel()
+	p, b, _ := syncSetup(t)
+	linkedToList(p, b)
+
+	status, stored := b.storedPlan()
+
+	if status != http.StatusNotFound || stored.Error != "no_plan" {
+		t.Errorf("status %d %+v", status, stored)
+	}
+}
+
+func TestManualSyncStoresItsPlanWithWhenAndHowItWasComputed(t *testing.T) {
+	t.Parallel()
+	p, b, srv := syncSetup(t, datasettest.FribbEntry{AniDBID: 1, AniListID: 10, TVDBID: 77, Season: tvdb(1), Type: "TV"})
+	watch(srv, "Frieren", 1, true, true)
+	srv.SetShowGUIDs("2", "Frieren", "tvdb://77")
+	selectAnime(b, srv)
+	linkedToList(p, b)
+	b.syncNow()
+	computed := p.clock.Now()
+
+	status, stored := b.storedPlan()
+
+	got := stored.change(10)
+	if status != http.StatusOK || got == nil || got.Proposed != (planState{"CURRENT", 2}) || !stored.ComputedAt.Equal(computed) || stored.Trigger != "manual" {
+		t.Errorf("status %d %+v", status, stored)
+	}
+}
+
+func TestEachManualSyncPullsAniListAfreshAndReplacesTheStoredPlan(t *testing.T) {
+	t.Parallel()
+	p, b, srv := syncSetup(t, datasettest.FribbEntry{AniDBID: 1, AniListID: 10, TVDBID: 77, Season: tvdb(1), Type: "TV"})
+	watch(srv, "Frieren", 1, true, true)
+	srv.SetShowGUIDs("2", "Frieren", "tvdb://77")
+	selectAnime(b, srv)
+	linkedToList(p, b)
+	b.syncNow()
+	p.anilist.SetUserList("alice_anime", anilisttest.ListEntry{MediaID: 10, Status: "CURRENT", Progress: 2})
+
+	_, plan := b.syncNow()
+	_, stored := b.storedPlan()
+
+	if plan.change(10) != nil || stored.change(10) != nil {
+		t.Errorf("plan %+v stored %+v", plan, stored)
+	}
+}
+
+func TestOneUserNeverSeesAnotherUsersStoredPlan(t *testing.T) {
+	t.Parallel()
+	p, alice, _ := syncSetup(t)
+	linkedToList(p, alice)
+	alice.syncNow()
+	bob := p.signedIn("sub-bob", "Bob")
+
+	status, _ := bob.storedPlan()
+
+	if status != http.StatusNotFound {
+		t.Errorf("bob status %d", status)
 	}
 }
 
@@ -396,35 +487,6 @@ func TestStatusIsEvaluatedWithTheHigherProgressWhenAniListIsAhead(t *testing.T) 
 	}
 	if got := plan.change(30); got != nil || len(plan.Changes) != 2 {
 		t.Errorf("fine: %+v", plan.Changes)
-	}
-}
-
-func TestSecondSyncDoesNotRefetchTheAniListList(t *testing.T) {
-	t.Parallel()
-	p, b, _ := syncSetup(t)
-	linkedToList(p, b, anilisttest.ListEntry{MediaID: 10, Status: "CURRENT", Progress: 1})
-	b.syncNow()
-	before := p.anilist.Requests()
-
-	status, _ := b.syncNow()
-
-	if status != http.StatusOK || p.anilist.Requests() != before {
-		t.Errorf("status %d, anilist requests %d -> %d", status, before, p.anilist.Requests())
-	}
-}
-
-func TestSyncRefetchesTheAniListListOnceTheCacheExpires(t *testing.T) {
-	t.Parallel()
-	p, b, _ := syncSetup(t)
-	linkedToList(p, b)
-	b.syncNow()
-	before := p.anilist.Requests()
-	p.clock.Advance(10 * time.Minute)
-
-	status, _ := b.syncNow()
-
-	if status != http.StatusOK || p.anilist.Requests() != before+1 {
-		t.Errorf("status %d, anilist requests %d -> %d", status, before, p.anilist.Requests())
 	}
 }
 

@@ -67,6 +67,14 @@ type Session struct {
 	RevokedAt   pgtype.Timestamptz
 }
 
+type SyncPlan struct {
+	UserID     int64
+	Plan       []byte
+	ComputedAt pgtype.Timestamptz
+	Trigger    string
+	Outcome    string
+}
+
 type TmdbTvdbLink struct {
 	TmdbID int64
 	TvdbID int64

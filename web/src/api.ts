@@ -201,6 +201,23 @@ export interface SyncPlan {
   skipped: { title: string; status: "needs_review" | "unmapped"; reason: string }[];
 }
 
+export interface StoredSyncPlan extends SyncPlan {
+  computedAt: string;
+  trigger: "scheduled" | "manual";
+}
+
+export function useStoredSyncPlan() {
+  return useQuery({
+    queryKey: ["sync-plan"],
+    queryFn: async (): Promise<StoredSyncPlan | null> => {
+      const res = await fetch("/api/sync/plan");
+      if (res.status === 404) return null;
+      if (!res.ok) throw new Error(`Could not load the sync plan (${res.status})`);
+      return res.json();
+    },
+  });
+}
+
 const syncErrors: Record<string, string> = {
   anilist_not_linked: "Link your AniList username in Settings first",
   sync_in_progress: "A sync is already running",

@@ -71,11 +71,12 @@ func (p *plexLink) applySync(w http.ResponseWriter, r *http.Request, s dbgen.Get
 		internalError(w, p.logger, errors.Join(err, errors.New("authorised tracker has no username")))
 		return
 	}
-	if _, running := p.syncing.LoadOrStore(s.UserID, struct{}{}); running {
+	release, ok := p.coordinator.write(s.UserID)
+	if !ok {
 		writeError(w, http.StatusConflict, "sync_in_progress")
 		return
 	}
-	defer p.syncing.Delete(s.UserID)
+	defer release()
 
 	if code := p.validateApplyItems(r, *username, body.Items); code != "" {
 		writeError(w, http.StatusBadRequest, code)
