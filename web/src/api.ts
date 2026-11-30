@@ -247,3 +247,30 @@ export async function applySync(items: ApplyItem[]): Promise<{ results: ApplyRes
   const body = await res.json().catch(() => ({ error: "" }));
   throw new Error(applyErrors[body.error] ?? `Sync failed (${res.status})`);
 }
+
+interface AuditState {
+  status: string;
+  progress: number;
+}
+
+export interface AuditRecord {
+  id: number;
+  anilistId: number;
+  title: string;
+  trigger: "manual" | "scheduled";
+  createdAt: string;
+  before: AuditState | null;
+  after: AuditState;
+  outcome: "succeeded" | "failed" | "not_attempted";
+}
+
+export function useAuditRecords() {
+  return useQuery({
+    queryKey: ["audit-records"],
+    queryFn: async (): Promise<AuditRecord[]> => {
+      const res = await fetch("/api/audit-records");
+      if (!res.ok) throw new Error(`listing audit records failed: ${res.status}`);
+      return res.json();
+    },
+  });
+}

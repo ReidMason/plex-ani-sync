@@ -27,6 +27,19 @@ type AppSetting struct {
 	Value string
 }
 
+type AuditRecord struct {
+	ID             int64
+	UserID         int64
+	CreatedAt      pgtype.Timestamptz
+	Trigger        string
+	AnilistID      int64
+	BeforeStatus   pgtype.Text
+	BeforeProgress pgtype.Int4
+	AfterStatus    string
+	AfterProgress  int32
+	Outcome        string
+}
+
 type Mapping struct {
 	ID                int64
 	TvdbID            int64

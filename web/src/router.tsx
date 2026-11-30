@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { Unauthenticated, plexIsLinked, useMe, useMediaSources } from "@/api";
 import { AppShell } from "@/components/AppShell";
 import { Anime } from "@/pages/Anime";
+import { AuditLog } from "@/pages/AuditLog";
 import { MediaSources } from "@/pages/MediaSources";
 import { Overview } from "@/pages/Overview";
 import { Settings } from "@/pages/Settings";
@@ -25,11 +26,12 @@ const mediaSourcesRoute = createRoute({ getParentRoute: () => rootRoute, path: "
 const setupPlexRoute = createRoute({ getParentRoute: () => rootRoute, path: "/setup/plex", component: () => <Page page="setup-plex" /> });
 const setupServersRoute = createRoute({ getParentRoute: () => rootRoute, path: "/setup/servers", component: () => <Page page="setup-servers" /> });
 const syncRoute = createRoute({ getParentRoute: () => rootRoute, path: "/sync", component: Sync });
+const auditRoute = createRoute({ getParentRoute: () => rootRoute, path: "/audit", component: AuditLog });
 const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings", component: Settings });
 const setupAniListRoute = createRoute({ getParentRoute: () => rootRoute, path: "/setup/anilist", component: SetupAniList });
 
 export const router = createRouter({
-  routeTree: rootRoute.addChildren([overviewRoute, animeRoute, syncRoute, mediaSourcesRoute, settingsRoute, setupPlexRoute, setupServersRoute, setupAniListRoute]),
+  routeTree: rootRoute.addChildren([overviewRoute, animeRoute, syncRoute, auditRoute, mediaSourcesRoute, settingsRoute, setupPlexRoute, setupServersRoute, setupAniListRoute]),
 });
 
 declare module "@tanstack/react-router" {
