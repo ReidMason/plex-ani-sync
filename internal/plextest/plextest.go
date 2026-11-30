@@ -35,6 +35,8 @@ type Connection struct {
 	URI   string
 	Local bool
 	Relay bool
+	// HTTPS connections are only listed when the request asks for includeHttps=1, as plex.tv does.
+	HTTPS bool
 }
 
 // Resource is a Plex server on an account, owned by it or shared with it.
@@ -190,6 +192,9 @@ func (tv *TV) listResources(w http.ResponseWriter, r *http.Request) {
 	for _, s := range servers {
 		conns := []map[string]any{}
 		for _, c := range s.Connections {
+			if c.HTTPS && r.URL.Query().Get("includeHttps") != "1" {
+				continue
+			}
 			conns = append(conns, map[string]any{"uri": c.URI, "local": c.Local, "relay": c.Relay})
 		}
 		out = append(out, map[string]any{"clientIdentifier": s.ID, "name": s.Name, "provides": "server", "owned": s.Owned, "connections": conns})

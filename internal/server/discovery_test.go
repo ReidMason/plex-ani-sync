@@ -155,3 +155,19 @@ func TestListingServersWithoutALinkedPlexAccountIsRejected(t *testing.T) {
 		t.Errorf("got %d %q", resp.StatusCode, e.Error)
 	}
 }
+
+func TestHTTPSLocalConnectionsAreDiscovered(t *testing.T) {
+	t.Parallel()
+	p := startApp(t)
+	b := p.signedIn("sub-alice", "Alice")
+	b.link(p, "tok-a", "alice_plex")
+	srv := plexservertest.New(t)
+	srv.Allow("tok-a")
+	p.tv.SetServers("tok-a", plextest.Resource{Name: "Secure", Owned: true, Connections: []plextest.Connection{{URI: srv.URL, Local: true, HTTPS: true}}})
+
+	_, got := b.discoveredServers()
+
+	if len(got) != 1 || got[0].ReachableURL == nil || *got[0].ReachableURL != srv.URL {
+		t.Fatalf("got %+v", got)
+	}
+}

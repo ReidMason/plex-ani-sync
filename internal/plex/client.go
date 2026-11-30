@@ -104,7 +104,7 @@ func (c *HTTPClient) Servers(ctx context.Context, clientID, token string) ([]Ser
 			Relay bool   `json:"relay"`
 		} `json:"connections"`
 	}
-	if err := c.do(ctx, http.MethodGet, "/api/v2/resources", clientID, token, &body); err != nil {
+	if err := c.do(ctx, http.MethodGet, "/api/v2/resources?includeHttps=1", clientID, token, &body); err != nil {
 		return nil, err
 	}
 	var out []Server
