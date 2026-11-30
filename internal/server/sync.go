@@ -95,7 +95,24 @@ func (p *plexLink) storedPlan(w http.ResponseWriter, r *http.Request, s dbgen.Ge
 	writeJSON(w, out)
 }
 
-func (p *plexLink) runSync(ctx context.Context, userID int64, username, trigger string) (syncPlanJSON, error) {
+func (p *plexLink) runSync(ctx context.Context, userID int64, username, trigger string) (plan syncPlanJSON, err error) {
+	run := p.activity.begin(userID, trigger)
+	plan, err = p.computeSyncPlan(ctx, run, userID, username, trigger)
+	if err != nil {
+		run.failed(err)
+		return plan, err
+	}
+	run.finished(len(plan.Changes), 0, 0)
+	return plan, nil
+}
+
+func (p *plexLink) computeSyncPlan(ctx context.Context, run *runActivity, userID int64, username, trigger string) (plan syncPlanJSON, err error) {
+	run.readingPlex()
+	shows, err := p.userShows(ctx, userID)
+	if err != nil {
+		return syncPlanJSON{}, mediaError{err}
+	}
+	run.readingAniList()
 	p.lists.invalidate(ctx, username)
 	list, err := p.lists.get(ctx, username, func() ([]anilist.ListEntry, error) {
 		return p.anilistClient.UserList(ctx, username)
@@ -103,11 +120,7 @@ func (p *plexLink) runSync(ctx context.Context, userID int64, username, trigger 
 	if err != nil {
 		return syncPlanJSON{}, err
 	}
-	shows, err := p.userShows(ctx, userID)
-	if err != nil {
-		return syncPlanJSON{}, mediaError{err}
-	}
-	plan := p.planFor(ctx, shows, list)
+	plan = p.planFor(ctx, shows, list)
 	if err := p.storePlan(ctx, userID, plan, trigger); err != nil {
 		return syncPlanJSON{}, err
 	}

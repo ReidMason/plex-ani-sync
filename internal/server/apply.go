@@ -84,12 +84,15 @@ func (p *plexLink) applySync(w http.ResponseWriter, r *http.Request, s dbgen.Get
 	for i, item := range body.Items {
 		entries[i] = anilist.SaveEntry{MediaID: int(item.AniListID), Status: item.Status, Progress: item.Progress}
 	}
-	results, throttled, err := p.writeEntries(r.Context(), s.UserID, triggerManual, token, *username, list, entries)
+	run := p.activity.begin(s.UserID, triggerManual)
+	results, throttled, err := p.writeEntries(r.Context(), run, s.UserID, triggerManual, token, *username, list, entries)
 	switch {
 	case errors.Is(err, anilist.ErrUnauthorised):
+		run.failed(err)
 		writeError(w, http.StatusConflict, "anilist_not_authorised")
 		return
 	case err != nil:
+		run.failed(err)
 		p.writeAniListError(w, err)
 		return
 	}
@@ -115,7 +118,7 @@ func (p *plexLink) trackerToken(ctx context.Context, userID int64) (string, erro
 }
 
 // writeEntries saves entries to AniList and audits each attempt; a throttle is returned alongside results for the entries that did not go through.
-func (p *plexLink) writeEntries(ctx context.Context, userID int64, trigger, token, username string, list []anilist.ListEntry, entries []anilist.SaveEntry) ([]applyResult, *anilist.ThrottledError, error) {
+func (p *plexLink) writeEntries(ctx context.Context, run *runActivity, userID int64, trigger, token, username string, list []anilist.ListEntry, entries []anilist.SaveEntry) ([]applyResult, *anilist.ThrottledError, error) {
 	before := auditStatesBefore(list)
 	outcomes, err := p.anilistClient.SaveEntries(ctx, token, entries)
 	p.lists.invalidate(ctx, username)
@@ -141,6 +144,11 @@ func (p *plexLink) writeEntries(ctx context.Context, userID int64, trigger, toke
 		}
 	}
 	p.recordAudit(ctx, userID, trigger, changes)
+	var runErr error
+	if throttled != nil {
+		runErr = throttled
+	}
+	p.reportChanges(ctx, run, userID, changes, results, runErr)
 	return results, throttled, nil
 }
 

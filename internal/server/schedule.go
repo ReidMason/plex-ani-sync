@@ -102,9 +102,15 @@ func (p *plexLink) runScheduled(ctx context.Context, userID int64, username, mod
 	var applied appliedRun
 	_, ok, err := p.coordinator.compute(userID, func() (syncPlanJSON, error) {
 		ran = true
-		plan, err := p.runSync(ctx, userID, username, triggerScheduled)
-		if err == nil && mode == scheduleModeApply {
-			applied = p.applyPlan(ctx, userID, username, plan)
+		run := p.activity.begin(userID, triggerScheduled)
+		plan, err := p.computeSyncPlan(ctx, run, userID, username, triggerScheduled)
+		switch {
+		case err != nil:
+			run.failed(err)
+		case mode == scheduleModeApply:
+			applied = p.applyPlan(ctx, run, userID, username, plan)
+		default:
+			run.finished(len(plan.Changes), 0, 0)
 		}
 		return plan, err
 	})
@@ -144,19 +150,22 @@ type appliedRun struct {
 }
 
 // applyPlan Syncs every change in the plan; without a usable Authorisation it writes nothing and says so in the notice.
-func (p *plexLink) applyPlan(ctx context.Context, userID int64, username string, plan syncPlanJSON) appliedRun {
+func (p *plexLink) applyPlan(ctx context.Context, run *runActivity, userID int64, username string, plan syncPlanJSON) appliedRun {
 	out := appliedRun{failed: []failedEntryJSON{}}
 	token, err := p.trackerToken(ctx, userID)
 	if err != nil {
 		if errors.Is(err, errNotAuthorised) {
 			out.notice = noticeNotAuthorised
+			run.finished(len(plan.Changes), 0, 0)
 		} else {
 			p.logger.Error("read tracker token for scheduled sync", "error", err)
 			out.retry = true
+			run.failed(err)
 		}
 		return out
 	}
 	if len(plan.Changes) == 0 {
+		run.finished(0, 0, 0)
 		return out
 	}
 	entries := make([]anilist.SaveEntry, len(plan.Changes))
@@ -166,13 +175,15 @@ func (p *plexLink) applyPlan(ctx context.Context, userID int64, username string,
 		titles[c.AniListID] = c.Title
 	}
 	list, _ := p.lists.get(ctx, username, func() ([]anilist.ListEntry, error) { return nil, errListNotCached })
-	results, throttled, err := p.writeEntries(ctx, userID, triggerScheduled, token, username, list, entries)
+	results, throttled, err := p.writeEntries(ctx, run, userID, triggerScheduled, token, username, list, entries)
 	if errors.Is(err, anilist.ErrUnauthorised) {
 		out.notice = noticeNotAuthorised
+		run.failed(err)
 		return out
 	}
 	if err != nil {
 		p.logger.Warn("scheduled sync write failed", "error", err)
+		run.failed(err)
 		out.retry = true
 		return out
 	}

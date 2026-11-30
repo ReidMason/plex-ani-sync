@@ -116,3 +116,21 @@ func TestAThrottledApplyRunRetriesAtTheNextHourlyCheck(t *testing.T) {
 		t.Errorf("first %+v second %+v", first, second)
 	}
 }
+
+func TestAScheduledApplyRunReportsItsWritesAsActivity(t *testing.T) {
+	t.Parallel()
+	p, b := applyScheduleSetup(t)
+	p.anilist.FailSaving(20, "bad entry")
+	b.setSchedule(true, "apply")
+	stream := b.activityStream()
+
+	p.advance(24 * time.Hour)
+	b.awaitApplied()
+
+	got := stream.types(6)
+	writes := got[3:5]
+	inOrder := equalStrings(writes, []string{"change_written", "change_failed"}) || equalStrings(writes, []string{"change_failed", "change_written"})
+	if !equalStrings(got[:3], []string{"started", "reading_plex", "reading_anilist"}) || !inOrder || got[5] != "finished" {
+		t.Errorf("events %v", got)
+	}
+}

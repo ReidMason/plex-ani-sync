@@ -39,6 +39,7 @@ type plexLink struct {
 	lists         *aniListListCache
 	shows         *showsCache
 	coordinator   *runCoordinator
+	activity      *activityPublisher
 	scheduler     *scheduler
 }
 
