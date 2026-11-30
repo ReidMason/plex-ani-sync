@@ -27,15 +27,31 @@ type TV struct {
 	nextID    int64
 	down      bool
 	lookups   int
+	resources map[string][]Resource
+}
+
+// Connection is one address plex.tv lists for a server.
+type Connection struct {
+	URI   string
+	Local bool
+	Relay bool
+}
+
+// Resource is a Plex server on an account, owned by it or shared with it.
+type Resource struct {
+	Name        string
+	Owned       bool
+	Connections []Connection
 }
 
 func New(t *testing.T) *TV {
 	t.Helper()
-	tv := &TV{pins: map[int64]*pin{}, usernames: map[string]string{}}
+	tv := &TV{pins: map[int64]*pin{}, usernames: map[string]string{}, resources: map[string][]Resource{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v2/pins", tv.createPIN)
 	mux.HandleFunc("GET /api/v2/pins/{id}", tv.getPIN)
 	mux.HandleFunc("GET /api/v2/user", tv.user)
+	mux.HandleFunc("GET /api/v2/resources", tv.listResources)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		tv.mu.Lock()
 		down := tv.down
@@ -76,6 +92,13 @@ func (tv *TV) RevokeToken(token string) {
 	tv.mu.Lock()
 	defer tv.mu.Unlock()
 	delete(tv.usernames, token)
+}
+
+// SetServers sets the servers plex.tv lists for the account holding token.
+func (tv *TV) SetServers(token string, servers ...Resource) {
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	tv.resources[token] = servers
 }
 
 func (tv *TV) SetDown(down bool) {
@@ -150,6 +173,28 @@ func (tv *TV) user(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, map[string]any{"username": username})
+}
+
+func (tv *TV) listResources(w http.ResponseWriter, r *http.Request) {
+	token := r.Header.Get("X-Plex-Token")
+	tv.mu.Lock()
+	_, ok := tv.usernames[token]
+	servers := tv.resources[token]
+	tv.mu.Unlock()
+	if !ok {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	out := []map[string]any{}
+	for _, s := range servers {
+		conns := []map[string]any{}
+		for _, c := range s.Connections {
+			conns = append(conns, map[string]any{"uri": c.URI, "local": c.Local, "relay": c.Relay})
+		}
+		out = append(out, map[string]any{"name": s.Name, "provides": "server", "owned": s.Owned, "connections": conns})
+	}
+	out = append(out, map[string]any{"name": "Living room TV", "provides": "client,player", "owned": true, "connections": []map[string]any{{"uri": "http://192.0.2.9:32500", "local": true}}})
+	writeJSON(w, out)
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

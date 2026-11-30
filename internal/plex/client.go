@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -27,6 +28,14 @@ type Client interface {
 	// CheckPIN returns the account token once the PIN is approved, or "" while it is pending.
 	CheckPIN(ctx context.Context, clientID string, pin PIN) (string, error)
 	Username(ctx context.Context, clientID, token string) (string, error)
+	// Servers lists the Plex servers the account can access, each with its local Connections only.
+	Servers(ctx context.Context, clientID, token string) ([]Server, error)
+}
+
+type Server struct {
+	Name             string
+	Owned            bool
+	LocalConnections []string
 }
 
 type HTTPClient struct {
@@ -80,6 +89,36 @@ func (c *HTTPClient) Username(ctx context.Context, clientID, token string) (stri
 		return "", err
 	}
 	return body.Username, nil
+}
+
+func (c *HTTPClient) Servers(ctx context.Context, clientID, token string) ([]Server, error) {
+	var body []struct {
+		Name        string `json:"name"`
+		Provides    string `json:"provides"`
+		Owned       bool   `json:"owned"`
+		Connections []struct {
+			URI   string `json:"uri"`
+			Local bool   `json:"local"`
+			Relay bool   `json:"relay"`
+		} `json:"connections"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/api/v2/resources", clientID, token, &body); err != nil {
+		return nil, err
+	}
+	var out []Server
+	for _, r := range body {
+		if !slices.Contains(strings.Split(r.Provides, ","), "server") {
+			continue
+		}
+		srv := Server{Name: r.Name, Owned: r.Owned}
+		for _, conn := range r.Connections {
+			if conn.Local && !conn.Relay {
+				srv.LocalConnections = append(srv.LocalConnections, conn.URI)
+			}
+		}
+		out = append(out, srv)
+	}
+	return out, nil
 }
 
 func (c *HTTPClient) do(ctx context.Context, method, path, clientID, token string, out any) error {
