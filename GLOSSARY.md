@@ -20,6 +20,14 @@ _Avoid_: Plex login, Plex user
 A User's connection to one server that holds their watch history, such as a Plex server at a given address. A User can have several, and a Plex one uses the User's Plex Account.
 _Avoid_: Integration, server connection
 
+**Discovered Server**:
+A Plex server the User's Plex Account can access, found through plex.tv and not yet a Media Source. It may be owned by the User or shared with them. Only its local Connections are considered.
+_Avoid_: Detected server, available server
+
+**Connection**:
+One address a Discovered Server can be reached at. Adding the server picks the first Connection that responds and saves that address as the Media Source.
+_Avoid_: Endpoint, URI
+
 **Library**:
 A named section of a Media Source that groups media of one kind, such as "Anime". Only libraries of shows are relevant.
 _Avoid_: Section, collection
