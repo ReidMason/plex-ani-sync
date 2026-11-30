@@ -28,9 +28,10 @@ const (
 )
 
 type scheduleJSON struct {
-	Enabled  bool   `json:"enabled"`
-	Mode     string `json:"mode"`
-	Timezone string `json:"timezone"`
+	Enabled  bool       `json:"enabled"`
+	Mode     string     `json:"mode"`
+	Timezone string     `json:"timezone"`
+	NextRun  *time.Time `json:"nextRunAt,omitempty"`
 }
 
 type scheduler struct {
@@ -54,7 +55,17 @@ func (p *plexLink) getSchedule(w http.ResponseWriter, r *http.Request, s dbgen.G
 	default:
 		out.Enabled, out.Mode = row.Enabled, row.Mode
 	}
+	out.NextRun = p.nextScheduledRun(out.Enabled)
 	writeJSON(w, out)
+}
+
+func (p *plexLink) nextScheduledRun(enabled bool) *time.Time {
+	if !enabled {
+		return nil
+	}
+	year, month, day := p.now().In(p.scheduler.loc).Date()
+	next := time.Date(year, month, day+1, 0, 0, 0, 0, p.scheduler.loc)
+	return &next
 }
 
 func (p *plexLink) putSchedule(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
@@ -73,7 +84,7 @@ func (p *plexLink) putSchedule(w http.ResponseWriter, r *http.Request, s dbgen.G
 		internalError(w, p.logger, err)
 		return
 	}
-	writeJSON(w, scheduleJSON{Enabled: body.Enabled, Mode: body.Mode, Timezone: p.scheduler.loc.String()})
+	writeJSON(w, scheduleJSON{Enabled: body.Enabled, Mode: body.Mode, Timezone: p.scheduler.loc.String(), NextRun: p.nextScheduledRun(body.Enabled)})
 }
 
 // runDueSyncs runs a Scheduled Sync for every enabled User who has not had a successful one since the most recent midnight.

@@ -16,6 +16,7 @@ type scheduleSettings struct {
 	Enabled  bool   `json:"enabled"`
 	Mode     string `json:"mode"`
 	Timezone string `json:"timezone"`
+	NextRun  string `json:"nextRunAt"`
 }
 
 func (b *browser) schedule() scheduleSettings {
@@ -218,5 +219,18 @@ func TestMidnightFollowsTheConfiguredTimezone(t *testing.T) {
 
 	if earlyStatus != http.StatusNotFound || stored.Trigger != "scheduled" || b.schedule().Timezone != "Pacific/Auckland" {
 		t.Errorf("early status %d stored %+v", earlyStatus, stored)
+	}
+}
+
+func TestScheduleReportsTheNextMidnightOnlyWhileEnabled(t *testing.T) {
+	t.Parallel()
+	p, b := scheduleSetup(t)
+	off := b.schedule()
+	b.setSchedule(true, "dry_run")
+	p.advance(13 * time.Hour)
+	on := b.schedule()
+
+	if off.NextRun != "" || on.NextRun != "2026-01-02T00:00:00Z" {
+		t.Errorf("off %q on %q", off.NextRun, on.NextRun)
 	}
 }
