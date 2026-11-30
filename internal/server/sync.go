@@ -15,11 +15,6 @@ import (
 	"github.com/ReidMason/plex-ani-sync/internal/db/dbgen"
 )
 
-const (
-	triggerManual    = "manual"
-	outcomeSucceeded = "succeeded"
-)
-
 type skippedJSON struct {
 	Title  string `json:"title"`
 	Status string `json:"status"`
