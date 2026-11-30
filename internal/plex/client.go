@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -27,6 +28,16 @@ type Client interface {
 	// CheckPIN returns the account token once the PIN is approved, or "" while it is pending.
 	CheckPIN(ctx context.Context, clientID string, pin PIN) (string, error)
 	Username(ctx context.Context, clientID, token string) (string, error)
+	// Servers lists the Plex servers the account can access, each with its non-relay Connections.
+	Servers(ctx context.Context, clientID, token string) ([]Server, error)
+}
+
+type Server struct {
+	ID                string
+	Name              string
+	Owned             bool
+	LocalConnections  []string
+	RemoteConnections []string
 }
 
 type HTTPClient struct {
@@ -82,6 +93,41 @@ func (c *HTTPClient) Username(ctx context.Context, clientID, token string) (stri
 	return body.Username, nil
 }
 
+func (c *HTTPClient) Servers(ctx context.Context, clientID, token string) ([]Server, error) {
+	var body []struct {
+		ID          string `json:"clientIdentifier"`
+		Name        string `json:"name"`
+		Provides    string `json:"provides"`
+		Owned       bool   `json:"owned"`
+		Connections []struct {
+			URI   string `json:"uri"`
+			Local bool   `json:"local"`
+			Relay bool   `json:"relay"`
+		} `json:"connections"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/api/v2/resources?includeHttps=1", clientID, token, &body); err != nil {
+		return nil, err
+	}
+	var out []Server
+	for _, r := range body {
+		if !slices.Contains(strings.Split(r.Provides, ","), "server") {
+			continue
+		}
+		srv := Server{ID: r.ID, Name: r.Name, Owned: r.Owned}
+		for _, conn := range r.Connections {
+			switch {
+			case conn.Relay:
+			case conn.Local:
+				srv.LocalConnections = append(srv.LocalConnections, conn.URI)
+			default:
+				srv.RemoteConnections = append(srv.RemoteConnections, conn.URI)
+			}
+		}
+		out = append(out, srv)
+	}
+	return out, nil
+}
+
 func (c *HTTPClient) do(ctx context.Context, method, path, clientID, token string, out any) error {
 	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, nil)
 	if err != nil {
@@ -109,4 +155,16 @@ func setPlexHeaders(req *http.Request, clientID, token string) {
 	if token != "" {
 		req.Header.Set("X-Plex-Token", token)
 	}
+}
+
+// MediaSourceID returns the id of the Media Source whose URL matches one of the server's Connections.
+func (s Server) MediaSourceID(sourceIDs map[string]int64) *int64 {
+	for _, uri := range slices.Concat(s.LocalConnections, s.RemoteConnections) {
+		if normalized, err := NormalizeServerURL(uri); err == nil {
+			if id, ok := sourceIDs[normalized]; ok {
+				return &id
+			}
+		}
+	}
+	return nil
 }

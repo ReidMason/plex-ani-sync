@@ -79,13 +79,13 @@ export async function removeMediaSource(id: number): Promise<void> {
   if (!res.ok) throw new Error(`Removing the server failed (${res.status})`);
 }
 
-export async function addMediaSource(url: string): Promise<void> {
+export async function addMediaSource(url: string): Promise<MediaSource> {
   const res = await fetch("/api/media-sources", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ url }),
   });
-  if (res.ok) return;
+  if (res.ok) return res.json();
   const { error } = await res.json().catch(() => ({ error: "" }));
   throw new Error(addServerErrors[error] ?? `Adding the server failed (${res.status})`);
 }
@@ -139,6 +139,26 @@ export function useAniListStatus() {
       if (!res.ok) throw new Error(`Could not load AniList (${res.status})`);
       return res.json();
     },
+  });
+}
+
+export interface DiscoveredServer {
+  id: string;
+  name: string;
+  owned: boolean;
+  mediaSourceId: number | null;
+  reachableUrl: string | null;
+}
+
+export function useDiscoveredServers() {
+  return useQuery({
+    queryKey: ["discovered-servers"],
+    queryFn: async (): Promise<DiscoveredServer[]> => {
+      const res = await fetch("/api/plex/servers");
+      if (!res.ok) throw new Error(`Could not list Plex servers (${res.status})`);
+      return res.json();
+    },
+    retry: false,
   });
 }
 

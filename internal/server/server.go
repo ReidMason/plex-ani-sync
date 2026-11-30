@@ -187,6 +187,7 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 	a.register(mux)
 	p.register(mux, a)
 	p.registerMediaSources(mux, a)
+	p.registerDiscovery(mux, a)
 	p.registerAnime(mux, a)
 	p.registerTrackers(mux, a)
 	p.registerAniListAuthorisation(mux, a)
