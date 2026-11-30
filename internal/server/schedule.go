@@ -135,7 +135,7 @@ func (p *plexLink) runScheduled(ctx context.Context, userID int64, username, mod
 	var applied appliedRun
 	_, ok, err := p.coordinator.compute(ctx, userID, func() (syncPlanJSON, error) {
 		ran = true
-		run := p.activity.begin(userID, triggerScheduled)
+		run := p.activity.begin(userID, triggerScheduled, mode)
 		plan, err := p.computeSyncPlan(ctx, run, userID, username, triggerScheduled, mode)
 		switch {
 		case err != nil:

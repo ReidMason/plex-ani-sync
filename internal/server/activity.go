@@ -22,6 +22,13 @@ const (
 	eventFinished       = "finished"
 	eventFailed         = "failed"
 
+	reasonThrottled          = "throttled"
+	reasonUserNotFound       = "user_not_found"
+	reasonPrivateList        = "private_list"
+	reasonNotAuthorised      = "anilist_not_authorised"
+	reasonPlexUnavailable    = "plex_unavailable"
+	reasonAniListUnavailable = "anilist_unavailable"
+
 	subscriberBuffer = 256
 )
 
@@ -29,13 +36,14 @@ type activityEvent struct {
 	Type      string      `json:"type"`
 	At        time.Time   `json:"at"`
 	Trigger   string      `json:"trigger,omitempty"`
+	Mode      string      `json:"mode,omitempty"`
 	AniListID int64       `json:"anilistId,omitempty"`
 	Title     string      `json:"title,omitempty"`
 	Before    *auditState `json:"before,omitempty"`
 	After     *auditState `json:"after,omitempty"`
-	Changes   int         `json:"changes,omitempty"`
-	Written   int         `json:"written,omitempty"`
-	Failed    int         `json:"failed,omitempty"`
+	Changes   *int        `json:"changes,omitempty"`
+	Written   *int        `json:"written,omitempty"`
+	Failed    *int        `json:"failed,omitempty"`
 	Reason    string      `json:"reason,omitempty"`
 	Until     *time.Time  `json:"until,omitempty"`
 }
@@ -64,13 +72,13 @@ type runActivity struct {
 }
 
 // begin starts a run for the User, replacing any run state left behind, and emits started.
-func (a *activityPublisher) begin(userID int64, trigger string) *runActivity {
+func (a *activityPublisher) begin(userID int64, trigger, mode string) *runActivity {
 	a.mu.Lock()
 	u := a.user(userID)
 	u.current, u.running = nil, true
 	a.mu.Unlock()
 	r := &runActivity{pub: a, userID: userID}
-	r.emit(activityEvent{Type: eventStarted, Trigger: trigger})
+	r.emit(activityEvent{Type: eventStarted, Trigger: trigger, Mode: mode})
 	return r
 }
 
@@ -87,7 +95,7 @@ func (r *runActivity) changeFailed(id int64, title string, before *auditState, a
 
 // finished ends the run with totals: changes planned, written and failed.
 func (r *runActivity) finished(changes, written, failed int) {
-	r.emit(activityEvent{Type: eventFinished, Changes: changes, Written: written, Failed: failed})
+	r.emit(activityEvent{Type: eventFinished, Changes: &changes, Written: &written, Failed: &failed})
 	r.end()
 }
 
@@ -134,6 +142,7 @@ func (a *activityPublisher) user(id int64) *userActivity {
 }
 
 // subscribe returns the current run's events so far, then live ones until cancel is called or the stream falls too far behind.
+// A dropped stream ends with a dropped event, and the client's reconnect replays the run so far.
 func (a *activityPublisher) subscribe(userID int64) (replay []activityEvent, live <-chan activityEvent, cancel func()) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -194,17 +203,17 @@ func activityFailure(err error) (string, *time.Time) {
 	switch {
 	case errors.As(err, &throttled):
 		until := throttled.Until.UTC()
-		return "throttled", &until
+		return reasonThrottled, &until
 	case errors.Is(err, anilist.ErrUserNotFound):
-		return "user_not_found", nil
+		return reasonUserNotFound, nil
 	case errors.Is(err, anilist.ErrPrivateList):
-		return "private_list", nil
+		return reasonPrivateList, nil
 	case errors.Is(err, anilist.ErrUnauthorised):
-		return "anilist_not_authorised", nil
+		return reasonNotAuthorised, nil
 	case errors.As(err, &media):
-		return "plex_unavailable", nil
+		return reasonPlexUnavailable, nil
 	default:
-		return "anilist_unavailable", nil
+		return reasonAniListUnavailable, nil
 	}
 }
 
@@ -244,7 +253,12 @@ func (p *plexLink) streamActivity(w http.ResponseWriter, r *http.Request, s dbge
 		case <-r.Context().Done():
 			return
 		case e, open := <-live:
-			if !open || !send(e) {
+			if !open {
+				_, _ = fmt.Fprint(w, "event: dropped\ndata: {}\n\n")
+				flusher.Flush()
+				return
+			}
+			if !send(e) {
 				return
 			}
 		}

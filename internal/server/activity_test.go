@@ -25,6 +25,7 @@ type activityEvent struct {
 	Failed    int        `json:"failed"`
 	Reason    string     `json:"reason"`
 	Until     *time.Time `json:"until"`
+	Raw       string     `json:"-"`
 }
 
 type activityStream struct {
@@ -58,6 +59,7 @@ func (b *browser) activityStream() *activityStream {
 			}
 			var e activityEvent
 			if json.Unmarshal([]byte(data), &e) == nil {
+				e.Raw = data
 				s.events <- e
 			}
 		}
@@ -225,5 +227,25 @@ func TestTheActivityStreamRequiresSignIn(t *testing.T) {
 
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("status %d", resp.StatusCode)
+	}
+}
+
+func TestAFinishedEventAlwaysCarriesItsTotalsAndAStartedEventItsMode(t *testing.T) {
+	t.Parallel()
+	p, b, _ := syncSetup(t)
+	linkedToList(p, b)
+	stream := b.activityStream()
+
+	b.syncNow()
+
+	started := stream.next()
+	stream.next()
+	stream.next()
+	finished := stream.next()
+	if finished.Type != "finished" || !strings.Contains(finished.Raw, `"written":0`) || !strings.Contains(finished.Raw, `"failed":0`) || !strings.Contains(finished.Raw, `"changes":0`) {
+		t.Errorf("finished %s", finished.Raw)
+	}
+	if !strings.Contains(started.Raw, `"mode":"dry_run"`) {
+		t.Errorf("started %s", started.Raw)
 	}
 }

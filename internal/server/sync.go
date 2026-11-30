@@ -96,7 +96,7 @@ func (p *plexLink) storedPlan(w http.ResponseWriter, r *http.Request, s dbgen.Ge
 }
 
 func (p *plexLink) runSync(ctx context.Context, userID int64, username, trigger string) (plan syncPlanJSON, err error) {
-	run := p.activity.begin(userID, trigger)
+	run := p.activity.begin(userID, trigger, scheduleModeDryRun)
 	plan, err = p.computeSyncPlan(ctx, run, userID, username, trigger, scheduleModeDryRun)
 	if err != nil {
 		run.failed(err)

@@ -325,6 +325,7 @@ export interface ActivityEvent {
   type: "started" | "reading_plex" | "reading_anilist" | "change_written" | "change_failed" | "finished" | "failed";
   at: string;
   trigger?: "scheduled" | "manual";
+  mode?: "dry_run" | "apply";
   title?: string;
   changes?: number;
   written?: number;

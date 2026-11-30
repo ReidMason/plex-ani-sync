@@ -53,7 +53,7 @@ func (p *plexLink) applySync(w http.ResponseWriter, r *http.Request, s dbgen.Get
 	}
 	token, err := p.trackerToken(r.Context(), s.UserID)
 	if errors.Is(err, errNotAuthorised) {
-		writeError(w, http.StatusConflict, "anilist_not_authorised")
+		writeError(w, http.StatusConflict, reasonNotAuthorised)
 		return
 	}
 	if err != nil {
@@ -85,12 +85,12 @@ func (p *plexLink) applySync(w http.ResponseWriter, r *http.Request, s dbgen.Get
 	for i, item := range body.Items {
 		entries[i] = anilist.SaveEntry{MediaID: int(item.AniListID), Status: item.Status, Progress: item.Progress}
 	}
-	run := p.activity.begin(s.UserID, triggerManual)
+	run := p.activity.begin(s.UserID, triggerManual, scheduleModeApply)
 	results, throttled, err := p.writeEntries(r.Context(), writeBatch{run: run, userID: s.UserID, trigger: triggerManual, token: token, username: *username, list: list, entries: entries})
 	switch {
 	case errors.Is(err, anilist.ErrUnauthorised):
 		run.failed(err)
-		writeError(w, http.StatusConflict, "anilist_not_authorised")
+		writeError(w, http.StatusConflict, reasonNotAuthorised)
 		return
 	case err != nil:
 		run.failed(err)
