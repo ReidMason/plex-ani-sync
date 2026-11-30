@@ -54,8 +54,7 @@ type userActivity struct {
 	subs    map[chan activityEvent]struct{}
 }
 
-// activityPublisher fans a User's run events out to their open streams and remembers the run in progress for late joiners.
-// Every run path calls begin and reports through the returned runActivity; the coordinator guarantees one run per User.
+// activityPublisher replays the run in progress to late joiners; the coordinator guarantees one run per User.
 type activityPublisher struct {
 	mu    sync.Mutex
 	now   func() time.Time
@@ -71,7 +70,6 @@ type runActivity struct {
 	userID int64
 }
 
-// begin starts a run for the User, replacing any run state left behind, and emits started.
 func (a *activityPublisher) begin(userID int64, trigger, mode string) *runActivity {
 	a.mu.Lock()
 	u := a.user(userID)
@@ -93,13 +91,11 @@ func (r *runActivity) changeFailed(id int64, title string, before *auditState, a
 	r.emit(activityEvent{Type: eventChangeFailed, AniListID: id, Title: title, Before: before, After: &after, Reason: reason})
 }
 
-// finished ends the run with totals: changes planned, written and failed.
 func (r *runActivity) finished(changes, written, failed int) {
 	r.emit(activityEvent{Type: eventFinished, Changes: &changes, Written: &written, Failed: &failed})
 	r.end()
 }
 
-// failed ends the run with a reason code and, when AniList is throttling, when it can be called again.
 func (r *runActivity) failed(err error) {
 	reason, until := activityFailure(err)
 	r.emit(activityEvent{Type: eventFailed, Reason: reason, Until: until})
@@ -141,8 +137,7 @@ func (a *activityPublisher) user(id int64) *userActivity {
 	return u
 }
 
-// subscribe returns the current run's events so far, then live ones until cancel is called or the stream falls too far behind.
-// A dropped stream ends with a dropped event, and the client's reconnect replays the run so far.
+// subscribe closes the live channel when the client falls too far behind; its reconnect then replays the run so far.
 func (a *activityPublisher) subscribe(userID int64) (replay []activityEvent, live <-chan activityEvent, cancel func()) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -159,7 +154,6 @@ func (a *activityPublisher) subscribe(userID int64) (replay []activityEvent, liv
 	}
 }
 
-// reportChanges publishes each write's outcome and ends the run, failed when throttling cut the batch short.
 func (p *plexLink) reportChanges(ctx context.Context, run *runActivity, userID int64, changes []auditChange, results []applyResult, runErr error) {
 	ids := make([]int, len(changes))
 	for i, c := range changes {

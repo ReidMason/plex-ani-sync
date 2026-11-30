@@ -79,7 +79,7 @@ _Avoid_: Diff, preview
 
 **Sync**:
 Writing a chosen change from a Sync Plan to the User's Authorised Tracker, one Entry or many at once. Each Entry succeeds or fails on its own.
-_Avoid_: Push, apply
+_Avoid_: Push
 
 **Scheduled Sync**:
 A run the project makes for a User every day at midnight, once enabled. It always pulls the Tracker afresh, replaces the latest Sync Plan, and, in Apply mode, Syncs every change in it. A failed run retries until one succeeds. A User who enabled it after the most recent midnight waits for the next.

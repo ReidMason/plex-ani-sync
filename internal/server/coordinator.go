@@ -12,7 +12,6 @@ type activeRun struct {
 	err     error
 }
 
-// runCoordinator lets one run per User happen at a time.
 type runCoordinator struct {
 	mu     sync.Mutex
 	active map[int64]*activeRun
@@ -22,8 +21,7 @@ func newRunCoordinator() *runCoordinator {
 	return &runCoordinator{active: map[int64]*activeRun{}}
 }
 
-// compute runs fn unless a plan is already being computed for the User, in which case it waits for that run until ctx ends.
-// It reports false when a Sync is writing instead.
+// compute joins a plan already being computed for the User, waiting only until ctx ends; false means a Sync is writing.
 func (c *runCoordinator) compute(ctx context.Context, userID int64, fn func() (syncPlanJSON, error)) (syncPlanJSON, bool, error) {
 	c.mu.Lock()
 	if run, busy := c.active[userID]; busy {
@@ -52,7 +50,6 @@ func (c *runCoordinator) compute(ctx context.Context, userID int64, fn func() (s
 	return run.plan, true, run.err
 }
 
-// write claims the User's run slot for a Sync and reports false when any run is in progress.
 func (c *runCoordinator) write(userID int64) (release func(), ok bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

@@ -121,7 +121,6 @@ func (p *plexLink) trackerToken(ctx context.Context, userID int64) (string, erro
 
 var errListNotCached = errors.New("anilist list not cached")
 
-// listFromStoredPlan rebuilds the entries the stored plan saw on the list, for when the cached list has expired.
 func (p *plexLink) listFromStoredPlan(ctx context.Context, userID int64) []anilist.ListEntry {
 	row, err := p.queries.GetSyncPlan(ctx, userID)
 	if err != nil {
@@ -150,7 +149,6 @@ type writeBatch struct {
 	entries  []anilist.SaveEntry
 }
 
-// writeEntries saves the batch to AniList and audits each attempt; a throttle is returned alongside results for the entries that did not go through.
 func (p *plexLink) writeEntries(ctx context.Context, w writeBatch) ([]applyResult, *anilist.ThrottledError, error) {
 	before := auditStatesBefore(w.list)
 	outcomes, err := p.anilistClient.SaveEntries(ctx, w.token, w.entries)

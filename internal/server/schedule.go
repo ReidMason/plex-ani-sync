@@ -109,8 +109,6 @@ func (p *plexLink) putSchedule(w http.ResponseWriter, r *http.Request, s dbgen.G
 	writeJSON(w, scheduleJSON{Enabled: body.Enabled, Mode: body.Mode, Timezone: p.scheduler.loc.String(), NextRun: p.nextScheduledRun(body.Enabled)})
 }
 
-// runDueSyncs starts a Scheduled Sync for every enabled User who has not had a successful one since the most recent midnight.
-// Runs are independent, so a hung one only holds up its own User.
 func (p *plexLink) runDueSyncs(ctx context.Context) {
 	rows, err := p.queries.ListEnabledScheduledSyncs(ctx)
 	if err != nil {
@@ -182,7 +180,6 @@ type appliedRun struct {
 	retry   bool
 }
 
-// applyPlan Syncs every change in the plan; without a usable Authorisation it writes nothing and says so in the notice.
 func (p *plexLink) applyPlan(ctx context.Context, run *runActivity, userID int64, username string, plan syncPlanJSON) appliedRun {
 	out := appliedRun{failed: []failedEntryJSON{}}
 	token, err := p.trackerToken(ctx, userID)

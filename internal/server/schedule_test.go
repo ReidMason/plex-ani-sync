@@ -217,9 +217,10 @@ func TestAUserWhoEnabledAfterTheLatestMidnightIsNotCaughtUpOnStartup(t *testing.
 	p.stop()
 
 	restarted := startApp(t, restartOf(p))
-	time.Sleep(200 * time.Millisecond)
+	restarted.stop()
+	again := startApp(t, restartOf(restarted))
 
-	if status, _ := restarted.signedIn("sub-alice", "Alice").storedPlan(); status != http.StatusNotFound {
+	if status, _ := again.signedIn("sub-alice", "Alice").storedPlan(); status != http.StatusNotFound {
 		t.Errorf("status %d", status)
 	}
 }

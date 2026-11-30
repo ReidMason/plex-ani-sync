@@ -43,7 +43,6 @@ type auditRecordJSON struct {
 	Outcome   string      `json:"outcome"`
 }
 
-// recordAudit is the one path every Sync, manual or scheduled, logs its writes through.
 func (p *plexLink) recordAudit(ctx context.Context, userID int64, trigger string, changes []auditChange) {
 	now := pgtype.Timestamptz{Time: p.now(), Valid: true}
 	for _, c := range changes {
