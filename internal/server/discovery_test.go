@@ -56,23 +56,52 @@ func TestOwnedAndSharedServersAreListedWithTheirReachableLocalConnection(t *test
 	}
 }
 
-func TestRemoteAndRelayConnectionsAreNeverProbed(t *testing.T) {
+func TestRelayConnectionsAreNeverProbed(t *testing.T) {
 	t.Parallel()
 	p := startApp(t)
 	b := p.signedIn("sub-alice", "Alice")
 	b.link(p, "tok-a", "alice_plex")
-	remoteSrv, relaySrv := plexservertest.New(t), plexservertest.New(t)
-	remoteSrv.Allow("tok-a")
+	relaySrv := plexservertest.New(t)
 	relaySrv.Allow("tok-a")
-	p.tv.SetServers("tok-a", plextest.Resource{Name: "Mine", Owned: true, Connections: []plextest.Connection{remote(remoteSrv.URL), relay(relaySrv.URL)}})
+	p.tv.SetServers("tok-a", plextest.Resource{Name: "Mine", Owned: true, Connections: []plextest.Connection{relay(relaySrv.URL)}})
 
 	_, got := b.discoveredServers()
 
-	if len(got) != 1 || got[0].ReachableURL != nil {
-		t.Errorf("got %+v, want null reachableUrl", got)
+	if relaySrv.Requests() != 0 || got[0].ReachableURL != nil {
+		t.Errorf("probed relay %d times, got %+v", relaySrv.Requests(), got)
 	}
-	if remoteSrv.Requests() != 0 || relaySrv.Requests() != 0 {
-		t.Errorf("probed remote %d relay %d times", remoteSrv.Requests(), relaySrv.Requests())
+}
+
+func TestRemoteConnectionIsUsedWhenNoLocalConnectionResponds(t *testing.T) {
+	t.Parallel()
+	p := startApp(t)
+	b := p.signedIn("sub-alice", "Alice")
+	b.link(p, "tok-a", "alice_plex")
+	remoteSrv := plexservertest.New(t)
+	remoteSrv.Allow("tok-a")
+	p.tv.SetServers("tok-a", plextest.Resource{Name: "Mine", Owned: true, Connections: []plextest.Connection{local(plexservertest.NewUnreachable(t)), remote(remoteSrv.URL)}})
+
+	_, got := b.discoveredServers()
+
+	if got[0].ReachableURL == nil || *got[0].ReachableURL != remoteSrv.URL {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestLocalConnectionIsPreferredOverRemote(t *testing.T) {
+	t.Parallel()
+	p := startApp(t)
+	b := p.signedIn("sub-alice", "Alice")
+	b.link(p, "tok-a", "alice_plex")
+	localSrv, remoteSrv := plexservertest.New(t), plexservertest.New(t)
+	localSrv.Allow("tok-a")
+	remoteSrv.Allow("tok-a")
+	p.tv.SetServers("tok-a", plextest.Resource{Name: "Mine", Owned: true, Connections: []plextest.Connection{remote(remoteSrv.URL), local(localSrv.URL)}})
+
+	_, got := b.discoveredServers()
+
+	if got[0].ReachableURL == nil || *got[0].ReachableURL != localSrv.URL || remoteSrv.Requests() != 0 {
+		t.Fatalf("got %+v, remote probed %d times", got, remoteSrv.Requests())
 	}
 }
 

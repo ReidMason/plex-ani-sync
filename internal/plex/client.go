@@ -28,15 +28,16 @@ type Client interface {
 	// CheckPIN returns the account token once the PIN is approved, or "" while it is pending.
 	CheckPIN(ctx context.Context, clientID string, pin PIN) (string, error)
 	Username(ctx context.Context, clientID, token string) (string, error)
-	// Servers lists the Plex servers the account can access, each with its local Connections only.
+	// Servers lists the Plex servers the account can access, each with its non-relay Connections.
 	Servers(ctx context.Context, clientID, token string) ([]Server, error)
 }
 
 type Server struct {
-	ID               string
-	Name             string
-	Owned            bool
-	LocalConnections []string
+	ID                string
+	Name              string
+	Owned             bool
+	LocalConnections  []string
+	RemoteConnections []string
 }
 
 type HTTPClient struct {
@@ -114,8 +115,12 @@ func (c *HTTPClient) Servers(ctx context.Context, clientID, token string) ([]Ser
 		}
 		srv := Server{ID: r.ID, Name: r.Name, Owned: r.Owned}
 		for _, conn := range r.Connections {
-			if conn.Local && !conn.Relay {
+			switch {
+			case conn.Relay:
+			case conn.Local:
 				srv.LocalConnections = append(srv.LocalConnections, conn.URI)
+			default:
+				srv.RemoteConnections = append(srv.RemoteConnections, conn.URI)
 			}
 		}
 		out = append(out, srv)
@@ -153,7 +158,7 @@ func setPlexHeaders(req *http.Request, clientID, token string) {
 }
 
 func (s Server) HasConnectionIn(urls []string) bool {
-	return slices.ContainsFunc(s.LocalConnections, func(uri string) bool {
+	return slices.ContainsFunc(slices.Concat(s.LocalConnections, s.RemoteConnections), func(uri string) bool {
 		normalized, err := NormalizeServerURL(uri)
 		return err == nil && slices.Contains(urls, normalized)
 	})

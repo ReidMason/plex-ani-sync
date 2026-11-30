@@ -86,14 +86,13 @@ function DiscoveredServers({ onPick, disabled }: { onPick: (url: string) => void
       </div>
       {hasUnreachable && showHelp && (
         <div className="rounded-md border bg-accent/40 px-3 py-2 text-sm text-muted-foreground">
-          <p>Only servers on this app's local network are detected. If your server shows as not reachable:</p>
+          <p>The app tries each server's local, then remote, addresses. If a server shows as not reachable:</p>
           <ul className="ml-4 mt-1 list-disc">
             <li>
-              In the server's Plex settings under Network, set "Custom server access URLs" to{" "}
-              <code>http://&lt;server-lan-ip&gt;:32400</code>, or run the server with host networking so it advertises its
-              LAN address.
+              Make sure the app can reach it: in the server's Plex settings under Network, set "Custom server access URLs" to{" "}
+              <code>http://&lt;server-lan-ip&gt;:32400</code>, using an IP address rather than a name the app may not resolve.
             </li>
-            <li>Plex may list a custom URL as non-local, in which case it is still not detected. Add the server by address instead.</li>
+            <li>Otherwise add the server by address instead.</li>
           </ul>
         </div>
       )}
