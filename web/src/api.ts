@@ -204,6 +204,11 @@ export interface SyncPlan {
 export interface StoredSyncPlan extends SyncPlan {
   computedAt: string;
   trigger: "scheduled" | "manual";
+  outcome: "succeeded" | "failed";
+  mode: ScheduleMode;
+  written: number;
+  failed: { anilistId: number; title: string; reason: string }[];
+  notice?: "not_authorised";
 }
 
 export function useStoredSyncPlan() {

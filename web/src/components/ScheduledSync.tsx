@@ -33,7 +33,7 @@ export function ScheduledSync() {
           Apply
         </Button>
       </div>
-      <p className="text-xs text-muted-foreground">Dry run only refreshes the preview. Apply is not available yet and behaves as a dry run.</p>
+      <p className="text-xs text-muted-foreground">Dry run only refreshes the preview. Apply also writes every change to AniList and needs AniList to be authorised, otherwise it behaves as a dry run.</p>
       {save.error && <p className="text-sm text-destructive">{save.error.message}</p>}
     </div>
   );

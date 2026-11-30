@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { type ApplyResult, type SyncPlan, applySync, syncNow, useAniListStatus, useStoredSyncPlan } from "@/api";
@@ -169,6 +170,20 @@ export function Sync() {
           </p>
         )}
       </div>
+      {stored.data?.notice === "not_authorised" && (
+        <p className="mb-4 rounded-md border p-3 text-sm">
+          The last scheduled sync could not write to AniList because it is not authorised, so it only refreshed this preview.{" "}
+          <Link to="/settings" className="text-primary hover:underline">
+            Authorise AniList
+          </Link>
+        </p>
+      )}
+      {stored.data && stored.data.trigger === "scheduled" && stored.data.mode === "apply" && (
+        <p className="mb-4 text-sm text-muted-foreground">
+          Wrote {stored.data.written} changes to AniList.
+          {stored.data.failed.length > 0 && ` Failed: ${stored.data.failed.map((f) => f.title).join(", ")}.`}
+        </p>
+      )}
       {sync.isError && <p className="text-destructive">{sync.error.message}</p>}
       {stored.data && (
         <Plan

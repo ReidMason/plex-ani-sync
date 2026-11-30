@@ -1,0 +1,118 @@
+package server_test
+
+import (
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/ReidMason/plex-ani-sync/internal/anilisttest"
+	"github.com/ReidMason/plex-ani-sync/internal/datasettest"
+)
+
+func (b *browser) awaitApplied() storedSyncPlan {
+	b.t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		status, s := b.storedPlan()
+		if status == http.StatusOK && (s.Written > 0 || len(s.Failed) > 0 || s.Notice != "" || s.Outcome == "failed") {
+			return s
+		}
+		if time.Now().After(deadline) {
+			b.t.Fatalf("run never finished: %+v", s)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func applyScheduleSetup(t *testing.T) (*app, *browser) {
+	t.Helper()
+	p := startApp(t, withAniListCredentials(),
+		withFribb(
+			datasettest.FribbEntry{AniDBID: 1, AniListID: 10, TVDBID: 77, Season: tvdb(1), Type: "TV"},
+			datasettest.FribbEntry{AniDBID: 2, AniListID: 20, TVDBID: 88, Season: tvdb(1), Type: "TV"},
+		))
+	b, srv := animeSetup(t, p)
+	watch(srv, "Frieren", 1, true, true)
+	watchedDaysAgo(srv, "Dungeon", 1, 40, true)
+	srv.SetShowGUIDs("2", "Frieren", "tvdb://77")
+	srv.SetShowGUIDs("2", "Dungeon", "tvdb://88")
+	selectAnime(b, srv)
+	authorisedOnList(p, b, anilisttest.ListEntry{MediaID: 20, Status: "CURRENT", Progress: 0})
+	return p, b
+}
+
+func TestAnApplyRunWritesEveryChangeAndAuditsEachAsScheduled(t *testing.T) {
+	t.Parallel()
+	p, b := applyScheduleSetup(t)
+	b.setSchedule(true, "apply")
+
+	p.advance(24 * time.Hour)
+	stored := b.awaitApplied()
+
+	_, records := b.auditRecords()
+	added, dropped := auditFor(records, 10), auditFor(records, 20)
+	if stored.Mode != "apply" || stored.Written != 2 || len(stored.Failed) != 0 || stored.Notice != "" {
+		t.Errorf("stored %+v", stored)
+	}
+	if added == nil || added.Trigger != "scheduled" || added.Outcome != "succeeded" || added.Before != nil || added.After.Status != "CURRENT" || added.After.Progress != 2 {
+		t.Errorf("added %+v", added)
+	}
+	if dropped == nil || dropped.Trigger != "scheduled" || dropped.After.Status != "DROPPED" {
+		t.Errorf("dropped %+v", dropped)
+	}
+}
+
+func TestAFailedEntryInAnApplyRunDoesNotBlockTheOthers(t *testing.T) {
+	t.Parallel()
+	p, b := applyScheduleSetup(t)
+	p.anilist.FailSaving(20, "bad entry")
+	b.setSchedule(true, "apply")
+
+	p.advance(24 * time.Hour)
+	stored := b.awaitApplied()
+
+	_, records := b.auditRecords()
+	if stored.Outcome != "succeeded" || stored.Written != 1 || len(stored.Failed) != 1 || stored.Failed[0].AniListID != 20 || stored.Failed[0].Reason == "" {
+		t.Errorf("stored %+v", stored)
+	}
+	if r := auditFor(records, 20); r == nil || r.Outcome != "failed" {
+		t.Errorf("failed record %+v", r)
+	}
+	if r := auditFor(records, 10); r == nil || r.Outcome != "succeeded" {
+		t.Errorf("ok record %+v", r)
+	}
+}
+
+func TestAnApplyRunWithoutAuthorisationBehavesAsADryRunWithANotice(t *testing.T) {
+	t.Parallel()
+	p, b := scheduleSetup(t)
+	b.setSchedule(true, "apply")
+
+	p.advance(24 * time.Hour)
+	stored := b.awaitApplied()
+
+	_, records := b.auditRecords()
+	if stored.Mode != "dry_run" || stored.Notice != "not_authorised" || stored.Written != 0 || stored.Outcome != "succeeded" || stored.change(10) == nil {
+		t.Errorf("stored %+v", stored)
+	}
+	if p.anilist.Writes() != 0 || len(records) != 0 {
+		t.Errorf("writes %d records %v", p.anilist.Writes(), records)
+	}
+}
+
+func TestAThrottledApplyRunRetriesAtTheNextHourlyCheck(t *testing.T) {
+	t.Parallel()
+	p, b := applyScheduleSetup(t)
+	p.anilist.ThrottleWritesAfter(0, 60)
+	b.setSchedule(true, "apply")
+	p.advance(24 * time.Hour)
+	first := b.awaitApplied()
+	p.anilist.ThrottleWritesAfter(1000, 60)
+
+	p.advance(time.Hour)
+	second := b.awaitApplied()
+
+	if first.Outcome != "failed" || second.Outcome != "succeeded" || second.Written != 2 {
+		t.Errorf("first %+v second %+v", first, second)
+	}
+}

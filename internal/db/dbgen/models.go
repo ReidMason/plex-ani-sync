@@ -94,6 +94,10 @@ type SyncPlan struct {
 	ComputedAt pgtype.Timestamptz
 	Trigger    string
 	Outcome    string
+	Mode       string
+	Written    int32
+	Failed     []byte
+	Notice     pgtype.Text
 }
 
 type TmdbTvdbLink struct {

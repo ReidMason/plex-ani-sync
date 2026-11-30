@@ -14,7 +14,7 @@ ON CONFLICT (user_id) DO UPDATE SET
     END;
 
 -- name: ListEnabledScheduledSyncs :many
-SELECT s.user_id, t.username, s.enabled_at, s.last_succeeded_at
+SELECT s.user_id, t.username, s.mode, s.enabled_at, s.last_succeeded_at
 FROM scheduled_syncs s
 JOIN trackers t ON t.user_id = s.user_id AND t.kind = 'anilist'
 WHERE s.enabled

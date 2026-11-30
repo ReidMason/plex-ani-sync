@@ -28,7 +28,7 @@ func (q *Queries) GetScheduledSync(ctx context.Context, userID int64) (GetSchedu
 }
 
 const listEnabledScheduledSyncs = `-- name: ListEnabledScheduledSyncs :many
-SELECT s.user_id, t.username, s.enabled_at, s.last_succeeded_at
+SELECT s.user_id, t.username, s.mode, s.enabled_at, s.last_succeeded_at
 FROM scheduled_syncs s
 JOIN trackers t ON t.user_id = s.user_id AND t.kind = 'anilist'
 WHERE s.enabled
@@ -38,6 +38,7 @@ ORDER BY s.user_id
 type ListEnabledScheduledSyncsRow struct {
 	UserID          int64
 	Username        string
+	Mode            string
 	EnabledAt       pgtype.Timestamptz
 	LastSucceededAt pgtype.Timestamptz
 }
@@ -54,6 +55,7 @@ func (q *Queries) ListEnabledScheduledSyncs(ctx context.Context) ([]ListEnabledS
 		if err := rows.Scan(
 			&i.UserID,
 			&i.Username,
+			&i.Mode,
 			&i.EnabledAt,
 			&i.LastSucceededAt,
 		); err != nil {

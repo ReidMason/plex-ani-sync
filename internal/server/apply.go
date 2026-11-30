@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -52,16 +53,11 @@ func (p *plexLink) applySync(w http.ResponseWriter, r *http.Request, s dbgen.Get
 		writeError(w, http.StatusBadRequest, "invalid_items")
 		return
 	}
-	sealed, err := p.queries.GetTrackerToken(r.Context(), dbgen.GetTrackerTokenParams{UserID: s.UserID, Kind: trackerKindAniList})
-	if errors.Is(err, pgx.ErrNoRows) {
+	token, err := p.trackerToken(r.Context(), s.UserID)
+	if errors.Is(err, errNotAuthorised) {
 		writeError(w, http.StatusConflict, "anilist_not_authorised")
 		return
 	}
-	if err != nil {
-		internalError(w, p.logger, err)
-		return
-	}
-	token, err := p.box.Open(sealed)
 	if err != nil {
 		internalError(w, p.logger, err)
 		return
@@ -88,40 +84,64 @@ func (p *plexLink) applySync(w http.ResponseWriter, r *http.Request, s dbgen.Get
 	for i, item := range body.Items {
 		entries[i] = anilist.SaveEntry{MediaID: int(item.AniListID), Status: item.Status, Progress: item.Progress}
 	}
-	before := auditStatesBefore(list)
-	outcomes, err := p.anilistClient.SaveEntries(r.Context(), string(token), entries)
-	p.lists.invalidate(r.Context(), *username)
-	var throttled *anilist.ThrottledError
+	results, throttled, err := p.writeEntries(r.Context(), s.UserID, triggerManual, token, *username, list, entries)
 	switch {
 	case errors.Is(err, anilist.ErrUnauthorised):
 		writeError(w, http.StatusConflict, "anilist_not_authorised")
 		return
-	case err != nil && !errors.As(err, &throttled):
+	case err != nil:
 		p.writeAniListError(w, err)
 		return
 	}
-	resp := applyResponse{Results: make([]applyResult, len(outcomes))}
+	resp := applyResponse{Results: results}
+	if throttled != nil {
+		resp.Until = &throttled.Until
+	}
+	writeJSON(w, resp)
+}
+
+var errNotAuthorised = errors.New("tracker not authorised")
+
+func (p *plexLink) trackerToken(ctx context.Context, userID int64) (string, error) {
+	sealed, err := p.queries.GetTrackerToken(ctx, dbgen.GetTrackerTokenParams{UserID: userID, Kind: trackerKindAniList})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", errNotAuthorised
+	}
+	if err != nil {
+		return "", err
+	}
+	token, err := p.box.Open(sealed)
+	return string(token), err
+}
+
+// writeEntries saves entries to AniList and audits each attempt; a throttle is returned alongside results for the entries that did not go through.
+func (p *plexLink) writeEntries(ctx context.Context, userID int64, trigger, token, username string, list []anilist.ListEntry, entries []anilist.SaveEntry) ([]applyResult, *anilist.ThrottledError, error) {
+	before := auditStatesBefore(list)
+	outcomes, err := p.anilistClient.SaveEntries(ctx, token, entries)
+	p.lists.invalidate(ctx, username)
+	var throttled *anilist.ThrottledError
+	if err != nil && !errors.As(err, &throttled) {
+		return nil, nil, err
+	}
+	results := make([]applyResult, len(outcomes))
 	changes := make([]auditChange, len(outcomes))
 	for i, o := range outcomes {
 		id := int64(o.MediaID)
-		resp.Results[i] = applyResult{AniListID: id, Result: resultSynced}
+		results[i] = applyResult{AniListID: id, Result: resultSynced}
 		changes[i] = auditChange{AniListID: id, After: auditState{Status: entries[i].Status, Progress: entries[i].Progress}, Outcome: outcomeSucceeded}
 		if prev, ok := before[id]; ok {
 			changes[i].Before = &prev
 		}
 		switch {
 		case errors.Is(o.Err, anilist.ErrNotAttempted):
-			resp.Results[i].Result, changes[i].Outcome = resultNotAttempted, outcomeNotAttempted
+			results[i].Result, changes[i].Outcome = resultNotAttempted, outcomeNotAttempted
 		case o.Err != nil:
-			resp.Results[i].Result, resp.Results[i].Reason = resultFailed, o.Err.Error()
+			results[i].Result, results[i].Reason = resultFailed, o.Err.Error()
 			changes[i].Outcome = outcomeFailed
 		}
 	}
-	p.recordAudit(r.Context(), s.UserID, triggerManual, changes)
-	if throttled != nil {
-		resp.Until = &throttled.Until
-	}
-	writeJSON(w, resp)
+	p.recordAudit(ctx, userID, trigger, changes)
+	return results, throttled, nil
 }
 
 func (p *plexLink) validateApplyItems(r *http.Request, list []anilist.ListEntry, items []applyItem) string {

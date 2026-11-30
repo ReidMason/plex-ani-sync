@@ -28,9 +28,13 @@ type syncPlanJSON struct {
 
 type storedPlanJSON struct {
 	syncPlanJSON
-	ComputedAt time.Time `json:"computedAt"`
-	Trigger    string    `json:"trigger"`
-	Outcome    string    `json:"outcome"`
+	ComputedAt time.Time         `json:"computedAt"`
+	Trigger    string            `json:"trigger"`
+	Outcome    string            `json:"outcome"`
+	Mode       string            `json:"mode"`
+	Written    int               `json:"written"`
+	Failed     []failedEntryJSON `json:"failed"`
+	Notice     string            `json:"notice,omitempty"`
 }
 
 type mediaError struct{ error }
@@ -72,9 +76,17 @@ func (p *plexLink) storedPlan(w http.ResponseWriter, r *http.Request, s dbgen.Ge
 		writeError(w, http.StatusNotFound, "no_plan")
 		return
 	}
-	out := storedPlanJSON{ComputedAt: row.ComputedAt.Time, Trigger: row.Trigger, Outcome: row.Outcome}
+	if err != nil {
+		internalError(w, p.logger, err)
+		return
+	}
+	out := storedPlanJSON{
+		ComputedAt: row.ComputedAt.Time, Trigger: row.Trigger, Outcome: row.Outcome,
+		Mode: row.Mode, Written: int(row.Written), Notice: row.Notice.String,
+	}
+	err = json.Unmarshal(row.Plan, &out.syncPlanJSON)
 	if err == nil {
-		err = json.Unmarshal(row.Plan, &out.syncPlanJSON)
+		err = json.Unmarshal(row.Failed, &out.Failed)
 	}
 	if err != nil {
 		internalError(w, p.logger, err)

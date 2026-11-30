@@ -12,11 +12,14 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/ReidMason/plex-ani-sync/internal/anilist"
 	"github.com/ReidMason/plex-ani-sync/internal/db/dbgen"
 )
 
 const (
 	triggerScheduled = "scheduled"
+
+	noticeNotAuthorised = "not_authorised"
 
 	scheduleModeDryRun = "dry_run"
 	scheduleModeApply  = "apply"
@@ -89,16 +92,21 @@ func (p *plexLink) runDueSyncs(ctx context.Context) {
 		enabledBefore := row.EnabledAt.Valid && row.EnabledAt.Time.Before(midnight)
 		ranSince := row.LastSucceededAt.Valid && !row.LastSucceededAt.Time.Before(midnight)
 		if enabledBefore && !ranSince && ctx.Err() == nil {
-			p.runScheduled(ctx, row.UserID, row.Username)
+			p.runScheduled(ctx, row.UserID, row.Username, row.Mode)
 		}
 	}
 }
 
-func (p *plexLink) runScheduled(ctx context.Context, userID int64, username string) {
+func (p *plexLink) runScheduled(ctx context.Context, userID int64, username, mode string) {
 	ran := false
+	var applied appliedRun
 	_, ok, err := p.coordinator.compute(userID, func() (syncPlanJSON, error) {
 		ran = true
-		return p.runSync(ctx, userID, username, triggerScheduled)
+		plan, err := p.runSync(ctx, userID, username, triggerScheduled)
+		if err == nil && mode == scheduleModeApply {
+			applied = p.applyPlan(ctx, userID, username, plan)
+		}
+		return plan, err
 	})
 	if !ok || !ran || ctx.Err() != nil {
 		return
@@ -111,7 +119,91 @@ func (p *plexLink) runScheduled(ctx context.Context, userID int64, username stri
 		}
 		return
 	}
+	if mode == scheduleModeApply {
+		p.recordApplied(ctx, userID, applied)
+	}
+	if applied.retry {
+		return
+	}
 	if err := p.queries.MarkScheduledSyncSucceeded(ctx, dbgen.MarkScheduledSyncSucceededParams{UserID: userID, LastSucceededAt: at}); err != nil {
 		p.logger.Error("mark scheduled sync succeeded", "error", err)
+	}
+}
+
+type failedEntryJSON struct {
+	AniListID int64  `json:"anilistId"`
+	Title     string `json:"title"`
+	Reason    string `json:"reason"`
+}
+
+type appliedRun struct {
+	written int
+	failed  []failedEntryJSON
+	notice  string
+	retry   bool
+}
+
+// applyPlan Syncs every change in the plan; without a usable Authorisation it writes nothing and says so in the notice.
+func (p *plexLink) applyPlan(ctx context.Context, userID int64, username string, plan syncPlanJSON) appliedRun {
+	out := appliedRun{failed: []failedEntryJSON{}}
+	token, err := p.trackerToken(ctx, userID)
+	if err != nil {
+		if errors.Is(err, errNotAuthorised) {
+			out.notice = noticeNotAuthorised
+		} else {
+			p.logger.Error("read tracker token for scheduled sync", "error", err)
+			out.retry = true
+		}
+		return out
+	}
+	if len(plan.Changes) == 0 {
+		return out
+	}
+	entries := make([]anilist.SaveEntry, len(plan.Changes))
+	titles := make(map[int64]string, len(plan.Changes))
+	for i, c := range plan.Changes {
+		entries[i] = anilist.SaveEntry{MediaID: int(c.AniListID), Status: c.Proposed.Status, Progress: c.Proposed.Progress}
+		titles[c.AniListID] = c.Title
+	}
+	list, _ := p.lists.get(ctx, username, func() ([]anilist.ListEntry, error) { return nil, errListNotCached })
+	results, throttled, err := p.writeEntries(ctx, userID, triggerScheduled, token, username, list, entries)
+	if errors.Is(err, anilist.ErrUnauthorised) {
+		out.notice = noticeNotAuthorised
+		return out
+	}
+	if err != nil {
+		p.logger.Warn("scheduled sync write failed", "error", err)
+		out.retry = true
+		return out
+	}
+	for _, r := range results {
+		switch r.Result {
+		case resultSynced:
+			out.written++
+		case resultFailed:
+			out.failed = append(out.failed, failedEntryJSON{AniListID: r.AniListID, Title: titles[r.AniListID], Reason: r.Reason})
+		case resultNotAttempted:
+			out.retry = true
+		}
+	}
+	out.retry = out.retry || throttled != nil
+	return out
+}
+
+func (p *plexLink) recordApplied(ctx context.Context, userID int64, run appliedRun) {
+	mode, outcome := scheduleModeApply, outcomeSucceeded
+	if run.notice != "" {
+		mode = scheduleModeDryRun
+	}
+	if run.retry {
+		outcome = outcomeFailed
+	}
+	failed, _ := json.Marshal(run.failed)
+	err := p.queries.RecordSyncPlanApplied(ctx, dbgen.RecordSyncPlanAppliedParams{
+		UserID: userID, Mode: mode, Written: int32(run.written), Failed: failed,
+		Notice: pgtype.Text{String: run.notice, Valid: run.notice != ""}, Outcome: outcome,
+	})
+	if err != nil {
+		p.logger.Error("record applied scheduled sync", "error", err)
 	}
 }
