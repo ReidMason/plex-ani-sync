@@ -15,11 +15,11 @@ import (
 const probeTimeout = 2 * time.Second
 
 type discoveredServerJSON struct {
-	ID           string  `json:"id"`
-	Name         string  `json:"name"`
-	Owned        bool    `json:"owned"`
-	Added        bool    `json:"added"`
-	ReachableURL *string `json:"reachableUrl"`
+	ID            string  `json:"id"`
+	Name          string  `json:"name"`
+	Owned         bool    `json:"owned"`
+	MediaSourceID *int64  `json:"mediaSourceId"`
+	ReachableURL  *string `json:"reachableUrl"`
 }
 
 func (p *plexLink) registerDiscovery(mux *http.ServeMux, a *auth) {
@@ -46,16 +46,16 @@ func (p *plexLink) listDiscoveredServers(w http.ResponseWriter, r *http.Request,
 		internalError(w, p.logger, err)
 		return
 	}
-	added := make([]string, 0, len(sources))
+	sourceIDs := make(map[string]int64, len(sources))
 	for _, src := range sources {
-		added = append(added, src.Url)
+		sourceIDs[src.Url] = src.ID
 	}
 
 	out := make([]discoveredServerJSON, len(servers))
 	var wg sync.WaitGroup
 	for i, srv := range servers {
 		p.logger.Info("discovered server", "name", srv.Name, "owned", srv.Owned, "local", srv.LocalConnections, "remote", srv.RemoteConnections)
-		out[i] = discoveredServerJSON{ID: srv.ID, Name: srv.Name, Owned: srv.Owned, Added: srv.HasConnectionIn(added)}
+		out[i] = discoveredServerJSON{ID: srv.ID, Name: srv.Name, Owned: srv.Owned, MediaSourceID: srv.MediaSourceID(sourceIDs)}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()

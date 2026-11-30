@@ -10,11 +10,11 @@ import (
 )
 
 type discoveredServer struct {
-	ID           string  `json:"id"`
-	Name         string  `json:"name"`
-	Owned        bool    `json:"owned"`
-	Added        bool    `json:"added"`
-	ReachableURL *string `json:"reachableUrl"`
+	ID            string  `json:"id"`
+	Name          string  `json:"name"`
+	Owned         bool    `json:"owned"`
+	MediaSourceID *int64  `json:"mediaSourceId"`
+	ReachableURL  *string `json:"reachableUrl"`
 }
 
 func (b *browser) discoveredServers() (int, []discoveredServer) {
@@ -135,7 +135,7 @@ func TestFirstRespondingLocalConnectionBecomesTheReachableURL(t *testing.T) {
 	}
 }
 
-func TestServerAlreadyAddedAsAMediaSourceIsMarkedAdded(t *testing.T) {
+func TestServerAlreadyAddedAsAMediaSourceReportsItsMediaSourceID(t *testing.T) {
 	t.Parallel()
 	p := startApp(t)
 	b := p.signedIn("sub-alice", "Alice")
@@ -151,7 +151,7 @@ func TestServerAlreadyAddedAsAMediaSourceIsMarkedAdded(t *testing.T) {
 
 	_, got := b.discoveredServers()
 
-	if len(got) != 2 || !got[0].Added || got[1].Added {
+	if len(got) != 2 || got[0].MediaSourceID == nil || got[1].MediaSourceID != nil {
 		t.Errorf("got %+v", got)
 	}
 }

@@ -1,66 +1,103 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { type DiscoveredServer, addMediaSource, useDiscoveredServers } from "@/api";
+import { type DiscoveredServer, addMediaSource, removeMediaSource, useDiscoveredServers } from "@/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 
 export function AddServer({ onAdded }: { onAdded: () => void }) {
   const [url, setUrl] = useState("");
+  const [manualOpen, setManualOpen] = useState(false);
   const queryClient = useQueryClient();
+  const servers = useDiscoveredServers();
+  const onChanged = () => {
+    void queryClient.invalidateQueries({ queryKey: ["discovered-servers"] });
+    onAdded();
+  };
   const add = useMutation({
     mutationFn: addMediaSource,
     onSuccess: () => {
       setUrl("");
-      void queryClient.invalidateQueries({ queryKey: ["discovered-servers"] });
-      onAdded();
+      onChanged();
     },
   });
+  const remove = useMutation({ mutationFn: removeMediaSource, onSuccess: onChanged });
+  const busy = add.isPending || remove.isPending;
+  const hasDiscovery = !servers.isError && !(servers.data && servers.data.length === 0);
 
   return (
     <div className="flex flex-col gap-4">
-      <form
-        className="flex flex-col gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          add.mutate(url);
-        }}
-      >
-        <label htmlFor="server-url" className="text-sm font-medium">
-          Plex server address
-        </label>
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <Input
-            id="server-url"
-            placeholder="192.168.1.5:32400 or plex.example.com"
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-          />
-          <Button type="submit" disabled={add.isPending || url.trim() === ""} className="shrink-0">
-            {add.isPending ? "Checking server" : "Add server"}
-          </Button>
-        </div>
-        {add.isError && <p className="text-sm text-destructive">{add.error.message}</p>}
-      </form>
-      <DiscoveredServers onPick={(address) => add.mutate(address)} disabled={add.isPending} />
+      {hasDiscovery && (
+        <DiscoveredServers
+          servers={servers}
+          disabled={busy}
+          onAdd={(address) => add.mutate(address)}
+          onRemove={(id) => remove.mutate(id)}
+        />
+      )}
+      {remove.isError && <p className="text-sm text-destructive">{remove.error.message}</p>}
+      {hasDiscovery && !manualOpen ? (
+        <button
+          type="button"
+          onClick={() => setManualOpen(true)}
+          className="cursor-pointer self-start text-sm text-muted-foreground underline-offset-4 hover:underline"
+        >
+          Not seeing your server? Enter the URL manually
+        </button>
+      ) : (
+        <form
+          className="flex flex-col gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            add.mutate(url);
+          }}
+        >
+          <label htmlFor="server-url" className="text-sm font-medium">
+            Plex server address
+          </label>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Input
+              id="server-url"
+              placeholder="192.168.1.5:32400 or plex.example.com"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+            />
+            <Button type="submit" disabled={busy || url.trim() === ""} className="shrink-0">
+              {add.isPending ? "Checking server" : "Add server"}
+            </Button>
+          </div>
+          {add.isError && <p className="text-sm text-destructive">{add.error.message}</p>}
+        </form>
+      )}
     </div>
   );
 }
 
-type ServerState = { kind: "pickable"; url: string } | { kind: "added"; label: string } | { kind: "unreachable"; label: string };
+type ServerState =
+  | { kind: "selected"; mediaSourceId: number }
+  | { kind: "pickable"; url: string }
+  | { kind: "unreachable" };
 
 function serverState(server: DiscoveredServer): ServerState {
-  if (server.added) return { kind: "added", label: "Added" };
+  if (server.mediaSourceId !== null) return { kind: "selected", mediaSourceId: server.mediaSourceId };
   if (server.reachableUrl) return { kind: "pickable", url: server.reachableUrl };
-  return { kind: "unreachable", label: "Not reachable from here" };
+  return { kind: "unreachable" };
 }
 
-function DiscoveredServers({ onPick, disabled }: { onPick: (url: string) => void; disabled: boolean }) {
-  const servers = useDiscoveredServers();
+function DiscoveredServers({
+  servers,
+  disabled,
+  onAdd,
+  onRemove,
+}: {
+  servers: ReturnType<typeof useDiscoveredServers>;
+  disabled: boolean;
+  onAdd: (url: string) => void;
+  onRemove: (mediaSourceId: number) => void;
+}) {
   const [showHelp, setShowHelp] = useState(false);
   const hasUnreachable = servers.data?.some((server) => serverState(server).kind === "unreachable");
-
-  if (servers.isError || (servers.data && servers.data.length === 0)) return null;
 
   return (
     <div className="flex flex-col gap-2">
@@ -79,9 +116,9 @@ function DiscoveredServers({ onPick, disabled }: { onPick: (url: string) => void
               ⓘ
             </Button>
           )}
-        <Button type="button" variant="outline" size="sm" disabled={servers.isFetching} onClick={() => void servers.refetch()}>
-          {servers.isFetching ? "Scanning…" : "Rescan"}
-        </Button>
+          <Button type="button" variant="outline" size="sm" disabled={servers.isFetching} onClick={() => void servers.refetch()}>
+            {servers.isFetching ? "Scanning…" : "Rescan"}
+          </Button>
         </div>
       </div>
       {hasUnreachable && showHelp && (
@@ -89,37 +126,70 @@ function DiscoveredServers({ onPick, disabled }: { onPick: (url: string) => void
           <p>The app tries each server's local, then remote, addresses. If a server shows as not reachable:</p>
           <ul className="ml-4 mt-1 list-disc">
             <li>
-              Make sure the app can reach it: in the server's Plex settings under Network, set "Custom server access URLs" to{" "}
-              <code>http://&lt;server-lan-ip&gt;:32400</code>, using an IP address rather than a name the app may not resolve.
+              Make sure the app can reach it: in the server's Plex settings under Network, set "Custom server access URLs"
+              to <code>http://&lt;server-lan-ip&gt;:32400</code>, using an IP address rather than a name the app may not
+              resolve.
             </li>
             <li>Otherwise add the server by address instead.</li>
           </ul>
         </div>
       )}
       <ul className="flex flex-col gap-2">
-        {servers.isPending && (
-          <li className="rounded-md border px-3 py-2 text-sm text-muted-foreground">Checking…</li>
-        )}
-        {servers.data?.map((server) => {
-          const state = serverState(server);
-          return (
-            <li key={server.id}>
-              <button
-                type="button"
-                disabled={disabled || state.kind !== "pickable"}
-                onClick={() => state.kind === "pickable" && onPick(state.url)}
-                className="flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left text-sm enabled:hover:bg-accent disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                <span>
-                  {server.name}
-                  <span className="ml-2 text-muted-foreground">{server.owned ? "Owned" : "Shared"}</span>
-                </span>
-                {state.kind !== "pickable" && <span className="text-muted-foreground">{state.label}</span>}
-              </button>
-            </li>
-          );
-        })}
+        {servers.isPending && <li className="rounded-md border px-3 py-2 text-sm text-muted-foreground">Checking…</li>}
+        {servers.data?.map((server) => (
+          <ServerOption key={server.id} server={server} disabled={disabled} onAdd={onAdd} onRemove={onRemove} />
+        ))}
       </ul>
     </div>
+  );
+}
+
+function ServerOption({
+  server,
+  disabled,
+  onAdd,
+  onRemove,
+}: {
+  server: DiscoveredServer;
+  disabled: boolean;
+  onAdd: (url: string) => void;
+  onRemove: (mediaSourceId: number) => void;
+}) {
+  const state = serverState(server);
+  const selected = state.kind === "selected";
+  return (
+    <li>
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={selected}
+        disabled={disabled || state.kind === "unreachable"}
+        onClick={() => {
+          if (state.kind === "selected") onRemove(state.mediaSourceId);
+          else if (state.kind === "pickable") onAdd(state.url);
+        }}
+        className={cn(
+          "flex w-full items-center gap-3 rounded-md border px-3 py-2 text-left text-sm enabled:cursor-pointer disabled:cursor-not-allowed",
+          selected ? "border-primary bg-primary/10" : "enabled:hover:bg-accent",
+          state.kind === "unreachable" && "opacity-60",
+        )}
+      >
+        <span
+          aria-hidden
+          className={cn(
+            "flex size-4 shrink-0 items-center justify-center rounded-sm border text-xs",
+            selected && "border-primary bg-primary text-primary-foreground",
+          )}
+        >
+          {selected && "✓"}
+        </span>
+        <span className="flex-1">
+          {server.name}
+          <span className="ml-2 text-muted-foreground">{server.owned ? "Owned" : "Shared"}</span>
+        </span>
+        {selected && <span className="text-muted-foreground">Selected · click to remove</span>}
+        {state.kind === "unreachable" && <span className="text-muted-foreground">Not reachable from here</span>}
+      </button>
+    </li>
   );
 }

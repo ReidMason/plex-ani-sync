@@ -146,7 +146,7 @@ export interface DiscoveredServer {
   id: string;
   name: string;
   owned: boolean;
-  added: boolean;
+  mediaSourceId: number | null;
   reachableUrl: string | null;
 }
 

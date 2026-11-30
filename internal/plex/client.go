@@ -157,9 +157,14 @@ func setPlexHeaders(req *http.Request, clientID, token string) {
 	}
 }
 
-func (s Server) HasConnectionIn(urls []string) bool {
-	return slices.ContainsFunc(slices.Concat(s.LocalConnections, s.RemoteConnections), func(uri string) bool {
-		normalized, err := NormalizeServerURL(uri)
-		return err == nil && slices.Contains(urls, normalized)
-	})
+// MediaSourceID returns the id of the Media Source whose URL matches one of the server's Connections.
+func (s Server) MediaSourceID(sourceIDs map[string]int64) *int64 {
+	for _, uri := range slices.Concat(s.LocalConnections, s.RemoteConnections) {
+		if normalized, err := NormalizeServerURL(uri); err == nil {
+			if id, ok := sourceIDs[normalized]; ok {
+				return &id
+			}
+		}
+	}
+	return nil
 }
