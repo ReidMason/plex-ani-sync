@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"net/http"
 	"testing"
 	"time"
 
@@ -158,5 +159,34 @@ func TestAnApplyRunWhoseTokenAniListRejectsDegradesToADryRunWithANotice(t *testi
 	got := stream.types(4)
 	if stored.Mode != "dry_run" || stored.Notice != "not_authorised" || stored.Outcome != "succeeded" || got[3] != "finished" {
 		t.Errorf("stored %+v events %v", stored, got)
+	}
+}
+
+func TestManualApplyAuditsTheListAsItWasEvenWhenTheCachedListHasExpired(t *testing.T) {
+	t.Parallel()
+	p, b := applyScheduleSetup(t)
+	b.syncNow()
+	p.clock.Advance(time.Hour)
+
+	status, _ := b.applySyncSteppingClock(applyItem{AniListID: 20, Status: "PAUSED", Progress: 1})
+
+	_, records := b.auditRecords()
+	got := auditFor(records, 20)
+	if status != http.StatusOK || got == nil || got.Before == nil || *got.Before != (auditState{"CURRENT", 0}) {
+		t.Errorf("status %d record %+v", status, got)
+	}
+}
+
+func TestManualApplyRecordsItsOutcomeOnTheStoredPlan(t *testing.T) {
+	t.Parallel()
+	p, b := applyScheduleSetup(t)
+	p.anilist.FailSaving(20, "bad entry")
+	b.syncNow()
+
+	b.applySyncSteppingClock(applyItem{AniListID: 10, Status: "CURRENT", Progress: 2}, applyItem{AniListID: 20, Status: "DROPPED", Progress: 1})
+
+	_, stored := b.storedPlan()
+	if stored.change(10) != nil || stored.change(20) == nil || stored.Written != 1 || len(stored.Failed) != 1 || stored.Failed[0].AniListID != 20 {
+		t.Errorf("stored %+v", stored)
 	}
 }

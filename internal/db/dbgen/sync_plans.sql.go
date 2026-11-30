@@ -58,6 +58,27 @@ func (q *Queries) RecordFailedSyncPlan(ctx context.Context, arg RecordFailedSync
 	return err
 }
 
+const recordManualApply = `-- name: RecordManualApply :exec
+UPDATE sync_plans SET plan = $2, written = written + $3, failed = $4 WHERE user_id = $1
+`
+
+type RecordManualApplyParams struct {
+	UserID  int64
+	Plan    []byte
+	Written int32
+	Failed  []byte
+}
+
+func (q *Queries) RecordManualApply(ctx context.Context, arg RecordManualApplyParams) error {
+	_, err := q.db.Exec(ctx, recordManualApply,
+		arg.UserID,
+		arg.Plan,
+		arg.Written,
+		arg.Failed,
+	)
+	return err
+}
+
 const recordSyncPlanApplied = `-- name: RecordSyncPlanApplied :exec
 UPDATE sync_plans SET mode = $2, written = $3, failed = $4, notice = $5, outcome = $6 WHERE user_id = $1
 `

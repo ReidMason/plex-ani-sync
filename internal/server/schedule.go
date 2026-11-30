@@ -208,7 +208,7 @@ func (p *plexLink) applyPlan(ctx context.Context, run *runActivity, userID int64
 		titles[c.AniListID] = c.Title
 	}
 	list, _ := p.lists.get(ctx, username, func() ([]anilist.ListEntry, error) { return nil, errListNotCached })
-	results, throttled, err := p.writeEntries(ctx, run, userID, triggerScheduled, token, username, list, entries)
+	results, throttled, err := p.writeEntries(ctx, writeBatch{run: run, userID: userID, trigger: triggerScheduled, token: token, username: username, list: list, entries: entries})
 	if errors.Is(err, anilist.ErrUnauthorised) {
 		out.notice = noticeNotAuthorised
 		run.finished(len(plan.Changes), 0, 0)

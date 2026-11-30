@@ -20,8 +20,6 @@ const (
 	resultNotAttempted = "not_attempted"
 )
 
-var errListNotCached = errors.New("anilist list not cached")
-
 var listStatuses = []string{listStatusWatching, "PLANNING", listStatusCompleted, listStatusDropped, listStatusPaused, listStatusRepeating}
 
 type applyItem struct {
@@ -75,7 +73,10 @@ func (p *plexLink) applySync(w http.ResponseWriter, r *http.Request, s dbgen.Get
 	defer release()
 
 	// Cached data only: queueing a fetch here could take the request slot the write needs.
-	list, _ := p.lists.get(r.Context(), *username, func() ([]anilist.ListEntry, error) { return nil, errListNotCached })
+	list, err := p.lists.get(r.Context(), *username, func() ([]anilist.ListEntry, error) { return nil, errListNotCached })
+	if err != nil {
+		list = p.listFromStoredPlan(r.Context(), s.UserID)
+	}
 	if code := p.validateApplyItems(r, list, body.Items); code != "" {
 		writeError(w, http.StatusBadRequest, code)
 		return
@@ -85,7 +86,7 @@ func (p *plexLink) applySync(w http.ResponseWriter, r *http.Request, s dbgen.Get
 		entries[i] = anilist.SaveEntry{MediaID: int(item.AniListID), Status: item.Status, Progress: item.Progress}
 	}
 	run := p.activity.begin(s.UserID, triggerManual)
-	results, throttled, err := p.writeEntries(r.Context(), run, s.UserID, triggerManual, token, *username, list, entries)
+	results, throttled, err := p.writeEntries(r.Context(), writeBatch{run: run, userID: s.UserID, trigger: triggerManual, token: token, username: *username, list: list, entries: entries})
 	switch {
 	case errors.Is(err, anilist.ErrUnauthorised):
 		run.failed(err)
@@ -96,6 +97,7 @@ func (p *plexLink) applySync(w http.ResponseWriter, r *http.Request, s dbgen.Get
 		p.writeAniListError(w, err)
 		return
 	}
+	p.recordManualApply(r.Context(), s.UserID, results)
 	resp := applyResponse{Results: results}
 	if throttled != nil {
 		resp.Until = &throttled.Until
@@ -117,11 +119,42 @@ func (p *plexLink) trackerToken(ctx context.Context, userID int64) (string, erro
 	return string(token), err
 }
 
-// writeEntries saves entries to AniList and audits each attempt; a throttle is returned alongside results for the entries that did not go through.
-func (p *plexLink) writeEntries(ctx context.Context, run *runActivity, userID int64, trigger, token, username string, list []anilist.ListEntry, entries []anilist.SaveEntry) ([]applyResult, *anilist.ThrottledError, error) {
-	before := auditStatesBefore(list)
-	outcomes, err := p.anilistClient.SaveEntries(ctx, token, entries)
-	p.lists.invalidate(ctx, username)
+var errListNotCached = errors.New("anilist list not cached")
+
+// listFromStoredPlan rebuilds the entries the stored plan saw on the list, for when the cached list has expired.
+func (p *plexLink) listFromStoredPlan(ctx context.Context, userID int64) []anilist.ListEntry {
+	row, err := p.queries.GetSyncPlan(ctx, userID)
+	if err != nil {
+		return nil
+	}
+	var plan syncPlanJSON
+	if json.Unmarshal(row.Plan, &plan) != nil {
+		return nil
+	}
+	var list []anilist.ListEntry
+	for _, c := range plan.Changes {
+		if c.Current != nil {
+			list = append(list, anilist.ListEntry{MediaID: int(c.AniListID), Status: c.Current.Status, Progress: c.Current.Progress})
+		}
+	}
+	return list
+}
+
+type writeBatch struct {
+	run      *runActivity
+	userID   int64
+	trigger  string
+	token    string
+	username string
+	list     []anilist.ListEntry
+	entries  []anilist.SaveEntry
+}
+
+// writeEntries saves the batch to AniList and audits each attempt; a throttle is returned alongside results for the entries that did not go through.
+func (p *plexLink) writeEntries(ctx context.Context, w writeBatch) ([]applyResult, *anilist.ThrottledError, error) {
+	before := auditStatesBefore(w.list)
+	outcomes, err := p.anilistClient.SaveEntries(ctx, w.token, w.entries)
+	p.lists.invalidate(ctx, w.username)
 	var throttled *anilist.ThrottledError
 	if err != nil && !errors.As(err, &throttled) {
 		return nil, nil, err
@@ -131,7 +164,7 @@ func (p *plexLink) writeEntries(ctx context.Context, run *runActivity, userID in
 	for i, o := range outcomes {
 		id := int64(o.MediaID)
 		results[i] = applyResult{AniListID: id, Result: resultSynced}
-		changes[i] = auditChange{AniListID: id, After: auditState{Status: entries[i].Status, Progress: entries[i].Progress}, Outcome: outcomeSucceeded}
+		changes[i] = auditChange{AniListID: id, After: auditState{Status: w.entries[i].Status, Progress: w.entries[i].Progress}, Outcome: outcomeSucceeded}
 		if prev, ok := before[id]; ok {
 			changes[i].Before = &prev
 		}
@@ -143,12 +176,12 @@ func (p *plexLink) writeEntries(ctx context.Context, run *runActivity, userID in
 			changes[i].Outcome = outcomeFailed
 		}
 	}
-	p.recordAudit(ctx, userID, trigger, changes)
+	p.recordAudit(ctx, w.userID, w.trigger, changes)
 	var runErr error
 	if throttled != nil {
 		runErr = throttled
 	}
-	p.reportChanges(ctx, run, userID, changes, results, runErr)
+	p.reportChanges(ctx, w.run, w.userID, changes, results, runErr)
 	return results, throttled, nil
 }
 
@@ -183,4 +216,47 @@ func (p *plexLink) validateApplyItems(r *http.Request, list []anilist.ListEntry,
 		}
 	}
 	return ""
+}
+
+func (p *plexLink) recordManualApply(ctx context.Context, userID int64, results []applyResult) {
+	row, err := p.queries.GetSyncPlan(ctx, userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return
+	}
+	var plan syncPlanJSON
+	var failed []failedEntryJSON
+	if err == nil {
+		err = errors.Join(json.Unmarshal(row.Plan, &plan), json.Unmarshal(row.Failed, &failed))
+	}
+	if err != nil {
+		p.logger.Error("read stored plan to record manual sync", "error", err)
+		return
+	}
+	titles := map[int64]string{}
+	for _, c := range plan.Changes {
+		titles[c.AniListID] = c.Title
+	}
+	attempted, synced := map[int64]bool{}, map[int64]bool{}
+	newFailed := []failedEntryJSON{}
+	for _, r := range results {
+		switch r.Result {
+		case resultSynced:
+			attempted[r.AniListID], synced[r.AniListID] = true, true
+		case resultFailed:
+			attempted[r.AniListID] = true
+			newFailed = append(newFailed, failedEntryJSON{AniListID: r.AniListID, Title: titles[r.AniListID], Reason: r.Reason})
+		}
+	}
+	plan.Changes = slices.DeleteFunc(plan.Changes, func(c planChange) bool { return synced[c.AniListID] })
+	for _, f := range failed {
+		if !attempted[f.AniListID] {
+			newFailed = append(newFailed, f)
+		}
+	}
+	rawPlan, _ := json.Marshal(plan)
+	rawFailed, _ := json.Marshal(newFailed)
+	err = p.queries.RecordManualApply(ctx, dbgen.RecordManualApplyParams{UserID: userID, Plan: rawPlan, Written: int32(len(synced)), Failed: rawFailed})
+	if err != nil {
+		p.logger.Error("record manual sync on stored plan", "error", err)
+	}
 }

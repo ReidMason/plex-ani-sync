@@ -178,7 +178,7 @@ export function Sync() {
           </Link>
         </p>
       )}
-      {stored.data && stored.data.trigger === "scheduled" && stored.data.mode === "apply" && (
+      {stored.data && (stored.data.written > 0 || stored.data.failed.length > 0) && (
         <p className="mb-4 text-sm text-muted-foreground">
           Wrote {stored.data.written} changes to AniList.
           {stored.data.failed.length > 0 && ` Failed: ${stored.data.failed.map((f) => f.title).join(", ")}.`}
