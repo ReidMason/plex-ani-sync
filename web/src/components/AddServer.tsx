@@ -62,7 +62,12 @@ function DiscoveredServers({ onPick, disabled }: { onPick: (url: string) => void
 
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-sm font-medium">Servers on your Plex account</p>
+      <div className="flex items-center justify-between">
+        <p className="text-sm font-medium">Servers on your Plex account</p>
+        <Button type="button" variant="outline" size="sm" disabled={servers.isFetching} onClick={() => void servers.refetch()}>
+          {servers.isFetching ? "Scanning…" : "Rescan"}
+        </Button>
+      </div>
       <ul className="flex flex-col gap-2">
         {servers.isPending && (
           <li className="rounded-md border px-3 py-2 text-sm text-muted-foreground">Checking…</li>
