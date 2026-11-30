@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 
 export class Unauthenticated extends Error {}
 
@@ -298,7 +299,7 @@ export function useAuditRecords() {
 }
 
 export type ScheduleMode = "dry_run" | "apply";
-export type Schedule = { enabled: boolean; mode: ScheduleMode; timezone: string };
+export type Schedule = { enabled: boolean; mode: ScheduleMode; timezone: string; nextRunAt?: string };
 
 export function useSchedule() {
   return useQuery({
@@ -318,4 +319,34 @@ export async function saveSchedule(enabled: boolean, mode: ScheduleMode): Promis
     body: JSON.stringify({ enabled, mode }),
   });
   if (!res.ok) throw new Error(`Saving the schedule failed (${res.status})`);
+}
+
+export interface ActivityEvent {
+  type: "started" | "reading_plex" | "reading_anilist" | "change_written" | "change_failed" | "finished" | "failed";
+  at: string;
+  trigger?: "scheduled" | "manual";
+  title?: string;
+  changes?: number;
+  written?: number;
+  failed?: number;
+  reason?: string;
+  until?: string;
+}
+
+export function useRunActivity(): ActivityEvent[] {
+  const queryClient = useQueryClient();
+  const [events, setEvents] = useState<ActivityEvent[]>([]);
+  useEffect(() => {
+    const source = new EventSource("/api/sync/activity");
+    source.onmessage = (m) => {
+      const e: ActivityEvent = JSON.parse(m.data);
+      setEvents((prev) => (e.type === "started" ? [e] : [...prev, e]));
+      if (e.type === "finished" || e.type === "failed") {
+        void queryClient.invalidateQueries({ queryKey: ["sync-plan"] });
+        void queryClient.invalidateQueries({ queryKey: ["audit-records"] });
+      }
+    };
+    return () => source.close();
+  }, [queryClient]);
+  return events;
 }

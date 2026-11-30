@@ -4,6 +4,7 @@ import { type MediaSource, type Me, useAniListStatus } from "@/api";
 import { AniListSetupNotice } from "@/components/AniListSetupNotice";
 import { PageHeader } from "@/components/PageHeader";
 import { ReSignInBanner } from "@/components/ReSignInBanner";
+import { SyncActivity } from "@/components/SyncActivity";
 import { ServerRow } from "@/components/ServerRow";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -42,6 +43,7 @@ export function Overview({ me, sources }: { me: Me; sources: MediaSource[] }) {
           ))}
         </ul>
       </Card>
+      <SyncActivity />
       <div className="mt-8 flex items-center justify-between gap-4 border-t border-border pt-6">
         <p className="text-sm text-muted-foreground">Changed accounts or servers? Walk through setup again.</p>
         <Button variant="outline" asChild>
