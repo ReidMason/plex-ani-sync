@@ -234,6 +234,7 @@ func (c *Client) send(ctx context.Context, l lane, token, q string, vars map[str
 		c.recordSuccess()
 	case errors.As(err, &limited):
 		c.pauseFor(limited.retryAfter)
+		err = fmt.Errorf("%w: %w", ErrUnavailable, err)
 	case ctx.Err() == nil:
 		c.recordFailure()
 		err = fmt.Errorf("%w: %w", ErrUnavailable, err)

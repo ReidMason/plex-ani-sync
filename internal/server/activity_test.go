@@ -250,7 +250,15 @@ func TestAFinishedEventAlwaysCarriesItsTotalsAndAStartedEventItsMode(t *testing.
 	}
 }
 
-func TestARunFailingOnAnInternalErrorIsNotBlamedOnAniList(t *testing.T) {
+func lastEventOfRun(stream *activityStream) activityEvent {
+	e := stream.next()
+	for e.Type != "failed" && e.Type != "finished" {
+		e = stream.next()
+	}
+	return e
+}
+
+func TestARunFailingOnAnInternalErrorIsReportedAsInternalError(t *testing.T) {
 	t.Parallel()
 	p, b, _ := syncSetup(t)
 	linkedToList(p, b)
@@ -259,27 +267,23 @@ func TestARunFailingOnAnInternalErrorIsNotBlamedOnAniList(t *testing.T) {
 
 	b.syncNow()
 
-	var e activityEvent
-	for e = stream.next(); e.Type != "failed" && e.Type != "finished"; e = stream.next() {
-	}
-	if e.Type != "failed" || e.Reason != "internal_error" {
+	if e := lastEventOfRun(stream); e.Type != "failed" || e.Reason != "internal_error" {
 		t.Errorf("event %+v", e)
 	}
 }
 
-func TestARunFailingOnARealAniListErrorIsReportedAsAniListUnavailable(t *testing.T) {
+func TestARunFailingOnAnAniListErrorIsReportedAsAniListUnavailable(t *testing.T) {
 	t.Parallel()
-	p, b, _ := syncSetup(t)
-	linkedToList(p, b)
-	p.anilist.FailWith(http.StatusInternalServerError)
-	stream := b.activityStream()
+	for _, status := range []int{http.StatusInternalServerError, http.StatusTooManyRequests} {
+		p, b, _ := syncSetup(t)
+		linkedToList(p, b)
+		p.anilist.FailWith(status)
+		stream := b.activityStream()
 
-	b.syncNow()
+		b.syncNow()
 
-	var e activityEvent
-	for e = stream.next(); e.Type != "failed" && e.Type != "finished"; e = stream.next() {
-	}
-	if e.Type != "failed" || e.Reason != "anilist_unavailable" {
-		t.Errorf("event %+v", e)
+		if e := lastEventOfRun(stream); e.Type != "failed" || e.Reason != "anilist_unavailable" {
+			t.Errorf("status %d: event %+v", status, e)
+		}
 	}
 }
