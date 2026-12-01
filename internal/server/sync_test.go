@@ -652,3 +652,23 @@ func TestAdditionIsCompletedWhenItsTotalIsOnlyKnownByFetchingItDuringTheSync(t *
 		t.Errorf("finished: %+v", got)
 	}
 }
+
+func TestUnreadableAniListCacheSkipsEntriesNeedingATotalWithoutFetchingThem(t *testing.T) {
+	t.Parallel()
+	p, b, srv := syncSetup(t,
+		datasettest.FribbEntry{AniDBID: 1, AniListID: 10, TVDBID: 1, Season: tvdb(1), Type: "TV"},
+	)
+	watchedDaysAgo(srv, "Call of the Night", 1, 60, true, true, true)
+	srv.SetShowGUIDs("2", "Call of the Night", "tvdb://1")
+	selectAnime(b, srv)
+	p.anilist.Set(anilisttest.Media{ID: 10, Episodes: ptr(3)})
+	linkedToList(p, b)
+	p.breakAniListCache(t)
+	before := p.anilist.Requests()
+
+	status, plan := b.syncNow()
+
+	if status != http.StatusOK || plan.change(10) != nil || len(plan.Skipped) != 1 || p.anilist.Requests() != before+1 {
+		t.Errorf("status %d plan %+v requests %d -> %d, want the entry skipped and only the list pulled", status, plan, before, p.anilist.Requests())
+	}
+}
