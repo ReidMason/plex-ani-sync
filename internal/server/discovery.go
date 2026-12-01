@@ -2,12 +2,9 @@ package server
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"sync"
 	"time"
-
-	"github.com/jackc/pgx/v5"
 
 	"github.com/ReidMason/plex-ani-sync/internal/db/dbgen"
 )
@@ -28,12 +25,8 @@ func (p *plexLink) registerDiscovery(mux *http.ServeMux, a *auth) {
 
 func (p *plexLink) listDiscoveredServers(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
 	token, err := p.accountToken(r.Context(), s.UserID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusConflict, "plex_not_linked")
-		return
-	}
 	if err != nil {
-		internalError(w, p.logger, err)
+		p.writeMediaError(w, err)
 		return
 	}
 	servers, err := p.client.Servers(r.Context(), p.clientID, token)

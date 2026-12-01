@@ -249,3 +249,41 @@ func TestAFinishedEventAlwaysCarriesItsTotalsAndAStartedEventItsMode(t *testing.
 		t.Errorf("started %s", started.Raw)
 	}
 }
+
+func lastEventOfRun(stream *activityStream) activityEvent {
+	e := stream.next()
+	for e.Type != "failed" && e.Type != "finished" {
+		e = stream.next()
+	}
+	return e
+}
+
+func TestARunFailingOnAnInternalErrorIsReportedAsInternalError(t *testing.T) {
+	t.Parallel()
+	p, b, _ := syncSetup(t)
+	linkedToList(p, b)
+	p.dropTable(t, "sync_plans")
+	stream := b.activityStream()
+
+	b.syncNow()
+
+	if e := lastEventOfRun(stream); e.Type != "failed" || e.Reason != "internal_error" {
+		t.Errorf("event %+v", e)
+	}
+}
+
+func TestARunFailingOnAnAniListErrorIsReportedAsAniListUnavailable(t *testing.T) {
+	t.Parallel()
+	for _, status := range []int{http.StatusInternalServerError, http.StatusTooManyRequests} {
+		p, b, _ := syncSetup(t)
+		linkedToList(p, b)
+		p.anilist.FailWith(status)
+		stream := b.activityStream()
+
+		b.syncNow()
+
+		if e := lastEventOfRun(stream); e.Type != "failed" || e.Reason != "anilist_unavailable" {
+			t.Errorf("status %d: event %+v", status, e)
+		}
+	}
+}

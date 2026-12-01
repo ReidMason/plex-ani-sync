@@ -710,7 +710,14 @@ func (p *app) settledShows(t *testing.T, b *browser) map[string]mappedShow {
 	return b.mappedShows()
 }
 
-func (p *app) breakAniListCache(t *testing.T) {
+func (p *app) breakAniListCache(t *testing.T) { p.dropTable(t, "anilist_media") }
+
+func (p *app) dropTable(t *testing.T, table string) {
+	t.Helper()
+	p.execSQL(t, "DROP TABLE "+table)
+}
+
+func (p *app) execSQL(t *testing.T, stmt string) {
 	t.Helper()
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, p.dbURL)
@@ -718,7 +725,7 @@ func (p *app) breakAniListCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close(ctx)
-	if _, err := conn.Exec(ctx, "DROP TABLE anilist_media"); err != nil {
+	if _, err := conn.Exec(ctx, stmt); err != nil {
 		t.Fatal(err)
 	}
 }

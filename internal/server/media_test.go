@@ -617,3 +617,37 @@ func TestAnimeReusesCachedShowsUntilTheyExpire(t *testing.T) {
 		t.Errorf("expected expired cache to reload, got %d episodes", len(fresh[0].Seasons[0].Episodes))
 	}
 }
+
+func unlinkPlex(t *testing.T, p *app) {
+	t.Helper()
+	p.execSQL(t, "DELETE FROM plex_accounts")
+}
+
+func TestLibrariesAndAnimeReportAnUnlinkedPlexAccountAsConflict(t *testing.T) {
+	t.Parallel()
+	p := startApp(t)
+	b := p.signedIn("sub-alice", "Alice")
+	b.link(p, "tok-a", "alice_plex")
+	srv := plexservertest.New(t)
+	srv.Allow("tok-a")
+	srv.AddLibrary("2", "show", "Anime")
+	src := b.mustAdd(srv.URL)
+	b.selectAnimeLibraries(src.ID, []string{"2"})
+	unlinkPlex(t, p)
+
+	resp := b.do(http.MethodGet, p.URL+"/api/media-sources/"+strconv.FormatInt(src.ID, 10)+"/libraries")
+	defer resp.Body.Close()
+	var libsErr mediaError
+	_ = json.NewDecoder(resp.Body).Decode(&libsErr)
+	animeResp := b.do(http.MethodGet, p.URL+"/api/anime")
+	defer animeResp.Body.Close()
+	var animeErr mediaError
+	_ = json.NewDecoder(animeResp.Body).Decode(&animeErr)
+
+	if resp.StatusCode != http.StatusConflict || libsErr.Error != "plex_not_linked" {
+		t.Errorf("libraries = %d %q", resp.StatusCode, libsErr.Error)
+	}
+	if animeResp.StatusCode != http.StatusConflict || animeErr.Error != "plex_not_linked" {
+		t.Errorf("anime = %d %q", animeResp.StatusCode, animeErr.Error)
+	}
+}

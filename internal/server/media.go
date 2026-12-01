@@ -77,12 +77,8 @@ func (p *plexLink) addMediaSource(w http.ResponseWriter, r *http.Request, s dbge
 		return
 	}
 	token, err := p.accountToken(r.Context(), s.UserID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusConflict, "plex_not_linked")
-		return
-	}
 	if err != nil {
-		internalError(w, p.logger, err)
+		p.writeMediaError(w, err)
 		return
 	}
 	switch err := p.server.CheckAccess(r.Context(), p.clientID, serverURL, token); {
@@ -113,8 +109,13 @@ func (p *plexLink) addMediaSource(w http.ResponseWriter, r *http.Request, s dbge
 	writeJSON(w, mediaSourceJSON{ID: row.ID, URL: row.Url, Kind: mediaKind(row.Kind)})
 }
 
+var errPlexNotLinked = errors.New("plex account not linked")
+
 func (p *plexLink) accountToken(ctx context.Context, userID int64) (string, error) {
 	sealed, err := p.queries.GetPlexAccount(ctx, userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", errPlexNotLinked
+	}
 	if err != nil {
 		return "", err
 	}
@@ -203,7 +204,7 @@ func (p *plexLink) loadLibraries(w http.ResponseWriter, r *http.Request, s dbgen
 	}
 	token, err := p.accountToken(r.Context(), s.UserID)
 	if err != nil {
-		internalError(w, p.logger, err)
+		p.writeMediaError(w, err)
 		return src, nil, false
 	}
 	libs, err := p.librariesOf(r.Context(), src.Kind, media.Connection{URL: src.Url, Token: token})
@@ -224,6 +225,8 @@ func (p *plexLink) librariesOf(ctx context.Context, kind string, c media.Connect
 
 func (p *plexLink) writeMediaError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, errPlexNotLinked):
+		writeError(w, http.StatusConflict, "plex_not_linked")
 	case errors.Is(err, media.ErrUnreachable):
 		writeError(w, http.StatusBadGateway, "unreachable")
 	case errors.Is(err, media.ErrNoAccess):

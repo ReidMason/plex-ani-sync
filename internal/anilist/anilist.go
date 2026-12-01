@@ -33,6 +33,7 @@ type Media struct {
 var (
 	ErrUserNotFound = errors.New("anilist: user not found")
 	ErrPrivateList  = errors.New("anilist: list is private")
+	ErrUnavailable  = errors.New("anilist: unavailable")
 )
 
 // ListEntry is one item on a User's AniList list.
@@ -141,7 +142,7 @@ func (c *Client) fetch(ctx context.Context, l lane, ids []int) ([]Media, error) 
 		return nil, err
 	}
 	if len(env.Errors) > 0 {
-		return nil, fmt.Errorf("anilist: %s", env.Errors[0].Message)
+		return nil, fmt.Errorf("%w: %s", ErrUnavailable, env.Errors[0].Message)
 	}
 	var data struct {
 		Page struct {
@@ -180,7 +181,7 @@ func (c *Client) UserList(ctx context.Context, username string) ([]ListEntry, er
 		}
 	}
 	if len(env.Errors) > 0 {
-		return nil, fmt.Errorf("anilist: %s", env.Errors[0].Message)
+		return nil, fmt.Errorf("%w: %s", ErrUnavailable, env.Errors[0].Message)
 	}
 	var data struct {
 		Collection struct {
@@ -233,8 +234,10 @@ func (c *Client) send(ctx context.Context, l lane, token, q string, vars map[str
 		c.recordSuccess()
 	case errors.As(err, &limited):
 		c.pauseFor(limited.retryAfter)
+		err = fmt.Errorf("%w: %w", ErrUnavailable, err)
 	case ctx.Err() == nil:
 		c.recordFailure()
+		err = fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	return env, err
 }
