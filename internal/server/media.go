@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -69,8 +68,7 @@ func (p *plexLink) addMediaSource(w http.ResponseWriter, r *http.Request, s dbge
 	var in struct {
 		URL string `json:"url"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_url")
+	if !decodeJSON(w, r, &in, 4096, "invalid_url") {
 		return
 	}
 	serverURL, err := plex.NormalizeServerURL(in.URL)
@@ -151,8 +149,7 @@ func (p *plexLink) selectAnimeLibraries(w http.ResponseWriter, r *http.Request, 
 	var in struct {
 		Keys []string `json:"keys"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 65536)).Decode(&in); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_body")
+	if !decodeJSON(w, r, &in, 65536, "invalid_body") {
 		return
 	}
 	src, libs, ok := p.loadLibraries(w, r, s)

@@ -76,10 +76,10 @@ func (p *plexLink) linkAniListTracker(w http.ResponseWriter, r *http.Request, s 
 	var body struct {
 		Username string `json:"username"`
 	}
-	username := ""
-	if json.NewDecoder(r.Body).Decode(&body) == nil {
-		username = strings.TrimSpace(body.Username)
+	if !decodeJSON(w, r, &body, 4096, "invalid_username") {
+		return
 	}
+	username := strings.TrimSpace(body.Username)
 	if username == "" {
 		writeError(w, http.StatusBadRequest, "invalid_username")
 		return

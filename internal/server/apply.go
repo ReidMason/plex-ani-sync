@@ -47,7 +47,10 @@ func (p *plexLink) applySync(w http.ResponseWriter, r *http.Request, s dbgen.Get
 	var body struct {
 		Items []applyItem `json:"items"`
 	}
-	if json.NewDecoder(r.Body).Decode(&body) != nil || len(body.Items) == 0 {
+	if !decodeJSON(w, r, &body, 1<<20, "invalid_items") {
+		return
+	}
+	if len(body.Items) == 0 {
 		writeError(w, http.StatusBadRequest, "invalid_items")
 		return
 	}
