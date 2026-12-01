@@ -672,3 +672,17 @@ func TestUnreadableAniListCacheSkipsEntriesNeedingATotalWithoutFetchingThem(t *t
 		t.Errorf("status %d plan %+v requests %d -> %d, want the entry skipped and only the list pulled", status, plan, before, p.anilist.Requests())
 	}
 }
+
+func TestSyncWithAnUnlinkedPlexAccountIsAConflict(t *testing.T) {
+	t.Parallel()
+	p, b, srv := syncSetup(t)
+	selectAnime(b, srv)
+	linkedToList(p, b)
+	unlinkPlex(t, p)
+
+	status, plan := b.syncNow()
+
+	if status != http.StatusConflict || plan.Error != "plex_not_linked" {
+		t.Errorf("got %d %+v", status, plan)
+	}
+}
