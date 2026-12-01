@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/ReidMason/plex-ani-sync/internal/datasettest"
 	"github.com/ReidMason/plex-ani-sync/internal/mappings"
 	"github.com/ReidMason/plex-ani-sync/internal/plexservertest"
+	"github.com/jackc/pgx/v5"
 )
 
 type mappingJSON struct {
@@ -706,4 +708,30 @@ func (p *app) settledShows(t *testing.T, b *browser) map[string]mappedShow {
 	t.Helper()
 	p.settledRequests(t, b)
 	return b.mappedShows()
+}
+
+func (p *app) breakAniListCache(t *testing.T) {
+	t.Helper()
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, p.dbURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	if _, err := conn.Exec(ctx, "DROP TABLE anilist_media"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUnreadableAniListCacheDoesNotTriggerFetchesAndShowsStillLoad(t *testing.T) {
+	t.Parallel()
+	p, b := mismatchSetup(t, 13)
+	p.anilist.Set(anilisttest.Media{ID: 10, Episodes: ptr(12)})
+	p.breakAniListCache(t)
+
+	got := p.settledShows(t, b)["Counted"]
+
+	if p.anilist.Requests() != 0 || got.Status != "mapped" {
+		t.Errorf("requests = %d, status = %q", p.anilist.Requests(), got.Status)
+	}
 }

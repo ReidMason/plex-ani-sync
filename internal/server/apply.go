@@ -47,7 +47,10 @@ func (p *plexLink) applySync(w http.ResponseWriter, r *http.Request, s dbgen.Get
 	var body struct {
 		Items []applyItem `json:"items"`
 	}
-	if json.NewDecoder(r.Body).Decode(&body) != nil || len(body.Items) == 0 {
+	if !decodeJSON(w, r, &body, maxApplyBodyBytes, "invalid_items") {
+		return
+	}
+	if len(body.Items) == 0 {
 		writeError(w, http.StatusBadRequest, "invalid_items")
 		return
 	}
@@ -77,8 +80,8 @@ func (p *plexLink) applySync(w http.ResponseWriter, r *http.Request, s dbgen.Get
 	if err != nil {
 		list = p.listFromStoredPlan(r.Context(), s.UserID)
 	}
-	if code := p.validateApplyItems(r, list, body.Items); code != "" {
-		writeError(w, http.StatusBadRequest, code)
+	if status, code := p.validateApplyItems(r, list, body.Items); code != "" {
+		writeError(w, status, code)
 		return
 	}
 	entries := make([]anilist.SaveEntry, len(body.Items))
@@ -183,16 +186,16 @@ func (p *plexLink) writeEntries(ctx context.Context, w writeBatch) ([]applyResul
 	return results, throttled, nil
 }
 
-func (p *plexLink) validateApplyItems(r *http.Request, list []anilist.ListEntry, items []applyItem) string {
+func (p *plexLink) validateApplyItems(r *http.Request, list []anilist.ListEntry, items []applyItem) (int, string) {
 	for _, item := range items {
 		if item.AniListID <= 0 {
-			return "invalid_items"
+			return http.StatusBadRequest, "invalid_items"
 		}
 		if !slices.Contains(listStatuses, item.Status) {
-			return "invalid_status"
+			return http.StatusBadRequest, "invalid_status"
 		}
 		if item.Progress < 0 {
-			return "invalid_progress"
+			return http.StatusBadRequest, "invalid_progress"
 		}
 	}
 	totals := map[int64]*int{}
@@ -203,17 +206,21 @@ func (p *plexLink) validateApplyItems(r *http.Request, list []anilist.ListEntry,
 	for i, item := range items {
 		ids[i] = int(item.AniListID)
 	}
-	media, _ := p.anilist.cachedMedia(r.Context(), ids)
+	media, _, err := p.anilist.cachedMedia(r.Context(), ids)
+	if err != nil {
+		p.logger.Error("read cached episode totals to validate apply", "error", err)
+		return http.StatusServiceUnavailable, reasonAniListUnavailable
+	}
 	for _, item := range items {
 		total := totals[item.AniListID]
 		if total == nil {
 			total = media[int(item.AniListID)].Episodes
 		}
 		if total != nil && item.Progress > *total {
-			return "invalid_progress"
+			return http.StatusBadRequest, "invalid_progress"
 		}
 	}
-	return ""
+	return http.StatusOK, ""
 }
 
 func (p *plexLink) recordManualApply(ctx context.Context, userID int64, results []applyResult) {

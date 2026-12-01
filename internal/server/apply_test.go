@@ -618,3 +618,16 @@ func TestCancellingAQueuedApplyFreesItsSlotForTheOnesBehindIt(t *testing.T) {
 		t.Errorf("third sent in the cancelled slot: %v, %+v, writes %d", ok, got.out, p.anilist.Writes())
 	}
 }
+
+func TestApplyIsRefusedWhenTheAniListCacheIsUnreadable(t *testing.T) {
+	t.Parallel()
+	p, b := authorisedSetup(t)
+	authorisedOnList(p, b)
+	p.breakAniListCache(t)
+
+	status, out := b.applySync(applyItem{AniListID: 10, Status: "CURRENT", Progress: 2})
+
+	if status != http.StatusServiceUnavailable || out.Error != "anilist_unavailable" || p.anilist.Writes() != 0 {
+		t.Errorf("status %d %+v, writes %d", status, out, p.anilist.Writes())
+	}
+}

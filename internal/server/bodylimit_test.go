@@ -1,0 +1,37 @@
+package server_test
+
+import (
+	"github.com/ReidMason/plex-ani-sync/internal/server"
+	"net/http"
+	"strings"
+	"testing"
+)
+
+func TestOversizedJSONBodiesAreRejectedOnEveryJSONEndpoint(t *testing.T) {
+	t.Parallel()
+	p := startApp(t)
+	b := p.signedIn("sub-alice", "Alice")
+	oversized := `{"pad":"` + strings.Repeat("a", server.MaxApplyBodyBytes+1) + `"}`
+
+	for _, e := range []struct{ method, path string }{
+		{http.MethodPost, "/api/sync/apply"},
+		{http.MethodPut, "/api/schedule"},
+		{http.MethodPut, "/api/trackers/anilist"},
+		{http.MethodPost, "/api/media-sources"},
+		{http.MethodPut, "/api/media-sources/1/anime-libraries"},
+	} {
+		req, _ := http.NewRequest(e.method, p.URL+e.path, strings.NewReader(oversized))
+		req.Header.Set("Content-Type", "application/json")
+		for _, c := range b.cookies {
+			req.AddCookie(c)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusRequestEntityTooLarge {
+			t.Errorf("%s %s = %d, want 413", e.method, e.path, resp.StatusCode)
+		}
+	}
+}

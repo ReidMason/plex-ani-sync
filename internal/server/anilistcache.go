@@ -50,14 +50,24 @@ type cachedMedia struct {
 
 // mediaFor serves cached rows, including stale ones, and queues stale IDs for the background worker.
 func (c *aniListCache) mediaFor(ctx context.Context, ids []int) map[int]anilist.Media {
-	out, fresh := c.cachedMedia(ctx, ids)
+	out, fresh, err := c.cachedMedia(ctx, ids)
+	if err != nil {
+		return out
+	}
 	c.enqueue(slices.DeleteFunc(slices.Clone(ids), func(id int) bool { return fresh[id] }))
 	return out
 }
 
 // resolveMedia returns media for ids, fetching any never cached right away; unresolved holds IDs that could not be fetched.
 func (c *aniListCache) resolveMedia(ctx context.Context, ids []int) (media map[int]anilist.Media, unresolved map[int]bool) {
-	media, fresh := c.cachedMedia(ctx, ids)
+	media, fresh, err := c.cachedMedia(ctx, ids)
+	unresolved = map[int]bool{}
+	if err != nil {
+		for _, id := range ids {
+			unresolved[id] = true
+		}
+		return media, unresolved
+	}
 	var absent, stale []int
 	for _, id := range ids {
 		switch isFresh, cached := fresh[id]; {
@@ -68,7 +78,6 @@ func (c *aniListCache) resolveMedia(ctx context.Context, ids []int) (media map[i
 		}
 	}
 	c.enqueue(stale)
-	unresolved = map[int]bool{}
 	for batch := range slices.Chunk(absent, anilist.MaxBatch) {
 		fetchCtx, cancel := context.WithTimeout(ctx, aniListFetchWindow)
 		fetched, err := c.client.FetchInteractive(fetchCtx, batch)
@@ -87,10 +96,10 @@ func (c *aniListCache) resolveMedia(ctx context.Context, ids []int) (media map[i
 }
 
 // cachedMedia reads the cache without queueing fetches; fresh marks IDs within the TTL.
-func (c *aniListCache) cachedMedia(ctx context.Context, ids []int) (media map[int]anilist.Media, fresh map[int]bool) {
+func (c *aniListCache) cachedMedia(ctx context.Context, ids []int) (media map[int]anilist.Media, fresh map[int]bool, err error) {
 	media, fresh = map[int]anilist.Media{}, map[int]bool{}
 	if len(ids) == 0 {
-		return media, fresh
+		return media, fresh, nil
 	}
 	wanted := make([]int64, len(ids))
 	for i, id := range ids {
@@ -99,6 +108,7 @@ func (c *aniListCache) cachedMedia(ctx context.Context, ids []int) (media map[in
 	rows, err := c.queries.ListAniListMedia(ctx, wanted)
 	if err != nil {
 		c.logger.Warn("could not read anilist cache", "error", err)
+		return media, fresh, err
 	}
 	now := c.clock.Now()
 	for _, row := range rows {
@@ -109,7 +119,7 @@ func (c *aniListCache) cachedMedia(ctx context.Context, ids []int) (media map[in
 		}
 		media[id] = anilist.Media{ID: id, Episodes: optionalInt(row.Episodes), TitleRomaji: row.TitleRomaji, TitleEnglish: row.TitleEnglish}
 	}
-	return media, fresh
+	return media, fresh, nil
 }
 
 func (c *aniListCache) enqueue(ids []int) {

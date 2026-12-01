@@ -82,7 +82,7 @@ func (p *plexLink) listAuditRecords(w http.ResponseWriter, r *http.Request, s db
 	for i, row := range rows {
 		ids[i] = int(row.AnilistID)
 	}
-	titles, _ := p.anilist.cachedMedia(r.Context(), ids)
+	titles, _, _ := p.anilist.cachedMedia(r.Context(), ids)
 	out := make([]auditRecordJSON, len(rows))
 	for i, row := range rows {
 		out[i] = auditRecordJSON{
