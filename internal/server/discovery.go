@@ -7,8 +7,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/ReidMason/plex-ani-sync/internal/db/dbgen"
 )
 
@@ -28,7 +26,7 @@ func (p *plexLink) registerDiscovery(mux *http.ServeMux, a *auth) {
 
 func (p *plexLink) listDiscoveredServers(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
 	token, err := p.accountToken(r.Context(), s.UserID)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, errPlexNotLinked) {
 		writeError(w, http.StatusConflict, "plex_not_linked")
 		return
 	}
