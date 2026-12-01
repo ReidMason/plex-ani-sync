@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -31,6 +32,8 @@ import (
 const aniListHTTPTimeout = 15 * time.Second
 
 type Config struct {
+	// Version is shown to signed-in users; it defaults to "dev".
+	Version      string
 	Env          config.Config
 	Assets       fs.FS
 	Logger       *slog.Logger
@@ -171,7 +174,7 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 	if listTTL == 0 {
 		listTTL = defaultAniListListTTL
 	}
-	p := &plexLink{coordinator: newRunCoordinator(), activity: newActivityPublisher(clock.Now), scheduler: &scheduler{loc: scheduleLoc, inflight: map[int64]struct{}{}}, now: clock.Now, lists: &aniListListCache{store: store, ttl: listTTL, logger: logger}, shows: &showsCache{store: store, ttl: showsTTL, logger: logger}, usernames: newUsernameCache(clock.Now, ttl), client: plex.NewHTTPClient(cfg.ExternalURLs.PlexTV), server: serverClient, sources: map[mediaKind]media.Source{mediaKindPlex: serverClient.Source(clientID)}, clientID: clientID, box: box, queries: queries, pool: pool, logger: logger,
+	p := &plexLink{version: cmp.Or(cfg.Version, "dev"), coordinator: newRunCoordinator(), activity: newActivityPublisher(clock.Now), scheduler: &scheduler{loc: scheduleLoc, inflight: map[int64]struct{}{}}, now: clock.Now, lists: &aniListListCache{store: store, ttl: listTTL, logger: logger}, shows: &showsCache{store: store, ttl: showsTTL, logger: logger}, usernames: newUsernameCache(clock.Now, ttl), client: plex.NewHTTPClient(cfg.ExternalURLs.PlexTV), server: serverClient, sources: map[mediaKind]media.Source{mediaKindPlex: serverClient.Source(clientID)}, clientID: clientID, box: box, queries: queries, pool: pool, logger: logger,
 		anilist: aniListWorker, anilistClient: aniListClient}
 	if cfg.Env.AniListAuthorisationAvailable() {
 		p.aniListOAuth = &anilist.OAuth{BaseURL: cfg.ExternalURLs.AniListOAuth, ClientID: cfg.Env.AniListClientID, ClientSecret: cfg.Env.AniListClientSecret, RedirectURI: cfg.Env.AniListRedirectURI(), HTTP: aniListHTTP}

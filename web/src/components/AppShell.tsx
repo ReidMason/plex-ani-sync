@@ -46,6 +46,7 @@ export function AppShell({ me }: { me: Me }) {
           <Button variant="outline" disabled={logout.isPending} onClick={() => logout.mutate()}>
             Sign out
           </Button>
+          <p className="text-xs text-muted-foreground">{me.version}</p>
         </div>
       </aside>
       <main className="min-w-0 flex-1 p-6 md:p-10">
