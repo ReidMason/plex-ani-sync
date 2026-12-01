@@ -142,14 +142,20 @@ func (p *plexLink) planFor(ctx context.Context, shows []showJSON, list []anilist
 		}
 	}
 	facts := entryFactsOf(shows)
-	ids := make([]int, len(facts))
-	for i, f := range facts {
-		ids[i] = int(f.anilistID)
+	var needTotal []int
+	for _, f := range facts {
+		if totals[f.anilistID] == nil {
+			needTotal = append(needTotal, int(f.anilistID))
+		}
 	}
-	media := p.anilist.mediaFor(ctx, ids)
+	media, unresolved := p.anilist.resolveMedia(ctx, needTotal)
 	for _, f := range facts {
 		f.total = totals[f.anilistID]
 		if f.total == nil {
+			if unresolved[int(f.anilistID)] {
+				plan.Skipped = append(plan.Skipped, skippedJSON{Title: f.title, Status: statusMapped, Reason: "AniList episode count unavailable, will retry on the next sync"})
+				continue
+			}
 			f.total = media[int(f.anilistID)].Episodes
 		}
 		f.now = p.now()

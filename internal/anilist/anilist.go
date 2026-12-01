@@ -124,10 +124,19 @@ func parseRetryAfter(h string, now time.Time) time.Duration {
 
 // Fetch looks up Entries by AniList ID; IDs AniList doesn't know are absent from the result.
 func (c *Client) Fetch(ctx context.Context, ids []int) ([]Media, error) {
+	return c.fetch(ctx, background, ids)
+}
+
+// FetchInteractive is Fetch for a request a person is waiting on; it queues for a slot instead of failing when none is free.
+func (c *Client) FetchInteractive(ctx context.Context, ids []int) ([]Media, error) {
+	return c.fetch(ctx, interactive, ids)
+}
+
+func (c *Client) fetch(ctx context.Context, l lane, ids []int) ([]Media, error) {
 	if len(ids) > MaxBatch {
 		return nil, fmt.Errorf("anilist: %d ids exceeds batch size %d", len(ids), MaxBatch)
 	}
-	env, err := c.send(ctx, background, "", query, map[string]any{"ids": ids, "perPage": MaxBatch})
+	env, err := c.send(ctx, l, "", query, map[string]any{"ids": ids, "perPage": MaxBatch})
 	if err != nil {
 		return nil, err
 	}

@@ -55,6 +55,37 @@ func (c *aniListCache) mediaFor(ctx context.Context, ids []int) map[int]anilist.
 	return out
 }
 
+// resolveMedia returns media for ids, fetching any never cached right away; unresolved holds IDs that could not be fetched.
+func (c *aniListCache) resolveMedia(ctx context.Context, ids []int) (media map[int]anilist.Media, unresolved map[int]bool) {
+	media, fresh := c.cachedMedia(ctx, ids)
+	var absent, stale []int
+	for _, id := range ids {
+		switch isFresh, cached := fresh[id]; {
+		case !cached:
+			absent = append(absent, id)
+		case !isFresh:
+			stale = append(stale, id)
+		}
+	}
+	c.enqueue(stale)
+	unresolved = map[int]bool{}
+	for batch := range slices.Chunk(absent, anilist.MaxBatch) {
+		fetchCtx, cancel := context.WithTimeout(ctx, aniListFetchWindow)
+		fetched, err := c.client.FetchInteractive(fetchCtx, batch)
+		cancel()
+		if err != nil || !c.store(ctx, batch, fetched, c.clock.Now()) {
+			for _, id := range batch {
+				unresolved[id] = true
+			}
+			continue
+		}
+		for _, m := range fetched {
+			media[m.ID] = m
+		}
+	}
+	return media, unresolved
+}
+
 // cachedMedia reads the cache without queueing fetches; fresh marks IDs within the TTL.
 func (c *aniListCache) cachedMedia(ctx context.Context, ids []int) (media map[int]anilist.Media, fresh map[int]bool) {
 	media, fresh = map[int]anilist.Media{}, map[int]bool{}
