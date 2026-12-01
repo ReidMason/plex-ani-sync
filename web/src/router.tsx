@@ -21,7 +21,7 @@ function Splash({ children }: { children: string }) {
 
 const rootRoute = createRootRoute({ component: Gate });
 const overviewRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: () => <Page page="overview" /> });
-const animeRoute = createRoute({ getParentRoute: () => rootRoute, path: "/anime", component: Anime });
+const mappingsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/mappings", component: Anime });
 const mediaSourcesRoute = createRoute({ getParentRoute: () => rootRoute, path: "/media-sources", component: () => <Page page="media-sources" /> });
 const setupPlexRoute = createRoute({ getParentRoute: () => rootRoute, path: "/setup/plex", component: () => <Page page="setup-plex" /> });
 const setupServersRoute = createRoute({ getParentRoute: () => rootRoute, path: "/setup/servers", component: () => <Page page="setup-servers" /> });
@@ -31,7 +31,7 @@ const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/set
 const setupAniListRoute = createRoute({ getParentRoute: () => rootRoute, path: "/setup/anilist", component: SetupAniList });
 
 export const router = createRouter({
-  routeTree: rootRoute.addChildren([overviewRoute, animeRoute, syncRoute, auditRoute, mediaSourcesRoute, settingsRoute, setupPlexRoute, setupServersRoute, setupAniListRoute]),
+  routeTree: rootRoute.addChildren([overviewRoute, mappingsRoute, syncRoute, auditRoute, mediaSourcesRoute, settingsRoute, setupPlexRoute, setupServersRoute, setupAniListRoute]),
 });
 
 declare module "@tanstack/react-router" {

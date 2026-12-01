@@ -20,7 +20,7 @@ export function Anime() {
 
   return (
     <>
-      <PageHeader title="Anime" description="Shows in your anime libraries and how they map to AniList." />
+      <PageHeader title="Mappings" description="Shows in your anime libraries and how they map to AniList." />
       {anime.isPending && <p className="text-muted-foreground">Loading from Plex</p>}
       {anime.isError && <p className="text-destructive">{anime.error.message}</p>}
       {anime.isSuccess && anime.data.length === 0 && (

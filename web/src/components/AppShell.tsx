@@ -23,11 +23,11 @@ export function AppShell({ me }: { me: Me }) {
           <Link to="/" activeOptions={{ exact: true }} className={navClass} activeProps={{ className: navActiveClass }}>
             Overview
           </Link>
-          <Link to="/anime" className={navClass} activeProps={{ className: navActiveClass }}>
-            Anime
-          </Link>
           <Link to="/sync" className={navClass} activeProps={{ className: navActiveClass }}>
             Sync
+          </Link>
+          <Link to="/mappings" className={navClass} activeProps={{ className: navActiveClass }}>
+            Mappings
           </Link>
           <Link to="/audit" className={navClass} activeProps={{ className: navActiveClass }}>
             Audit log
