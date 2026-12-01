@@ -206,7 +206,7 @@ func (p *plexLink) validateApplyItems(r *http.Request, list []anilist.ListEntry,
 	for i, item := range items {
 		ids[i] = int(item.AniListID)
 	}
-	media, _ := p.anilist.cachedMedia(r.Context(), ids)
+	media, _, _ := p.anilist.cachedMedia(r.Context(), ids)
 	for _, item := range items {
 		total := totals[item.AniListID]
 		if total == nil {

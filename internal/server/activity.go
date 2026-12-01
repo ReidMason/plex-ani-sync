@@ -159,7 +159,7 @@ func (p *plexLink) reportChanges(ctx context.Context, run *runActivity, userID i
 	for i, c := range changes {
 		ids[i] = int(c.AniListID)
 	}
-	cached, _ := p.anilist.cachedMedia(ctx, ids)
+	cached, _, _ := p.anilist.cachedMedia(ctx, ids)
 	titles := map[int64]string{}
 	for id, m := range cached {
 		titles[int64(id)] = mediaTitle(m)
