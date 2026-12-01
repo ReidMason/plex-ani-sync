@@ -47,7 +47,7 @@ function MaintenanceRow({ action, title, description, label, done }: (typeof act
   });
 
   return (
-    <div className="flex items-start justify-between gap-4">
+    <div className="flex items-start justify-between gap-4 px-4 py-4">
       <div>
         <h3 className="text-sm font-medium">{title}</h3>
         <p className="text-sm text-muted-foreground">{description}</p>
@@ -59,12 +59,12 @@ function MaintenanceRow({ action, title, description, label, done }: (typeof act
           <Button size="sm" variant="outline" disabled={run.isPending} onClick={() => setConfirming(false)}>
             Cancel
           </Button>
-          <Button size="sm" disabled={run.isPending} onClick={() => run.mutate()}>
+          <Button size="sm" variant="destructive" disabled={run.isPending} onClick={() => run.mutate()}>
             {run.isPending ? "Working…" : "Confirm"}
           </Button>
         </div>
       ) : (
-        <Button size="sm" variant="outline" className="shrink-0" onClick={() => { run.reset(); setConfirming(true); }}>
+        <Button size="sm" variant="outline" className="shrink-0 border-destructive/50 text-destructive hover:bg-destructive/10" onClick={() => { run.reset(); setConfirming(true); }}>
           {label}
         </Button>
       )}
@@ -74,11 +74,7 @@ function MaintenanceRow({ action, title, description, label, done }: (typeof act
 
 export function Maintenance() {
   return (
-    <div className="flex flex-col gap-4">
-      <div>
-        <h2 className="font-medium">Maintenance</h2>
-        <p className="text-sm text-muted-foreground">Clear stored data when something looks out of date. Everything here is rebuilt on demand.</p>
-      </div>
+    <div className="divide-y divide-destructive/30 rounded-xl border border-destructive/40">
       {actions.map((a) => (
         <MaintenanceRow key={a.action} {...a} />
       ))}

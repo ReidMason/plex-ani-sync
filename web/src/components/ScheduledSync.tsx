@@ -19,17 +19,25 @@ export function ScheduledSync() {
 
   return (
     <div className="flex flex-col gap-3">
-      <div>
-        <h2 className="font-medium">Scheduled sync</h2>
-        <p className="text-sm text-muted-foreground">
-          Runs every day at midnight ({timezone}) and replaces your sync plan. Enabling it waits for the next midnight.
-        </p>
-      </div>
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={enabled} disabled={save.isPending} onChange={(e) => save.mutate({ enabled: e.target.checked, mode })} />
+      <p className="text-sm text-muted-foreground">
+        Runs every day at midnight ({timezone}) and replaces your sync plan. Enabling it waits for the next midnight.
+      </p>
+      <label className="flex w-fit cursor-pointer items-center gap-3 text-sm has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50">
+        <button
+          type="button"
+          role="switch"
+          aria-checked={enabled}
+          disabled={save.isPending}
+          onClick={() => save.mutate({ enabled: !enabled, mode })}
+          className={`relative h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors disabled:cursor-not-allowed ${enabled ? "bg-primary" : "bg-input"}`}
+        >
+          <span
+            className={`absolute left-0.5 top-0.5 size-5 rounded-full bg-white transition-transform ${enabled ? "translate-x-5" : ""}`}
+          />
+        </button>
         Enable scheduled sync
       </label>
-      <div role="radiogroup" aria-label="Scheduled sync mode" className="inline-flex w-fit rounded-md border p-0.5">
+      <div role="radiogroup" aria-label="Scheduled sync mode" className="inline-flex w-fit gap-1 rounded-lg bg-muted p-1">
         {modes.map(({ value, label, description }) => (
           <button
             key={value}
@@ -38,7 +46,7 @@ export function ScheduledSync() {
             aria-checked={mode === value}
             disabled={save.isPending}
             onClick={() => save.mutate({ enabled, mode: value })}
-            className={`rounded-sm px-3 py-1.5 text-left text-sm transition-colors ${mode === value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
+            className={`cursor-pointer rounded-md px-3 py-1.5 text-left disabled:cursor-not-allowed text-sm transition-colors ${mode === value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
           >
             <span className="block font-medium">{label}</span>
             <span className="block text-xs opacity-80">{description}</span>

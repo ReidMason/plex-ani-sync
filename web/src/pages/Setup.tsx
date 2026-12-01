@@ -45,7 +45,7 @@ function SetupFrame({ step, title, description, children }: { step: 1 | 2 | 3; t
       <Brand />
       <Card className="w-full max-w-xl gap-0 p-8">
         <StepRail current={step} />
-        <h1 className="font-display text-2xl font-semibold tracking-tight">{title}</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
         <p className="mt-1 mb-6 text-muted-foreground">{description}</p>
         {children}
       </Card>

@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 
 const navClass =
   "rounded-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground";
-const navActiveClass = "bg-accent text-foreground shadow-[inset_2px_0_0_var(--primary)]";
+const navActiveClass = "bg-primary/15 text-primary";
 
 export function AppShell({ me }: { me: Me }) {
   const logout = useMutation({
@@ -23,11 +23,11 @@ export function AppShell({ me }: { me: Me }) {
           <Link to="/" activeOptions={{ exact: true }} className={navClass} activeProps={{ className: navActiveClass }}>
             Overview
           </Link>
-          <Link to="/anime" className={navClass} activeProps={{ className: navActiveClass }}>
-            Anime
-          </Link>
           <Link to="/sync" className={navClass} activeProps={{ className: navActiveClass }}>
             Sync
+          </Link>
+          <Link to="/mappings" className={navClass} activeProps={{ className: navActiveClass }}>
+            Mappings
           </Link>
           <Link to="/audit" className={navClass} activeProps={{ className: navActiveClass }}>
             Audit log
