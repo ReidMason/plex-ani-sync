@@ -634,3 +634,21 @@ func TestACancelledSyncRequestDoesNotFailTheRunOthersAreWaitingOn(t *testing.T) 
 		t.Fatal("second sync never finished")
 	}
 }
+
+func TestAdditionIsCompletedWhenItsTotalIsOnlyKnownByFetchingItDuringTheSync(t *testing.T) {
+	t.Parallel()
+	p, b, srv := syncSetup(t,
+		datasettest.FribbEntry{AniDBID: 1, AniListID: 10, TVDBID: 1, Season: tvdb(1), Type: "TV"},
+	)
+	watchedDaysAgo(srv, "Call of the Night", 1, 60, true, true, true)
+	srv.SetShowGUIDs("2", "Call of the Night", "tvdb://1")
+	selectAnime(b, srv)
+	p.anilist.Set(anilisttest.Media{ID: 10, Episodes: ptr(3)})
+	linkedToList(p, b)
+
+	_, plan := b.syncNow()
+
+	if got := plan.change(10); got == nil || got.Proposed != (planState{"COMPLETED", 3}) {
+		t.Errorf("finished: %+v", got)
+	}
+}

@@ -276,6 +276,7 @@ func TestOneUsersHungScheduledRunDoesNotHoldUpAnotherUsers(t *testing.T) {
 func TestAManualSyncDuringAScheduledRunJoinsItInsteadOfPullingAgain(t *testing.T) {
 	t.Parallel()
 	p, b := scheduleSetup(t)
+	p.settledShows(t, b)
 	b.setSchedule(true, "dry_run")
 	arrived, release := p.anilist.HoldUserLists()
 	stop := make(chan struct{})
