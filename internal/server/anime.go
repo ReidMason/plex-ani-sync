@@ -206,10 +206,14 @@ func (p *plexLink) attachMappings(ctx context.Context, shows []showJSON) error {
 		return err
 	}
 	entries := p.anilist.mediaFor(ctx, entryIDs(rows))
+	rowsByShow := map[int64][]dbgen.ListMappingsForShowsRow{}
+	for _, row := range rows {
+		rowsByShow[row.TvdbID] = append(rowsByShow[row.TvdbID], row)
+	}
 	for i := range shows {
 		s := &shows[i]
-		for _, row := range rows {
-			if row.TvdbID != s.tvdbID || !slices.ContainsFunc(s.Seasons, func(se seasonJSON) bool { return se.Number == int(row.TvdbSeason) }) {
+		for _, row := range rowsByShow[s.tvdbID] {
+			if !slices.ContainsFunc(s.Seasons, func(se seasonJSON) bool { return se.Number == int(row.TvdbSeason) }) {
 				continue
 			}
 			s.Mappings = append(s.Mappings, mappingJSON{
