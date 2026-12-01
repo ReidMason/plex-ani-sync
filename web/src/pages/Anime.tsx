@@ -50,9 +50,9 @@ function IdBadges({ ids }: { ids: AnimeShow["externalIds"] }) {
 function MappingTable({ show }: { show: AnimeShow }) {
   return (
     <div className="grid grid-cols-[auto_1fr_auto_1fr] items-baseline gap-x-3 gap-y-1.5 text-sm">
-      <span className="col-span-2 text-xs uppercase tracking-wide text-muted-foreground">Plex</span>
+      <span className="col-span-2 text-xs text-muted-foreground">Plex</span>
       <span />
-      <span className="text-xs uppercase tracking-wide text-muted-foreground">AniList</span>
+      <span className="text-xs text-muted-foreground">AniList</span>
       {show.seasons.map((season) => {
         const mappings = show.mappings.filter((m) => m.season === season.number).sort((x, y) => x.firstEpisode - y.firstEpisode);
         const gaps = uncoveredRanges(season, mappings);
@@ -139,7 +139,7 @@ function StatusSection({ status, shows }: { status: AnimeShow["status"]; shows: 
   if (shows.length === 0) return null;
   return (
     <details>
-      <summary className="cursor-pointer font-display text-lg font-semibold">
+      <summary className="cursor-pointer text-lg font-semibold">
         {statusLabels[status]} ({shows.length})
       </summary>
       <Card className="mt-2 gap-0 py-0">

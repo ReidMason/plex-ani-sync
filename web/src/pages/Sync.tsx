@@ -165,7 +165,7 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
       )}
       <section className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-4">
-          <h2 className="font-display text-lg font-semibold">Changes ({changes.length})</h2>
+          <h2 className="text-lg font-semibold">Changes ({changes.length})</h2>
           {changes.length > 0 && (
             <div className="flex items-center gap-3">
               <label className="flex items-center gap-2 text-sm">
@@ -257,7 +257,7 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
       </section>
       {skipped.length > 0 && (
         <details>
-          <summary className="cursor-pointer font-display text-lg font-semibold">Skipped ({skipped.length})</summary>
+          <summary className="cursor-pointer text-lg font-semibold">Skipped ({skipped.length})</summary>
           <Card className="mt-2 gap-0 py-0">
             <ul className="divide-y divide-border">
               {skipped.map((s, i) => (
@@ -288,7 +288,7 @@ export function Sync() {
       <Card className="mb-6 gap-3 p-4">
         <div className="flex items-center justify-between gap-4">
           <div className="flex flex-col gap-0.5">
-            <h2 className="font-display text-lg font-semibold">Sync plan</h2>
+            <h2 className="text-lg font-semibold">Sync plan</h2>
             {stored.data ? (
               <p className="text-sm text-muted-foreground" title={new Date(stored.data.computedAt).toLocaleString()}>
                 Built {relativeTime(new Date(stored.data.computedAt))} · {stored.data.trigger} · {stored.data.changes.length} to
