@@ -74,7 +74,7 @@ func (p *plexLink) registerAnime(mux *http.ServeMux, a *auth) {
 }
 
 func (p *plexLink) anime(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
-	out, err := p.userShows(r.Context(), s.UserID)
+	out, _, err := p.userShows(r.Context(), s.UserID)
 	if err != nil {
 		p.writeMediaError(w, err)
 		return
@@ -82,16 +82,16 @@ func (p *plexLink) anime(w http.ResponseWriter, r *http.Request, s dbgen.GetSess
 	writeJSON(w, out)
 }
 
-func (p *plexLink) userShows(ctx context.Context, userID int64) ([]showJSON, error) {
+func (p *plexLink) userShows(ctx context.Context, userID int64) ([]showJSON, mediaLookup, error) {
 	rows, err := p.queries.ListAnimeLibrariesForUser(ctx, userID)
 	if err != nil {
-		return nil, err
+		return nil, mediaLookup{}, err
 	}
 	out := []showJSON{}
 	if len(rows) > 0 {
 		token, err := p.accountToken(ctx, userID)
 		if err != nil {
-			return nil, err
+			return nil, mediaLookup{}, err
 		}
 		selections := groupSelections(rows)
 		perSource := make([][]media.Show, len(selections))
@@ -103,7 +103,7 @@ func (p *plexLink) userShows(ctx context.Context, userID int64) ([]showJSON, err
 			})
 		}
 		if err := g.Wait(); err != nil {
-			return nil, err
+			return nil, mediaLookup{}, err
 		}
 		for i, sel := range selections {
 			for _, show := range perSource[i] {
@@ -111,11 +111,12 @@ func (p *plexLink) userShows(ctx context.Context, userID int64) ([]showJSON, err
 			}
 		}
 	}
-	if err := p.attachMappings(ctx, out); err != nil {
-		return nil, err
+	lookup, err := p.attachMappings(ctx, out)
+	if err != nil {
+		return nil, mediaLookup{}, err
 	}
 	slices.SortStableFunc(out, func(a, b showJSON) int { return strings.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title)) })
-	return out, nil
+	return out, lookup, nil
 }
 
 type selection struct {
@@ -185,9 +186,9 @@ func toShowJSON(sourceID int64, show media.Show) showJSON {
 	return out
 }
 
-func (p *plexLink) attachMappings(ctx context.Context, shows []showJSON) error {
+func (p *plexLink) attachMappings(ctx context.Context, shows []showJSON) (mediaLookup, error) {
 	if err := p.resolveTVDBIDs(ctx, shows); err != nil {
-		return err
+		return mediaLookup{}, err
 	}
 	var ids []int64
 	for _, s := range shows {
@@ -199,13 +200,14 @@ func (p *plexLink) attachMappings(ctx context.Context, shows []showJSON) error {
 		for i := range shows {
 			shows[i].Reason = reasonFor(shows[i])
 		}
-		return nil
+		return emptyLookup(), nil
 	}
 	rows, err := p.queries.ListMappingsForShows(ctx, ids)
 	if err != nil {
-		return err
+		return mediaLookup{}, err
 	}
-	entries := p.anilist.mediaFor(ctx, entryIDs(rows))
+	lookup := p.anilist.mediaFor(ctx, entryIDs(rows))
+	entries := lookup.media
 	rowsByShow := map[int64][]dbgen.ListMappingsForShowsRow{}
 	for _, row := range rows {
 		rowsByShow[row.TvdbID] = append(rowsByShow[row.TvdbID], row)
@@ -240,7 +242,7 @@ func (p *plexLink) attachMappings(ctx context.Context, shows []showJSON) error {
 			s.Reason = reasonFor(*s)
 		}
 	}
-	return nil
+	return lookup, nil
 }
 
 func optionalInt(v pgtype.Int4) *int {
