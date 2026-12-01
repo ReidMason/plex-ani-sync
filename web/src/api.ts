@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 export class Unauthenticated extends Error {}
@@ -184,6 +184,22 @@ export function useLibraries(mediaSourceId: number) {
       return res.json();
     },
   });
+}
+
+export function useHasAnimeLibraries(): boolean | undefined {
+  const sources = useMediaSources(true);
+  const libraries = useQueries({
+    queries: (sources.data ?? []).map((source) => ({
+      queryKey: ["libraries", source.id],
+      queryFn: async (): Promise<Library[]> => {
+        const res = await fetch(`/api/media-sources/${source.id}/libraries`);
+        if (!res.ok) throw new Error(`Could not load libraries (${res.status})`);
+        return res.json();
+      },
+    })),
+  });
+  if (!sources.isSuccess || libraries.some((q) => !q.isSuccess)) return undefined;
+  return libraries.some((q) => q.data?.some((l) => l.selected));
 }
 
 export async function setAnimeLibraries(mediaSourceId: number, keys: string[]): Promise<void> {

@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { type ApplyResult, type SyncPlan, applySync, syncNow, useAniListStatus, useStoredSyncPlan } from "@/api";
+import { type ApplyResult, type SyncPlan, applySync, syncNow, useAniListStatus, useHasAnimeLibraries, useStoredSyncPlan } from "@/api";
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -13,6 +13,25 @@ function seasonLabel(seasons: number[]) {
 }
 
 type Change = SyncPlan["changes"][number];
+
+function relativeTime(date: Date) {
+  const seconds = Math.round((date.getTime() - Date.now()) / 1000);
+  const formatter = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+  for (const [unit, size] of [["day", 86400], ["hour", 3600], ["minute", 60]] as const) {
+    if (Math.abs(seconds) >= size) return formatter.format(Math.round(seconds / size), unit);
+  }
+  return "just now";
+}
+
+function State({ state }: { state: Change["current"] }) {
+  return state ? (
+    <span>
+      {state.status} <span className="text-muted-foreground">at</span> {state.progress}
+    </span>
+  ) : (
+    <span className="text-muted-foreground">Not on list</span>
+  );
+}
 
 function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; authorised: boolean; needsAuthorisation: boolean }) {
   const [outcomes, setOutcomes] = useState<Record<number, ApplyResult>>({});
@@ -65,7 +84,7 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
     <div className="flex flex-col gap-6">
       <section className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-4">
-          <h2 className="font-display text-lg font-semibold">Changes ({changes.length})</h2>
+          <h2 className="font-display text-lg font-semibold">2. Changes ({changes.length})</h2>
           {changes.length > 0 && (
             <div className="flex items-center gap-4">
               <label className="flex items-center gap-2 text-sm">
@@ -74,17 +93,21 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
               </label>
               <Button
                 size="sm"
+                variant="outline"
                 disabled={!authorised || busy || selectedCount === 0}
                 onClick={() => sync(changes.filter((c) => selected.has(c.anilistId)))}
               >
                 {busy ? "Syncing" : `Sync selected (${selectedCount})`}
               </Button>
+              <Button size="sm" disabled={!authorised || busy} onClick={() => sync(changes)}>
+                Sync all ({changes.length})
+              </Button>
             </div>
           )}
         </div>
         {needsAuthorisation && (
-          <p className="text-sm text-muted-foreground">
-            Syncing is disabled until you <a className="underline" href="/auth/anilist/start?return=settings">authorise AniList</a>.
+          <p className="rounded-md border p-3 text-sm">
+            Syncing is disabled until you <a className="text-primary hover:underline" href="/auth/anilist/start?return=settings">authorise AniList</a>.
           </p>
         )}
         {error && <p className="text-sm text-destructive">{error}</p>}
@@ -110,9 +133,10 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
                         {c.title}
                         <span className="font-normal text-muted-foreground"> · {seasonLabel(c.seasons)}</span>
                       </p>
-                      <p className="text-sm">
-                        {c.current ? `${c.current.status} at ${c.current.progress}` : "Not on list"} to {c.proposed.status} at{" "}
-                        {c.proposed.progress}
+                      <p className="flex items-center gap-2 text-sm">
+                        <State state={c.current} />
+                        <span aria-hidden className="text-muted-foreground">→</span>
+                        <State state={c.proposed} />
                       </p>
                       <p className="text-sm text-muted-foreground">{c.reason}</p>
                       {outcome?.result === "failed" && <p className="text-sm text-destructive">Failed: {outcome.reason}</p>}
@@ -133,9 +157,9 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
         )}
       </section>
       {plan.skipped.length > 0 && (
-        <section className="flex flex-col gap-2">
-          <h2 className="font-display text-lg font-semibold">Skipped ({plan.skipped.length})</h2>
-          <Card className="gap-0 py-0">
+        <details className="group flex flex-col gap-2">
+          <summary className="cursor-pointer font-display text-lg font-semibold">Skipped ({plan.skipped.length})</summary>
+          <Card className="mt-2 gap-0 py-0">
             <ul className="divide-y divide-border">
               {plan.skipped.map((s, i) => (
                 <li key={`${s.title}-${i}`} className="flex flex-col gap-1 px-4 py-3">
@@ -145,7 +169,7 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
               ))}
             </ul>
           </Card>
-        </section>
+        </details>
       )}
     </div>
   );
@@ -156,20 +180,38 @@ export function Sync() {
   const sync = useMutation({ mutationFn: syncNow, onSuccess: () => queryClient.invalidateQueries({ queryKey: ["sync-plan"] }) });
   const stored = useStoredSyncPlan();
   const status = useAniListStatus();
+  const hasAnimeLibraries = useHasAnimeLibraries();
+  const noAnimeLibraries = hasAnimeLibraries === false;
 
   return (
     <>
-      <PageHeader title="Sync" description="Preview what your AniList list would look like if it matched Plex, then sync changes to AniList." />
-      <div className="mb-6 flex items-center gap-4">
-        <Button disabled={sync.isPending} onClick={() => sync.mutate()}>
-          {sync.isPending ? "Syncing" : "Sync now"}
-        </Button>
-        {stored.data && (
-          <p className="text-sm text-muted-foreground">
-            Computed {new Date(stored.data.computedAt).toLocaleString()} by a {stored.data.trigger} sync
+      <PageHeader title="Sync" description="Build a plan of what would change on AniList, then choose which changes to sync." />
+      <section className="mb-6 flex flex-col gap-2">
+        <h2 className="font-display text-lg font-semibold">1. Sync plan</h2>
+        <div className="flex items-center gap-4">
+          <Button variant={stored.data ? "outline" : "default"} disabled={sync.isPending || noAnimeLibraries} onClick={() => sync.mutate()}>
+            {sync.isPending ? "Building plan…" : stored.data ? "Refresh plan" : "Build sync plan"}
+          </Button>
+          {stored.data ? (
+            <p className="text-sm text-muted-foreground" title={new Date(stored.data.computedAt).toLocaleString()}>
+              Plan built {relativeTime(new Date(stored.data.computedAt))} · {stored.data.trigger}
+            </p>
+          ) : (
+            stored.isSuccess && (
+              <p className="text-sm text-muted-foreground">No sync plan yet. Build one to see what would change on AniList.</p>
+            )
+          )}
+        </div>
+        {noAnimeLibraries && (
+          <p className="rounded-md border p-3 text-sm">
+            No Plex libraries are marked as anime, so there is nothing to plan.{" "}
+            <Link to="/media-sources" className="text-primary hover:underline">
+              Choose anime libraries
+            </Link>
           </p>
         )}
-      </div>
+        <p className="text-sm text-muted-foreground">Building a plan only reads AniList. Nothing is written until you sync a change below.</p>
+      </section>
       {stored.data?.notice === "not_authorised" && (
         <p className="mb-4 rounded-md border p-3 text-sm">
           The last scheduled sync could not write to AniList because it is not authorised, so it only refreshed this preview.{" "}
