@@ -95,7 +95,7 @@ func (p *plexLink) putSchedule(w http.ResponseWriter, r *http.Request, s dbgen.G
 		Enabled bool   `json:"enabled"`
 		Mode    string `json:"mode"`
 	}
-	if !decodeJSON(w, r, &body, 4096, "invalid_schedule") {
+	if !decodeJSON(w, r, &body, maxSmallBodyBytes, "invalid_schedule") {
 		return
 	}
 	if body.Mode != scheduleModeDryRun && body.Mode != scheduleModeApply {

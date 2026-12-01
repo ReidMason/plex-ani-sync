@@ -95,7 +95,7 @@ func (c *aniListCache) resolveMedia(ctx context.Context, ids []int) (media map[i
 	return media, unresolved
 }
 
-// cachedMedia reads the cache without queueing fetches; fresh marks IDs within the TTL. On error nothing is known about any ID.
+// cachedMedia reads the cache without queueing fetches; fresh marks IDs within the TTL.
 func (c *aniListCache) cachedMedia(ctx context.Context, ids []int) (media map[int]anilist.Media, fresh map[int]bool, err error) {
 	media, fresh = map[int]anilist.Media{}, map[int]bool{}
 	if len(ids) == 0 {

@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"github.com/ReidMason/plex-ani-sync/internal/server"
 	"net/http"
 	"strings"
 	"testing"
@@ -10,7 +11,7 @@ func TestOversizedJSONBodiesAreRejectedOnEveryJSONEndpoint(t *testing.T) {
 	t.Parallel()
 	p := startApp(t)
 	b := p.signedIn("sub-alice", "Alice")
-	oversized := `{"pad":"` + strings.Repeat("a", 1<<20) + `"}`
+	oversized := `{"pad":"` + strings.Repeat("a", server.MaxApplyBodyBytes+1) + `"}`
 
 	for _, e := range []struct{ method, path string }{
 		{http.MethodPost, "/api/sync/apply"},
