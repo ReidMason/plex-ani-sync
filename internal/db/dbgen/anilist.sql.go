@@ -11,6 +11,15 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const deleteAniListMedia = `-- name: DeleteAniListMedia :exec
+DELETE FROM anilist_media
+`
+
+func (q *Queries) DeleteAniListMedia(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, deleteAniListMedia)
+	return err
+}
+
 const listAniListMedia = `-- name: ListAniListMedia :many
 SELECT anilist_id, episodes, title_romaji, title_english, missing, fetched_at
 FROM anilist_media

@@ -22,3 +22,6 @@ UPDATE sync_plans SET mode = $2, written = $3, failed = $4, notice = $5, outcome
 
 -- name: RecordManualApply :exec
 UPDATE sync_plans SET plan = $2, written = written + $3, failed = $4 WHERE user_id = $1;
+
+-- name: DeleteSyncPlan :exec
+DELETE FROM sync_plans WHERE user_id = $1;

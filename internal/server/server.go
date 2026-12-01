@@ -175,7 +175,7 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 		listTTL = defaultAniListListTTL
 	}
 	p := &plexLink{version: cmp.Or(cfg.Version, "dev"), coordinator: newRunCoordinator(), activity: newActivityPublisher(clock.Now), scheduler: &scheduler{loc: scheduleLoc, inflight: map[int64]struct{}{}}, now: clock.Now, lists: &aniListListCache{store: store, ttl: listTTL, logger: logger}, shows: &showsCache{store: store, ttl: showsTTL, logger: logger}, usernames: newUsernameCache(clock.Now, ttl), client: plex.NewHTTPClient(cfg.ExternalURLs.PlexTV), server: serverClient, sources: map[mediaKind]media.Source{mediaKindPlex: serverClient.Source(clientID)}, clientID: clientID, box: box, queries: queries, pool: pool, logger: logger,
-		anilist: aniListWorker, anilistClient: aniListClient}
+		anilist: aniListWorker, anilistClient: aniListClient, datasets: datasets, store: store}
 	if cfg.Env.AniListAuthorisationAvailable() {
 		p.aniListOAuth = &anilist.OAuth{BaseURL: cfg.ExternalURLs.AniListOAuth, ClientID: cfg.Env.AniListClientID, ClientSecret: cfg.Env.AniListClientSecret, RedirectURI: cfg.Env.AniListRedirectURI(), HTTP: aniListHTTP}
 		stateKey := hmac.New(sha256.New, cfg.Env.EncryptionKey)
@@ -199,6 +199,7 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 	p.registerActivity(mux, a)
 	p.registerAudit(mux, a)
 	p.registerSchedule(mux, a)
+	p.registerMaintenance(mux, a)
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		if _, err := queries.Ping(r.Context()); err != nil {
 			logger.Error("health check failed", "error", err)

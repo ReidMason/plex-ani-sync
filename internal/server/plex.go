@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ReidMason/plex-ani-sync/internal/anilist"
+	"github.com/ReidMason/plex-ani-sync/internal/cache"
 	"github.com/ReidMason/plex-ani-sync/internal/db/dbgen"
 	"github.com/ReidMason/plex-ani-sync/internal/media"
 	"github.com/ReidMason/plex-ani-sync/internal/plex"
@@ -39,6 +40,8 @@ type plexLink struct {
 	now           func() time.Time
 	lists         *aniListListCache
 	shows         *showsCache
+	store         cache.Cache
+	datasets      datasetSync
 	coordinator   *runCoordinator
 	activity      *activityPublisher
 	scheduler     *scheduler
