@@ -1,7 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { type ScheduleMode, saveSchedule, useSchedule } from "@/api";
-import { Button } from "@/components/ui/button";
+
+const modes: { value: ScheduleMode; label: string; description: string }[] = [
+  { value: "dry_run", label: "Dry run", description: "Refresh the preview only" },
+  { value: "apply", label: "Apply", description: "Also write changes to AniList" },
+];
 
 export function ScheduledSync() {
   const queryClient = useQueryClient();
@@ -25,15 +29,23 @@ export function ScheduledSync() {
         <input type="checkbox" checked={enabled} disabled={save.isPending} onChange={(e) => save.mutate({ enabled: e.target.checked, mode })} />
         Enable scheduled sync
       </label>
-      <div className="flex gap-2">
-        <Button size="sm" variant={mode === "dry_run" ? "default" : "outline"} disabled={save.isPending} onClick={() => save.mutate({ enabled, mode: "dry_run" })}>
-          Dry run
-        </Button>
-        <Button size="sm" variant={mode === "apply" ? "default" : "outline"} disabled={save.isPending} onClick={() => save.mutate({ enabled, mode: "apply" })}>
-          Apply
-        </Button>
+      <div role="radiogroup" aria-label="Scheduled sync mode" className="inline-flex w-fit rounded-md border p-0.5">
+        {modes.map(({ value, label, description }) => (
+          <button
+            key={value}
+            type="button"
+            role="radio"
+            aria-checked={mode === value}
+            disabled={save.isPending}
+            onClick={() => save.mutate({ enabled, mode: value })}
+            className={`rounded-sm px-3 py-1.5 text-left text-sm transition-colors ${mode === value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
+          >
+            <span className="block font-medium">{label}</span>
+            <span className="block text-xs opacity-80">{description}</span>
+          </button>
+        ))}
       </div>
-      <p className="text-xs text-muted-foreground">Dry run only refreshes the preview. Apply also writes every change to AniList and needs AniList to be authorised, otherwise it behaves as a dry run.</p>
+      <p className="text-xs text-muted-foreground">Apply needs AniList to be authorised, otherwise it behaves as a dry run.</p>
       {save.error && <p className="text-sm text-destructive">{save.error.message}</p>}
     </div>
   );
