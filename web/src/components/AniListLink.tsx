@@ -62,7 +62,7 @@ export function AniListLink({ returnTo }: { returnTo: "setup" | "settings" }) {
         <p className="text-sm text-muted-foreground">Your username changed from {previous} to the authorised account</p>
       )}
       {linked && (
-        <div className="flex flex-col gap-3 rounded-lg border border-border px-4 py-3">
+        <div className="flex flex-col gap-3">
           <div className="flex items-center justify-between gap-3">
             <p className="text-sm">
               {authorised ? "Authorised as" : "Linked as"} <span className="font-medium">{linked}</span>

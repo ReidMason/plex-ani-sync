@@ -2,21 +2,25 @@ import { AniListLink } from "@/components/AniListLink";
 import { Maintenance } from "@/components/Maintenance";
 import { PageHeader } from "@/components/PageHeader";
 import { ScheduledSync } from "@/components/ScheduledSync";
-import { Card } from "@/components/ui/card";
+import { SettingsSection } from "@/components/SettingsSection";
 
 export function Settings() {
   return (
     <>
-      <PageHeader title="Settings" description="Where your watch progress is tracked. Your AniList list must be public." />
-      <Card className="p-5">
+      <PageHeader title="Settings" description="Where your watch progress is tracked, and how often it syncs." />
+      <SettingsSection title="AniList account" description="Your AniList list must be public so Plex Ani Sync can read it.">
         <AniListLink returnTo="settings" />
-      </Card>
-      <Card className="mt-4 p-5">
+      </SettingsSection>
+      <SettingsSection title="Scheduled sync">
         <ScheduledSync />
-      </Card>
-      <Card className="mt-4 p-5">
+      </SettingsSection>
+      <SettingsSection
+        title="Danger zone"
+        danger
+        description="Clear stored data when something looks out of date. Everything here is rebuilt on demand."
+      >
         <Maintenance />
-      </Card>
+      </SettingsSection>
     </>
   );
 }
