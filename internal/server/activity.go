@@ -28,6 +28,7 @@ const (
 	reasonNotAuthorised      = "anilist_not_authorised"
 	reasonPlexUnavailable    = "plex_unavailable"
 	reasonAniListUnavailable = "anilist_unavailable"
+	reasonInternal           = "internal_error"
 
 	subscriberBuffer = 256
 )
@@ -206,8 +207,10 @@ func activityFailure(err error) (string, *time.Time) {
 		return reasonNotAuthorised, nil
 	case errors.As(err, &media):
 		return reasonPlexUnavailable, nil
-	default:
+	case errors.Is(err, anilist.ErrUnavailable):
 		return reasonAniListUnavailable, nil
+	default:
+		return reasonInternal, nil
 	}
 }
 
