@@ -2,7 +2,15 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { type ApplyResult, type SyncPlan, applySync, syncNow, useAniListStatus, useHasAnimeLibraries, useStoredSyncPlan } from "@/api";
+import {
+  type ApplyResult,
+  type SyncPlan,
+  applySync,
+  syncNow,
+  useAniListStatus,
+  useHasAnimeLibraries,
+  useStoredSyncPlan,
+} from "@/api";
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -17,19 +25,34 @@ type Change = SyncPlan["changes"][number];
 function relativeTime(date: Date) {
   const seconds = Math.round((date.getTime() - Date.now()) / 1000);
   const formatter = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
-  for (const [unit, size] of [["day", 86400], ["hour", 3600], ["minute", 60]] as const) {
+  for (const [unit, size] of [
+    ["day", 86400],
+    ["hour", 3600],
+    ["minute", 60],
+  ] as const) {
     if (Math.abs(seconds) >= size) return formatter.format(Math.round(seconds / size), unit);
   }
   return "just now";
 }
 
-function State({ state }: { state: Change["current"] }) {
-  return state ? (
-    <span>
-      {state.status} <span className="text-muted-foreground">at</span> {state.progress}
+const statusLabels: Record<string, string> = {
+  CURRENT: "Watching",
+  COMPLETED: "Completed",
+  DROPPED: "Dropped",
+  PAUSED: "On hold",
+  PLANNING: "Planning",
+  REPEATING: "Rewatching",
+};
+
+function State({ state, proposed }: { state: Change["current"]; proposed?: boolean }) {
+  const chip = "rounded border px-1.5 py-0.5 text-xs";
+  if (!state) return <span className={`${chip} border-dashed border-border text-muted-foreground`}>Not on list</span>;
+  return (
+    <span
+      className={`${chip} ${proposed ? "border-primary/40 bg-primary/10 font-medium" : "border-border text-muted-foreground"}`}
+    >
+      {statusLabels[state.status] ?? state.status}, {state.progress} {state.progress === 1 ? "episode" : "episodes"}
     </span>
-  ) : (
-    <span className="text-muted-foreground">Not on list</span>
   );
 }
 
@@ -84,9 +107,9 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
     <div className="flex flex-col gap-6">
       <section className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-4">
-          <h2 className="font-display text-lg font-semibold">2. Changes ({changes.length})</h2>
+          <h2 className="font-display text-lg font-semibold">Changes ({changes.length})</h2>
           {changes.length > 0 && (
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-3">
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={allSelected} disabled={!authorised || busy} onChange={toggleAll} />
                 Select all
@@ -97,7 +120,7 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
                 disabled={!authorised || busy || selectedCount === 0}
                 onClick={() => sync(changes.filter((c) => selected.has(c.anilistId)))}
               >
-                {busy ? "Syncing" : `Sync selected (${selectedCount})`}
+                {busy ? "Syncing…" : `Sync selected (${selectedCount})`}
               </Button>
               <Button size="sm" disabled={!authorised || busy} onClick={() => sync(changes)}>
                 Sync all ({changes.length})
@@ -107,12 +130,16 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
         </div>
         {needsAuthorisation && (
           <p className="rounded-md border p-3 text-sm">
-            Syncing is disabled until you <a className="text-primary hover:underline" href="/auth/anilist/start?return=settings">authorise AniList</a>.
+            Syncing is disabled until you{" "}
+            <a className="text-primary hover:underline" href="/auth/anilist/start?return=settings">
+              authorise AniList
+            </a>
+            .
           </p>
         )}
         {error && <p className="text-sm text-destructive">{error}</p>}
         {changes.length === 0 ? (
-          <p className="text-muted-foreground">Nothing to change.</p>
+          <p className="text-muted-foreground">Nothing to change. AniList already matches Plex.</p>
         ) : (
           <Card className="gap-0 py-0">
             <ul className="divide-y divide-border">
@@ -122,31 +149,43 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
                   <li key={c.anilistId} className="flex items-start gap-4 px-4 py-3">
                     <input
                       type="checkbox"
-                      className="mt-1"
+                      className="mt-1.5"
                       aria-label={`Select ${c.title}`}
                       checked={selected.has(c.anilistId)}
                       disabled={!authorised || busy}
                       onChange={() => toggle(c.anilistId)}
                     />
-                    <div className="flex flex-1 flex-col gap-1">
+                    <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                       <p className="font-medium">
                         {c.title}
-                        <span className="font-normal text-muted-foreground"> · {seasonLabel(c.seasons)}</span>
+                        <span className="font-normal text-muted-foreground">
+                          {" · "}
+                          <a
+                            href={`https://anilist.co/anime/${c.anilistId}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="hover:text-primary hover:underline"
+                          >
+                            {seasonLabel(c.seasons)} ↗
+                          </a>
+                        </span>
                       </p>
-                      <p className="flex items-center gap-2 text-sm">
+                      <p className="flex flex-wrap items-center gap-2">
                         <State state={c.current} />
-                        <span aria-hidden className="text-muted-foreground">→</span>
-                        <State state={c.proposed} />
+                        <span aria-hidden className="text-muted-foreground">
+                          →
+                        </span>
+                        <State state={c.proposed} proposed />
                       </p>
-                      <p className="text-sm text-muted-foreground">{c.reason}</p>
                       {outcome?.result === "failed" && <p className="text-sm text-destructive">Failed: {outcome.reason}</p>}
                       {outcome?.result === "not_attempted" && (
-                        <p className="text-sm text-muted-foreground">Not sent because AniList is busy.{" "}
+                        <p className="text-sm text-muted-foreground">
+                          Not sent because AniList is busy.{" "}
                           {retryAt ? `Try again after ${retryAt.toLocaleTimeString()}.` : "Try again shortly."}
                         </p>
                       )}
                     </div>
-                    <Button size="sm" disabled={!authorised || busy} onClick={() => sync([c])}>
+                    <Button size="sm" variant="outline" disabled={!authorised || busy} onClick={() => sync([c])}>
                       Sync
                     </Button>
                   </li>
@@ -157,14 +196,14 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
         )}
       </section>
       {plan.skipped.length > 0 && (
-        <details className="group flex flex-col gap-2">
+        <details>
           <summary className="cursor-pointer font-display text-lg font-semibold">Skipped ({plan.skipped.length})</summary>
           <Card className="mt-2 gap-0 py-0">
             <ul className="divide-y divide-border">
               {plan.skipped.map((s, i) => (
                 <li key={`${s.title}-${i}`} className="flex flex-col gap-1 px-4 py-3">
                   <p className="font-medium">{s.title}</p>
-                  <p className="text-sm text-muted-foreground">{s.reason}</p>
+                  <p className="text-sm text-destructive">{s.reason}</p>
                 </li>
               ))}
             </ul>
@@ -186,32 +225,42 @@ export function Sync() {
   return (
     <>
       <PageHeader title="Sync" description="Build a plan of what would change on AniList, then choose which changes to sync." />
-      <section className="mb-6 flex flex-col gap-2">
-        <h2 className="font-display text-lg font-semibold">1. Sync plan</h2>
-        <div className="flex items-center gap-4">
-          <Button variant={stored.data ? "outline" : "default"} disabled={sync.isPending || noAnimeLibraries} onClick={() => sync.mutate()}>
+      <Card className="mb-6 gap-3 p-4">
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex flex-col gap-0.5">
+            <h2 className="font-display text-lg font-semibold">Sync plan</h2>
+            {stored.data ? (
+              <p className="text-sm text-muted-foreground" title={new Date(stored.data.computedAt).toLocaleString()}>
+                Built {relativeTime(new Date(stored.data.computedAt))} · {stored.data.trigger} · {stored.data.changes.length} to
+                change, {stored.data.skipped.length} skipped
+              </p>
+            ) : (
+              stored.isSuccess && (
+                <p className="text-sm text-muted-foreground">No plan yet. Build one to see what would change on AniList.</p>
+              )
+            )}
+          </div>
+          <Button
+            variant={stored.data ? "outline" : "default"}
+            disabled={sync.isPending || noAnimeLibraries}
+            onClick={() => sync.mutate()}
+          >
             {sync.isPending ? "Building plan…" : stored.data ? "Refresh plan" : "Build sync plan"}
           </Button>
-          {stored.data ? (
-            <p className="text-sm text-muted-foreground" title={new Date(stored.data.computedAt).toLocaleString()}>
-              Plan built {relativeTime(new Date(stored.data.computedAt))} · {stored.data.trigger}
-            </p>
-          ) : (
-            stored.isSuccess && (
-              <p className="text-sm text-muted-foreground">No sync plan yet. Build one to see what would change on AniList.</p>
-            )
-          )}
         </div>
-        {noAnimeLibraries && (
+        {noAnimeLibraries ? (
           <p className="rounded-md border p-3 text-sm">
             No Plex libraries are marked as anime, so there is nothing to plan.{" "}
             <Link to="/media-sources" className="text-primary hover:underline">
               Choose anime libraries
             </Link>
           </p>
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            Building a plan only reads AniList. Nothing is written until you sync a change below.
+          </p>
         )}
-        <p className="text-sm text-muted-foreground">Building a plan only reads AniList. Nothing is written until you sync a change below.</p>
-      </section>
+      </Card>
       {stored.data?.notice === "not_authorised" && (
         <p className="mb-4 rounded-md border p-3 text-sm">
           The last scheduled sync could not write to AniList because it is not authorised, so it only refreshed this preview.{" "}
