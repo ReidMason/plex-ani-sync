@@ -372,3 +372,18 @@ export function useRunActivity(): ActivityEvent[] {
   }, [queryClient]);
   return events;
 }
+
+export type MaintenanceAction = "anilist-metadata" | "sync-caches" | "mapping-dataset" | "sync-plan";
+
+const maintenanceRequests: Record<MaintenanceAction, { method: string; url: string; failure: string }> = {
+  "anilist-metadata": { method: "DELETE", url: "/api/maintenance/anilist-metadata", failure: "Clearing the AniList metadata failed" },
+  "sync-caches": { method: "DELETE", url: "/api/maintenance/sync-caches", failure: "Clearing the sync caches failed" },
+  "mapping-dataset": { method: "POST", url: "/api/maintenance/mapping-dataset/refresh", failure: "Refreshing the mapping dataset failed" },
+  "sync-plan": { method: "DELETE", url: "/api/sync/plan", failure: "Clearing the sync plan failed" },
+};
+
+export async function runMaintenance(action: MaintenanceAction): Promise<void> {
+  const { method, url, failure } = maintenanceRequests[action];
+  const res = await fetch(url, { method });
+  if (!res.ok) throw new Error(`${failure} (${res.status})`);
+}

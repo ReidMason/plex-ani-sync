@@ -1,4 +1,5 @@
 import { AniListLink } from "@/components/AniListLink";
+import { Maintenance } from "@/components/Maintenance";
 import { PageHeader } from "@/components/PageHeader";
 import { ScheduledSync } from "@/components/ScheduledSync";
 import { Card } from "@/components/ui/card";
@@ -12,6 +13,9 @@ export function Settings() {
       </Card>
       <Card className="mt-4 p-5">
         <ScheduledSync />
+      </Card>
+      <Card className="mt-4 p-5">
+        <Maintenance />
       </Card>
     </>
   );

@@ -13,3 +13,6 @@ ON CONFLICT (anilist_id) DO UPDATE SET
     title_english = EXCLUDED.title_english,
     missing = EXCLUDED.missing,
     fetched_at = EXCLUDED.fetched_at;
+
+-- name: DeleteAniListMedia :exec
+DELETE FROM anilist_media;

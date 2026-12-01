@@ -11,6 +11,15 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const deleteSyncPlan = `-- name: DeleteSyncPlan :exec
+DELETE FROM sync_plans WHERE user_id = $1
+`
+
+func (q *Queries) DeleteSyncPlan(ctx context.Context, userID int64) error {
+	_, err := q.db.Exec(ctx, deleteSyncPlan, userID)
+	return err
+}
+
 const getSyncPlan = `-- name: GetSyncPlan :one
 SELECT plan, computed_at, trigger, outcome, mode, written, failed, notice FROM sync_plans WHERE user_id = $1
 `
