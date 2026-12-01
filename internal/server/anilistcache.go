@@ -50,43 +50,44 @@ type cachedMedia struct {
 
 type mediaLookup struct {
 	media    map[int]anilist.Media
-	cached   map[int]bool
+	fresh    map[int]bool
 	readFail bool
 }
 
 func emptyLookup() mediaLookup {
-	return mediaLookup{media: map[int]anilist.Media{}, cached: map[int]bool{}}
+	return mediaLookup{media: map[int]anilist.Media{}, fresh: map[int]bool{}}
 }
 
 // mediaFor serves cached rows, including stale ones, and queues stale IDs for the background worker.
 func (c *aniListCache) mediaFor(ctx context.Context, ids []int) mediaLookup {
 	media, fresh, err := c.cachedMedia(ctx, ids)
 	if err != nil {
-		return mediaLookup{media: media, cached: fresh, readFail: true}
+		return mediaLookup{media: media, fresh: fresh, readFail: true}
 	}
 	c.enqueue(slices.DeleteFunc(slices.Clone(ids), func(id int) bool { return fresh[id] }))
-	return mediaLookup{media: media, cached: fresh}
+	return mediaLookup{media: media, fresh: fresh}
 }
 
 // fetchAbsent fetches ids the lookup never saw cached right away and adds them to it; unresolved holds IDs that could not be fetched.
 func (c *aniListCache) fetchAbsent(ctx context.Context, lk mediaLookup, ids []int) (unresolved map[int]bool) {
 	unresolved = map[int]bool{}
-	if lk.readFail {
+	markUnresolved := func(ids []int) {
 		for _, id := range ids {
 			unresolved[id] = true
 		}
+	}
+	if lk.readFail {
+		markUnresolved(ids)
 		return unresolved
 	}
-	absent := slices.DeleteFunc(slices.Clone(ids), func(id int) bool { return lk.cached[id] })
+	absent := slices.DeleteFunc(slices.Clone(ids), func(id int) bool { return lk.fresh[id] })
 	if len(absent) == 0 {
 		return unresolved
 	}
 	// the background worker may have cached these since the lookup was taken
 	late, lateCached, err := c.cachedMedia(ctx, absent)
 	if err != nil {
-		for _, id := range absent {
-			unresolved[id] = true
-		}
+		markUnresolved(absent)
 		return unresolved
 	}
 	maps.Copy(lk.media, late)
@@ -96,9 +97,7 @@ func (c *aniListCache) fetchAbsent(ctx context.Context, lk mediaLookup, ids []in
 		fetched, err := c.client.FetchInteractive(fetchCtx, batch)
 		cancel()
 		if err != nil || !c.store(ctx, batch, fetched, c.clock.Now()) {
-			for _, id := range batch {
-				unresolved[id] = true
-			}
+			markUnresolved(batch)
 			continue
 		}
 		for _, m := range fetched {

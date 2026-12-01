@@ -2,15 +2,12 @@ package server_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"net/http"
 	"slices"
 	"strconv"
 	"testing"
 	"time"
-
-	"github.com/jackc/pgx/v5"
 
 	"github.com/ReidMason/plex-ani-sync/internal/plexservertest"
 )
@@ -623,15 +620,7 @@ func TestAnimeReusesCachedShowsUntilTheyExpire(t *testing.T) {
 
 func unlinkPlex(t *testing.T, p *app) {
 	t.Helper()
-	ctx := context.Background()
-	conn, err := pgx.Connect(ctx, p.dbURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close(ctx)
-	if _, err := conn.Exec(ctx, "DELETE FROM plex_accounts"); err != nil {
-		t.Fatal(err)
-	}
+	p.execSQL(t, "DELETE FROM plex_accounts")
 }
 
 func TestLibrariesAndAnimeReportAnUnlinkedPlexAccountAsConflict(t *testing.T) {

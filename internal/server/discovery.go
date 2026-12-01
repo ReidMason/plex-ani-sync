@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"sync"
 	"time"
@@ -26,12 +25,8 @@ func (p *plexLink) registerDiscovery(mux *http.ServeMux, a *auth) {
 
 func (p *plexLink) listDiscoveredServers(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
 	token, err := p.accountToken(r.Context(), s.UserID)
-	if errors.Is(err, errPlexNotLinked) {
-		writeError(w, http.StatusConflict, "plex_not_linked")
-		return
-	}
 	if err != nil {
-		internalError(w, p.logger, err)
+		p.writeMediaError(w, err)
 		return
 	}
 	servers, err := p.client.Servers(r.Context(), p.clientID, token)

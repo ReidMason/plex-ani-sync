@@ -714,13 +714,18 @@ func (p *app) breakAniListCache(t *testing.T) { p.dropTable(t, "anilist_media") 
 
 func (p *app) dropTable(t *testing.T, table string) {
 	t.Helper()
+	p.execSQL(t, "DROP TABLE "+table)
+}
+
+func (p *app) execSQL(t *testing.T, stmt string) {
+	t.Helper()
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, p.dbURL)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conn.Close(ctx)
-	if _, err := conn.Exec(ctx, "DROP TABLE "+table); err != nil {
+	if _, err := conn.Exec(ctx, stmt); err != nil {
 		t.Fatal(err)
 	}
 }
