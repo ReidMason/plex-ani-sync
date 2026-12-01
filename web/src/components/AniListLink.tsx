@@ -98,7 +98,7 @@ export function AniListLink({ returnTo }: { returnTo: "setup" | "settings" }) {
           {linked ? "Change AniList username" : "AniList username"}
         </label>
         <div className="flex flex-col gap-2 sm:flex-row">
-          <Input id="anilist-username" value={username} onChange={(e) => setUsername(e.target.value)} />
+          <Input id="anilist-username" placeholder={linked ?? undefined} value={username} onChange={(e) => setUsername(e.target.value)} />
           <Button type="submit" disabled={link.isPending || username.trim() === ""} className="shrink-0">
             {link.isPending ? "Checking username" : linked ? "Change" : "Link"}
           </Button>
