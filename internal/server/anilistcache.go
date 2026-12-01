@@ -48,36 +48,49 @@ type cachedMedia struct {
 	Missing      bool   `json:"missing"`
 }
 
-// mediaFor serves cached rows, including stale ones, and queues stale IDs for the background worker.
-func (c *aniListCache) mediaFor(ctx context.Context, ids []int) map[int]anilist.Media {
-	out, fresh, err := c.cachedMedia(ctx, ids)
-	if err != nil {
-		return out
-	}
-	c.enqueue(slices.DeleteFunc(slices.Clone(ids), func(id int) bool { return fresh[id] }))
-	return out
+type mediaLookup struct {
+	media    map[int]anilist.Media
+	cached   map[int]bool
+	readFail bool
 }
 
-// resolveMedia returns media for ids, fetching any never cached right away; unresolved holds IDs that could not be fetched.
-func (c *aniListCache) resolveMedia(ctx context.Context, ids []int) (media map[int]anilist.Media, unresolved map[int]bool) {
+func emptyLookup() mediaLookup {
+	return mediaLookup{media: map[int]anilist.Media{}, cached: map[int]bool{}}
+}
+
+// mediaFor serves cached rows, including stale ones, and queues stale IDs for the background worker.
+func (c *aniListCache) mediaFor(ctx context.Context, ids []int) mediaLookup {
 	media, fresh, err := c.cachedMedia(ctx, ids)
-	unresolved = map[int]bool{}
 	if err != nil {
+		return mediaLookup{media: media, cached: fresh, readFail: true}
+	}
+	c.enqueue(slices.DeleteFunc(slices.Clone(ids), func(id int) bool { return fresh[id] }))
+	return mediaLookup{media: media, cached: fresh}
+}
+
+// fetchAbsent fetches ids the lookup never saw cached right away and adds them to it; unresolved holds IDs that could not be fetched.
+func (c *aniListCache) fetchAbsent(ctx context.Context, lk mediaLookup, ids []int) (unresolved map[int]bool) {
+	unresolved = map[int]bool{}
+	if lk.readFail {
 		for _, id := range ids {
 			unresolved[id] = true
 		}
-		return media, unresolved
+		return unresolved
 	}
-	var absent, stale []int
-	for _, id := range ids {
-		switch isFresh, cached := fresh[id]; {
-		case !cached:
-			absent = append(absent, id)
-		case !isFresh:
-			stale = append(stale, id)
+	absent := slices.DeleteFunc(slices.Clone(ids), func(id int) bool { return lk.cached[id] })
+	if len(absent) == 0 {
+		return unresolved
+	}
+	// the background worker may have cached these since the lookup was taken
+	late, lateCached, err := c.cachedMedia(ctx, absent)
+	if err != nil {
+		for _, id := range absent {
+			unresolved[id] = true
 		}
+		return unresolved
 	}
-	c.enqueue(stale)
+	maps.Copy(lk.media, late)
+	absent = slices.DeleteFunc(absent, func(id int) bool { _, ok := lateCached[id]; return ok })
 	for batch := range slices.Chunk(absent, anilist.MaxBatch) {
 		fetchCtx, cancel := context.WithTimeout(ctx, aniListFetchWindow)
 		fetched, err := c.client.FetchInteractive(fetchCtx, batch)
@@ -89,10 +102,10 @@ func (c *aniListCache) resolveMedia(ctx context.Context, ids []int) (media map[i
 			continue
 		}
 		for _, m := range fetched {
-			media[m.ID] = m
+			lk.media[m.ID] = m
 		}
 	}
-	return media, unresolved
+	return unresolved
 }
 
 // cachedMedia reads the cache without queueing fetches; fresh marks IDs within the TTL.

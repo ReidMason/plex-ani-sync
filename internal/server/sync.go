@@ -108,7 +108,7 @@ func (p *plexLink) runSync(ctx context.Context, userID int64, username, trigger 
 
 func (p *plexLink) computeSyncPlan(ctx context.Context, run *runActivity, userID int64, username, trigger, mode string) (plan syncPlanJSON, err error) {
 	run.readingPlex()
-	shows, err := p.userShows(ctx, userID)
+	shows, lookup, err := p.userShows(ctx, userID)
 	if err != nil {
 		return syncPlanJSON{}, mediaError{err}
 	}
@@ -120,14 +120,14 @@ func (p *plexLink) computeSyncPlan(ctx context.Context, run *runActivity, userID
 	if err != nil {
 		return syncPlanJSON{}, err
 	}
-	plan = p.planFor(ctx, shows, list)
+	plan = p.planFor(ctx, shows, lookup, list)
 	if err := p.storePlan(ctx, userID, plan, trigger, mode); err != nil {
 		return syncPlanJSON{}, err
 	}
 	return plan, nil
 }
 
-func (p *plexLink) planFor(ctx context.Context, shows []showJSON, list []anilist.ListEntry) syncPlanJSON {
+func (p *plexLink) planFor(ctx context.Context, shows []showJSON, lookup mediaLookup, list []anilist.ListEntry) syncPlanJSON {
 	current := map[int64]listState{}
 	totals := map[int64]*int{}
 	for _, e := range list {
@@ -148,7 +148,7 @@ func (p *plexLink) planFor(ctx context.Context, shows []showJSON, list []anilist
 			needTotal = append(needTotal, int(f.anilistID))
 		}
 	}
-	media, unresolved := p.anilist.resolveMedia(ctx, needTotal)
+	unresolved := p.anilist.fetchAbsent(ctx, lookup, needTotal)
 	for _, f := range facts {
 		f.total = totals[f.anilistID]
 		if f.total == nil {
@@ -156,7 +156,7 @@ func (p *plexLink) planFor(ctx context.Context, shows []showJSON, list []anilist
 				plan.Skipped = append(plan.Skipped, skippedJSON{Title: f.title, Status: statusMapped, Reason: "AniList episode count unavailable, will retry on the next sync"})
 				continue
 			}
-			f.total = media[int(f.anilistID)].Episodes
+			f.total = lookup.media[int(f.anilistID)].Episodes
 		}
 		f.now = p.now()
 		var cur *listState
