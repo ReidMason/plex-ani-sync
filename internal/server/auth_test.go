@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ReidMason/plex-ani-sync/internal/server"
 )
 
 const (
@@ -289,4 +291,21 @@ func TestCallbackRejectsNonceMismatch(t *testing.T) {
 		t.Errorf("status = %d, want 401", resp.StatusCode)
 	}
 	assertNoSessionAfterRejectedCallback(t, b)
+}
+
+func TestMeReportsTheVersionTheServerWasBuiltWith(t *testing.T) {
+	t.Parallel()
+	app := startApp(t, withConfigEdit(func(c *server.Config) { c.Version = "v1.2.3" }))
+	b := app.signedIn("sub-alice", "Alice")
+
+	resp := b.do(http.MethodGet, app.URL+"/api/me")
+	defer resp.Body.Close()
+	var body struct {
+		Version string `json:"version"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&body)
+
+	if body.Version != "v1.2.3" {
+		t.Errorf("/api/me version = %q, want v1.2.3", body.Version)
+	}
 }

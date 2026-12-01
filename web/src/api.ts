@@ -5,6 +5,7 @@ export class Unauthenticated extends Error {}
 
 export interface Me {
   displayName: string;
+  version: string;
   plex?: { username?: string; needsReSignIn: boolean };
 }
 

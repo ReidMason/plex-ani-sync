@@ -22,6 +22,7 @@ import (
 const clientIdentifierSetting = "plex_client_identifier"
 
 type plexLink struct {
+	version       string
 	aniListOAuth  *anilist.OAuth
 	stateKey      []byte
 	usernames     *usernameCache
@@ -102,7 +103,7 @@ func (p *plexLink) pollPIN(w http.ResponseWriter, r *http.Request, s dbgen.GetSe
 }
 
 func (p *plexLink) me(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
-	body := map[string]any{"displayName": s.DisplayName}
+	body := map[string]any{"displayName": s.DisplayName, "version": p.version}
 	tokenEncrypted, err := p.queries.GetPlexAccount(r.Context(), s.UserID)
 	switch {
 	case err == nil:

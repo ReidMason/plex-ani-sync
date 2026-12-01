@@ -15,6 +15,9 @@ import (
 	"github.com/ReidMason/plex-ani-sync/web"
 )
 
+// version is set at build time with -ldflags "-X main.version=...".
+var version = "dev"
+
 func main() {
 	if err := run(); err != nil {
 		slog.Error("startup failed", "error", err)
@@ -36,8 +39,9 @@ func run() error {
 	defer stop()
 
 	handler, cleanup, err := server.New(ctx, server.Config{
-		Env:    cfg,
-		Assets: web.Assets(),
+		Version: version,
+		Env:     cfg,
+		Assets:  web.Assets(),
 		ExternalURLs: server.ExternalURLs{
 			PlexTV:       "https://plex.tv",
 			Fribb:        "https://raw.githubusercontent.com/Fribb/anime-lists/master/anime-list-full.json",
