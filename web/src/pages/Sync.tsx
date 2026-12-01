@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import {
   type ApplyResult,
@@ -14,6 +14,7 @@ import {
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 
 function seasonLabel(seasons: number[]) {
   const name = (n: number) => (n === 0 ? "Specials" : `Season ${n}`);
@@ -44,6 +45,23 @@ const statusLabels: Record<string, string> = {
   REPEATING: "Rewatching",
 };
 
+function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={`rounded-full border px-3 py-1 text-xs transition-colors ${
+        active
+          ? "border-primary/40 bg-primary/10 font-medium text-foreground"
+          : "border-border text-muted-foreground hover:bg-accent"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
 function State({ state, proposed }: { state: Change["current"]; proposed?: boolean }) {
   const chip = "rounded border px-1.5 py-0.5 text-xs";
   if (!state) return <span className={`${chip} border-dashed border-border text-muted-foreground`}>Not on list</span>;
@@ -62,7 +80,20 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [retryAt, setRetryAt] = useState<Date | null>(null);
-  const changes = plan.changes.filter((c) => outcomes[c.anilistId]?.result !== "synced");
+  const [query, setQuery] = useState("");
+  const matches = (title: string) => title.toLowerCase().includes(query.trim().toLowerCase());
+  const [listing, setListing] = useState<"all" | "new" | "existing">("all");
+  const [status, setStatus] = useState<string | null>(null);
+  const statuses = [...new Set(plan.changes.map((c) => c.proposed.status))];
+  const filtered = query.trim() !== "" || listing !== "all" || status !== null;
+  const changes = plan.changes.filter(
+    (c) =>
+      outcomes[c.anilistId]?.result !== "synced" &&
+      matches(c.title) &&
+      (listing === "all" || (listing === "new") === (c.current === null)) &&
+      (status === null || c.proposed.status === status),
+  );
+  const skipped = plan.skipped.filter((s) => matches(s.title));
   const selectedCount = changes.filter((c) => selected.has(c.anilistId)).length;
   const allSelected = changes.length > 0 && selectedCount === changes.length;
 
@@ -105,6 +136,33 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
 
   return (
     <div className="flex flex-col gap-6">
+      <Input
+        type="search"
+        aria-label="Search shows"
+        placeholder="Search shows"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      {plan.changes.length > 0 && (
+        <div className="-mt-3 flex flex-wrap items-center gap-2">
+          <Chip active={listing === "all"} onClick={() => setListing("all")}>
+            All
+          </Chip>
+          <Chip active={listing === "new"} onClick={() => setListing(listing === "new" ? "all" : "new")}>
+            New to list
+          </Chip>
+          <Chip active={listing === "existing"} onClick={() => setListing(listing === "existing" ? "all" : "existing")}>
+            Already on list
+          </Chip>
+          {statuses.length > 1 && <span aria-hidden className="mx-1 h-4 border-l border-border" />}
+          {statuses.length > 1 &&
+            statuses.map((st) => (
+              <Chip key={st} active={status === st} onClick={() => setStatus(status === st ? null : st)}>
+                Becomes {(statusLabels[st] ?? st).toLowerCase()}
+              </Chip>
+            ))}
+        </div>
+      )}
       <section className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-4">
           <h2 className="font-display text-lg font-semibold">Changes ({changes.length})</h2>
@@ -139,7 +197,9 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
         )}
         {error && <p className="text-sm text-destructive">{error}</p>}
         {changes.length === 0 ? (
-          <p className="text-muted-foreground">Nothing to change. AniList already matches Plex.</p>
+          <p className="text-muted-foreground">
+            {filtered ? "No changes match your search or filters." : "Nothing to change. AniList already matches Plex."}
+          </p>
         ) : (
           <Card className="gap-0 py-0">
             <ul className="divide-y divide-border">
@@ -195,12 +255,12 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
           </Card>
         )}
       </section>
-      {plan.skipped.length > 0 && (
+      {skipped.length > 0 && (
         <details>
-          <summary className="cursor-pointer font-display text-lg font-semibold">Skipped ({plan.skipped.length})</summary>
+          <summary className="cursor-pointer font-display text-lg font-semibold">Skipped ({skipped.length})</summary>
           <Card className="mt-2 gap-0 py-0">
             <ul className="divide-y divide-border">
-              {plan.skipped.map((s, i) => (
+              {skipped.map((s, i) => (
                 <li key={`${s.title}-${i}`} className="flex flex-col gap-1 px-4 py-3">
                   <p className="font-medium">{s.title}</p>
                   <p className="text-sm text-destructive">{s.reason}</p>
