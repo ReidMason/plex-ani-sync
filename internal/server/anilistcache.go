@@ -78,6 +78,19 @@ func (c *aniListCache) fetchAbsent(ctx context.Context, lk mediaLookup, ids []in
 		return unresolved
 	}
 	absent := slices.DeleteFunc(slices.Clone(ids), func(id int) bool { return lk.cached[id] })
+	if len(absent) == 0 {
+		return unresolved
+	}
+	// the background worker may have cached these since the lookup was taken
+	late, lateCached, err := c.cachedMedia(ctx, absent)
+	if err != nil {
+		for _, id := range absent {
+			unresolved[id] = true
+		}
+		return unresolved
+	}
+	maps.Copy(lk.media, late)
+	absent = slices.DeleteFunc(absent, func(id int) bool { _, ok := lateCached[id]; return ok })
 	for batch := range slices.Chunk(absent, anilist.MaxBatch) {
 		fetchCtx, cancel := context.WithTimeout(ctx, aniListFetchWindow)
 		fetched, err := c.client.FetchInteractive(fetchCtx, batch)
