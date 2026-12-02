@@ -77,7 +77,7 @@ func (sy *syncer) applySync(w http.ResponseWriter, r *http.Request, s dbgen.GetS
 
 	// Cached data only: queueing a fetch here could take the request slot the write needs.
 	plan, _ := sy.loadStoredPlan(r.Context(), s.UserID)
-	list, err := sy.lists.get(r.Context(), *username, func() ([]anilist.ListEntry, error) { return nil, errListNotCached })
+	list, err := sy.lists.get(r.Context(), aniListListKey(*username), func() ([]anilist.ListEntry, error) { return nil, errListNotCached })
 	if err != nil {
 		list = listFromPlan(plan)
 	}
@@ -157,7 +157,7 @@ type writeResult struct {
 func (sy *syncer) writeEntries(ctx context.Context, w writeBatch) (writeResult, error) {
 	before := auditStatesBefore(w.list)
 	outcomes, err := sy.aniListClient.SaveEntries(ctx, w.token, w.entries)
-	sy.lists.invalidate(ctx, w.username)
+	sy.lists.invalidate(ctx, aniListListKey(w.username))
 	var throttled *anilist.ThrottledError
 	if err != nil && !errors.As(err, &throttled) {
 		return writeResult{}, err
