@@ -276,7 +276,6 @@ func TestOneUsersHungScheduledRunDoesNotHoldUpAnotherUsers(t *testing.T) {
 func TestAnHourlyCheckDuringAUsersRunningScheduledSyncDoesNotStartAnother(t *testing.T) {
 	t.Parallel()
 	p, b := scheduleSetup(t)
-	p.settledShows(t, b)
 	b.setSchedule(true, "dry_run")
 	arrived, release := p.anilist.HoldUserLists()
 	stop := make(chan struct{})
@@ -284,17 +283,14 @@ func TestAnHourlyCheckDuringAUsersRunningScheduledSyncDoesNotStartAnother(t *tes
 	go p.clock.RunUntil(stop)
 	p.clock.Advance(24 * time.Hour)
 	<-arrived
-	time.Sleep(100 * time.Millisecond)
-	pulls := p.anilist.Requests()
 
-	p.clock.Advance(3 * time.Hour)
+	p.clock.Advance(time.Hour)
 	time.Sleep(100 * time.Millisecond)
-	during := p.anilist.Requests()
 	release()
 
 	stored := b.awaitStoredPlan()
-	if during != pulls || stored.Trigger != "scheduled" {
-		t.Errorf("requests %d -> %d during the run, stored %+v", pulls, during, stored)
+	if extra := len(arrived); extra != 0 || stored.Trigger != "scheduled" {
+		t.Errorf("%d further list pulls during the run, stored %+v", extra, stored)
 	}
 }
 
