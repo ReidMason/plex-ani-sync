@@ -155,17 +155,17 @@ func (a *activityPublisher) subscribe(userID int64) (replay []activityEvent, liv
 	}
 }
 
-func (p *plexLink) reportChanges(ctx context.Context, run *runActivity, userID int64, changes []auditChange, results []applyResult, runErr error) {
+func (sy *syncer) reportChanges(ctx context.Context, run *runActivity, userID int64, changes []auditChange, results []applyResult, runErr error) {
 	ids := make([]int, len(changes))
 	for i, c := range changes {
 		ids[i] = int(c.AniListID)
 	}
-	cached, _, _ := p.anilist.cachedMedia(ctx, ids)
+	cached, _, _ := sy.aniListMetadata.cachedMedia(ctx, ids)
 	titles := map[int64]string{}
 	for id, m := range cached {
 		titles[int64(id)] = mediaTitle(m)
 	}
-	if row, err := p.queries.GetSyncPlan(ctx, userID); err == nil {
+	if row, err := sy.queries.GetSyncPlan(ctx, userID); err == nil {
 		var plan syncPlanJSON
 		if json.Unmarshal(row.Plan, &plan) == nil {
 			for _, c := range plan.Changes {
@@ -214,17 +214,17 @@ func activityFailure(err error) (string, *time.Time) {
 	}
 }
 
-func (p *plexLink) registerActivity(mux *http.ServeMux, a *auth) {
-	mux.HandleFunc("GET /api/sync/activity", a.authenticated(p.streamActivity))
+func (sy *syncer) registerActivity(mux *http.ServeMux, a *auth) {
+	mux.HandleFunc("GET /api/sync/activity", a.authenticated(sy.streamActivity))
 }
 
-func (p *plexLink) streamActivity(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
+func (sy *syncer) streamActivity(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
-	replay, live, cancel := p.activity.subscribe(s.UserID)
+	replay, live, cancel := sy.activity.subscribe(s.UserID)
 	defer cancel()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")

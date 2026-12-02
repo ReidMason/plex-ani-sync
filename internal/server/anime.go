@@ -90,27 +90,27 @@ func (s show) toJSON() showJSON {
 	return out
 }
 
-func (p *plexLink) registerAnime(mux *http.ServeMux, a *auth) {
-	mux.HandleFunc("GET /api/anime", a.authenticated(p.anime))
+func (sy *syncer) registerAnime(mux *http.ServeMux, a *auth) {
+	mux.HandleFunc("GET /api/anime", a.authenticated(sy.anime))
 }
 
-func (p *plexLink) anime(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
-	shows, _, err := p.userShows(r.Context(), s.UserID)
+func (sy *syncer) anime(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
+	shows, _, err := sy.userShows(r.Context(), s.UserID)
 	if err != nil {
-		p.writeMediaError(w, err)
+		sy.plex.writeMediaError(w, err)
 		return
 	}
 	writeJSON(w, toShowsJSON(shows))
 }
 
-func (p *plexLink) userShows(ctx context.Context, userID int64) ([]show, mediaLookup, error) {
-	rows, err := p.queries.ListAnimeLibrariesForUser(ctx, userID)
+func (sy *syncer) userShows(ctx context.Context, userID int64) ([]show, mediaLookup, error) {
+	rows, err := sy.queries.ListAnimeLibrariesForUser(ctx, userID)
 	if err != nil {
 		return nil, mediaLookup{}, err
 	}
 	out := []show{}
 	if len(rows) > 0 {
-		token, err := p.accountToken(ctx, userID)
+		token, err := sy.plex.accountToken(ctx, userID)
 		if err != nil {
 			return nil, mediaLookup{}, err
 		}
@@ -119,7 +119,7 @@ func (p *plexLink) userShows(ctx context.Context, userID int64) ([]show, mediaLo
 		g, gctx := errgroup.WithContext(ctx)
 		for i, sel := range selections {
 			g.Go(func() (err error) {
-				perSource[i], err = p.listShows(gctx, sel, token)
+				perSource[i], err = sy.listShows(gctx, sel, token)
 				return err
 			})
 		}
@@ -132,7 +132,7 @@ func (p *plexLink) userShows(ctx context.Context, userID int64) ([]show, mediaLo
 			}
 		}
 	}
-	lookup, err := p.attachMappings(ctx, out)
+	lookup, err := sy.attachMappings(ctx, out)
 	if err != nil {
 		return nil, mediaLookup{}, err
 	}
@@ -160,9 +160,9 @@ func groupSelections(rows []dbgen.ListAnimeLibrariesForUserRow) []selection {
 }
 
 // Selected libraries that no longer exist on the server are skipped.
-func (p *plexLink) listShows(ctx context.Context, sel selection, token string) ([]media.Show, error) {
+func (sy *syncer) listShows(ctx context.Context, sel selection, token string) ([]media.Show, error) {
 	conn := media.Connection{URL: sel.url, Token: token}
-	existing, err := p.librariesOf(ctx, sel.kind, conn)
+	existing, err := sy.plex.librariesOf(ctx, sel.kind, conn)
 	if err != nil {
 		return nil, err
 	}
@@ -173,8 +173,8 @@ func (p *plexLink) listShows(ctx context.Context, sel selection, token string) (
 	g, gctx := errgroup.WithContext(ctx)
 	for i, key := range keys {
 		g.Go(func() (err error) {
-			perLibrary[i], err = p.shows.get(gctx, sel.sourceID, key, func() ([]media.Show, error) {
-				return p.sources[mediaKind(sel.kind)].Shows(gctx, conn, key)
+			perLibrary[i], err = sy.shows.get(gctx, sel.sourceID, key, func() ([]media.Show, error) {
+				return sy.plex.sources[mediaKind(sel.kind)].Shows(gctx, conn, key)
 			})
 			return err
 		})
@@ -185,8 +185,8 @@ func (p *plexLink) listShows(ctx context.Context, sel selection, token string) (
 	return slices.Concat(perLibrary...), nil
 }
 
-func (p *plexLink) attachMappings(ctx context.Context, shows []show) (mediaLookup, error) {
-	if err := p.resolveTVDBIDs(ctx, shows); err != nil {
+func (sy *syncer) attachMappings(ctx context.Context, shows []show) (mediaLookup, error) {
+	if err := sy.resolveTVDBIDs(ctx, shows); err != nil {
 		return mediaLookup{}, err
 	}
 	var ids []int64
@@ -201,11 +201,11 @@ func (p *plexLink) attachMappings(ctx context.Context, shows []show) (mediaLooku
 		}
 		return emptyLookup(), nil
 	}
-	rows, err := p.queries.ListMappingsForShows(ctx, ids)
+	rows, err := sy.queries.ListMappingsForShows(ctx, ids)
 	if err != nil {
 		return mediaLookup{}, err
 	}
-	lookup := p.anilist.mediaFor(ctx, entryIDs(rows))
+	lookup := sy.aniListMetadata.mediaFor(ctx, entryIDs(rows))
 	entries := lookup.media
 	rowsByShow := map[int64][]dbgen.ListMappingsForShowsRow{}
 	for _, row := range rows {
@@ -261,7 +261,7 @@ func entryIDs(rows []dbgen.ListMappingsForShowsRow) []int {
 	return slices.Compact(ids)
 }
 
-func (p *plexLink) resolveTVDBIDs(ctx context.Context, shows []show) error {
+func (sy *syncer) resolveTVDBIDs(ctx context.Context, shows []show) error {
 	var tmdbIDs []int64
 	for _, s := range shows {
 		if s.tvdbID == 0 && s.tmdbID > 0 {
@@ -271,7 +271,7 @@ func (p *plexLink) resolveTVDBIDs(ctx context.Context, shows []show) error {
 	if len(tmdbIDs) == 0 {
 		return nil
 	}
-	links, err := p.queries.ListTVDBIDsForTMDB(ctx, tmdbIDs)
+	links, err := sy.queries.ListTVDBIDsForTMDB(ctx, tmdbIDs)
 	if err != nil {
 		return err
 	}

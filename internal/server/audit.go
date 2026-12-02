@@ -43,8 +43,8 @@ type auditRecordJSON struct {
 	Outcome   string      `json:"outcome"`
 }
 
-func (p *plexLink) recordAudit(ctx context.Context, userID int64, trigger string, changes []auditChange) {
-	now := pgtype.Timestamptz{Time: p.now(), Valid: true}
+func (sy *syncer) recordAudit(ctx context.Context, userID int64, trigger string, changes []auditChange) {
+	now := pgtype.Timestamptz{Time: sy.now(), Valid: true}
 	for _, c := range changes {
 		params := dbgen.InsertAuditRecordParams{
 			UserID: userID, CreatedAt: now, Trigger: trigger, AnilistID: c.AniListID,
@@ -54,8 +54,8 @@ func (p *plexLink) recordAudit(ctx context.Context, userID int64, trigger string
 			params.BeforeStatus = pgtype.Text{String: c.Before.Status, Valid: true}
 			params.BeforeProgress = pgtype.Int4{Int32: int32(c.Before.Progress), Valid: true}
 		}
-		if err := p.queries.InsertAuditRecord(ctx, params); err != nil {
-			p.logger.Error("could not record audit record", "error", err, "user", userID, "anilist_id", c.AniListID)
+		if err := sy.queries.InsertAuditRecord(ctx, params); err != nil {
+			sy.logger.Error("could not record audit record", "error", err, "user", userID, "anilist_id", c.AniListID)
 		}
 	}
 }
@@ -68,21 +68,21 @@ func auditStatesBefore(list []anilist.ListEntry) map[int64]auditState {
 	return out
 }
 
-func (p *plexLink) registerAudit(mux *http.ServeMux, a *auth) {
-	mux.HandleFunc("GET /api/audit-records", a.authenticated(p.listAuditRecords))
+func (sy *syncer) registerAudit(mux *http.ServeMux, a *auth) {
+	mux.HandleFunc("GET /api/audit-records", a.authenticated(sy.listAuditRecords))
 }
 
-func (p *plexLink) listAuditRecords(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
-	rows, err := p.queries.ListAuditRecords(r.Context(), s.UserID)
+func (sy *syncer) listAuditRecords(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
+	rows, err := sy.queries.ListAuditRecords(r.Context(), s.UserID)
 	if err != nil {
-		internalError(w, p.logger, err)
+		internalError(w, sy.logger, err)
 		return
 	}
 	ids := make([]int, len(rows))
 	for i, row := range rows {
 		ids[i] = int(row.AnilistID)
 	}
-	titles, _, _ := p.anilist.cachedMedia(r.Context(), ids)
+	titles, _, _ := sy.aniListMetadata.cachedMedia(r.Context(), ids)
 	out := make([]auditRecordJSON, len(rows))
 	for i, row := range rows {
 		out[i] = auditRecordJSON{

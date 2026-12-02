@@ -1,10 +1,11 @@
 package server_test
 
 import (
-	"github.com/ReidMason/plex-ani-sync/internal/server"
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/ReidMason/plex-ani-sync/internal/server"
 )
 
 func TestOversizedJSONBodiesAreRejectedOnEveryJSONEndpoint(t *testing.T) {

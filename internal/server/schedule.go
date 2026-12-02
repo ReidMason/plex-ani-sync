@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"sync"
 	"time"
@@ -57,40 +58,52 @@ func (s *scheduler) release(userID int64) {
 	delete(s.inflight, userID)
 }
 
-func (p *plexLink) registerSchedule(mux *http.ServeMux, a *auth) {
-	mux.HandleFunc("GET /api/schedule", a.authenticated(p.getSchedule))
-	mux.HandleFunc("PUT /api/schedule", a.authenticated(p.putSchedule))
+type schedule struct {
+	sync        *syncer
+	trackers    *trackers
+	scheduler   *scheduler
+	coordinator *runCoordinator
+	activity    *activityPublisher
+	lists       *aniListListCache
+	queries     *dbgen.Queries
+	logger      *slog.Logger
+	now         func() time.Time
 }
 
-func (p *plexLink) getSchedule(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
-	out := scheduleJSON{Mode: scheduleModeDryRun, Timezone: p.scheduler.loc.String()}
-	row, err := p.queries.GetScheduledSync(r.Context(), s.UserID)
+func (sc *schedule) register(mux *http.ServeMux, a *auth) {
+	mux.HandleFunc("GET /api/schedule", a.authenticated(sc.getSchedule))
+	mux.HandleFunc("PUT /api/schedule", a.authenticated(sc.putSchedule))
+}
+
+func (sc *schedule) getSchedule(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
+	out := scheduleJSON{Mode: scheduleModeDryRun, Timezone: sc.scheduler.loc.String()}
+	row, err := sc.queries.GetScheduledSync(r.Context(), s.UserID)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
-		internalError(w, p.logger, err)
+		internalError(w, sc.logger, err)
 		return
 	default:
 		out.Enabled, out.Mode = row.Enabled, row.Mode
 	}
-	out.NextRun = p.nextScheduledRun(out.Enabled)
+	out.NextRun = sc.nextScheduledRun(out.Enabled)
 	writeJSON(w, out)
 }
 
-func (p *plexLink) nextScheduledRun(enabled bool) *time.Time {
+func (sc *schedule) nextScheduledRun(enabled bool) *time.Time {
 	if !enabled {
 		return nil
 	}
-	next := p.midnight(1)
+	next := sc.midnight(1)
 	return &next
 }
 
-func (p *plexLink) midnight(daysAhead int) time.Time {
-	year, month, day := p.now().In(p.scheduler.loc).Date()
-	return time.Date(year, month, day+daysAhead, 0, 0, 0, 0, p.scheduler.loc)
+func (sc *schedule) midnight(daysAhead int) time.Time {
+	year, month, day := sc.now().In(sc.scheduler.loc).Date()
+	return time.Date(year, month, day+daysAhead, 0, 0, 0, 0, sc.scheduler.loc)
 }
 
-func (p *plexLink) putSchedule(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
+func (sc *schedule) putSchedule(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
 	var body struct {
 		Enabled bool   `json:"enabled"`
 		Mode    string `json:"mode"`
@@ -102,47 +115,47 @@ func (p *plexLink) putSchedule(w http.ResponseWriter, r *http.Request, s dbgen.G
 		writeError(w, http.StatusBadRequest, "invalid_schedule")
 		return
 	}
-	err := p.queries.UpsertScheduledSync(r.Context(), dbgen.UpsertScheduledSyncParams{
-		UserID: s.UserID, Enabled: body.Enabled, Mode: body.Mode, Now: pgtype.Timestamptz{Time: p.now(), Valid: true},
+	err := sc.queries.UpsertScheduledSync(r.Context(), dbgen.UpsertScheduledSyncParams{
+		UserID: s.UserID, Enabled: body.Enabled, Mode: body.Mode, Now: pgtype.Timestamptz{Time: sc.now(), Valid: true},
 	})
 	if err != nil {
-		internalError(w, p.logger, err)
+		internalError(w, sc.logger, err)
 		return
 	}
-	writeJSON(w, scheduleJSON{Enabled: body.Enabled, Mode: body.Mode, Timezone: p.scheduler.loc.String(), NextRun: p.nextScheduledRun(body.Enabled)})
+	writeJSON(w, scheduleJSON{Enabled: body.Enabled, Mode: body.Mode, Timezone: sc.scheduler.loc.String(), NextRun: sc.nextScheduledRun(body.Enabled)})
 }
 
-func (p *plexLink) runDueSyncs(ctx context.Context) {
-	rows, err := p.queries.ListEnabledScheduledSyncs(ctx)
+func (sc *schedule) runDueSyncs(ctx context.Context) {
+	rows, err := sc.queries.ListEnabledScheduledSyncs(ctx)
 	if err != nil {
-		p.logger.Error("list scheduled syncs failed", "error", err)
+		sc.logger.Error("list scheduled syncs failed", "error", err)
 		return
 	}
-	midnight := p.midnight(0)
+	midnight := sc.midnight(0)
 	for _, row := range rows {
 		enabledBefore := row.EnabledAt.Valid && row.EnabledAt.Time.Before(midnight)
 		ranSince := row.LastSucceededAt.Valid && !row.LastSucceededAt.Time.Before(midnight)
-		if enabledBefore && !ranSince && ctx.Err() == nil && p.scheduler.claim(row.UserID) {
-			p.scheduler.runs.Go(func() {
-				defer p.scheduler.release(row.UserID)
-				p.runScheduled(ctx, row.UserID, row.Username, row.Mode)
+		if enabledBefore && !ranSince && ctx.Err() == nil && sc.scheduler.claim(row.UserID) {
+			sc.scheduler.runs.Go(func() {
+				defer sc.scheduler.release(row.UserID)
+				sc.runScheduled(ctx, row.UserID, row.Username, row.Mode)
 			})
 		}
 	}
 }
 
-func (p *plexLink) runScheduled(ctx context.Context, userID int64, username, mode string) {
+func (sc *schedule) runScheduled(ctx context.Context, userID int64, username, mode string) {
 	ran := false
 	var applied appliedRun
-	_, ok, err := p.coordinator.compute(ctx, userID, func() (syncPlanJSON, error) {
+	_, ok, err := sc.coordinator.compute(ctx, userID, func() (syncPlanJSON, error) {
 		ran = true
-		run := p.activity.begin(userID, triggerScheduled, mode)
-		plan, err := p.computeSyncPlan(ctx, run, userID, username, triggerScheduled, mode)
+		run := sc.activity.begin(userID, triggerScheduled, mode)
+		plan, err := sc.sync.computeSyncPlan(ctx, run, userID, username, triggerScheduled, mode)
 		switch {
 		case err != nil:
 			run.failed(err)
 		case mode == scheduleModeApply:
-			applied = p.applyPlan(ctx, run, userID, username, plan)
+			applied = sc.applyPlan(ctx, run, userID, username, plan)
 		default:
 			run.finished(len(plan.Changes), 0, 0)
 		}
@@ -151,22 +164,22 @@ func (p *plexLink) runScheduled(ctx context.Context, userID int64, username, mod
 	if !ok || !ran || ctx.Err() != nil {
 		return
 	}
-	at := pgtype.Timestamptz{Time: p.now(), Valid: true}
+	at := pgtype.Timestamptz{Time: sc.now(), Valid: true}
 	if err != nil {
-		p.logger.Warn("scheduled sync failed", "error", err)
-		if err := p.queries.RecordFailedSyncPlan(ctx, dbgen.RecordFailedSyncPlanParams{UserID: userID, ComputedAt: at, Trigger: triggerScheduled}); err != nil {
-			p.logger.Error("record failed scheduled sync", "error", err)
+		sc.logger.Warn("scheduled sync failed", "error", err)
+		if err := sc.queries.RecordFailedSyncPlan(ctx, dbgen.RecordFailedSyncPlanParams{UserID: userID, ComputedAt: at, Trigger: triggerScheduled}); err != nil {
+			sc.logger.Error("record failed scheduled sync", "error", err)
 		}
 		return
 	}
 	if mode == scheduleModeApply {
-		p.recordApplied(ctx, userID, applied)
+		sc.recordApplied(ctx, userID, applied)
 	}
 	if applied.retry {
 		return
 	}
-	if err := p.queries.MarkScheduledSyncSucceeded(ctx, dbgen.MarkScheduledSyncSucceededParams{UserID: userID, LastSucceededAt: at}); err != nil {
-		p.logger.Error("mark scheduled sync succeeded", "error", err)
+	if err := sc.queries.MarkScheduledSyncSucceeded(ctx, dbgen.MarkScheduledSyncSucceededParams{UserID: userID, LastSucceededAt: at}); err != nil {
+		sc.logger.Error("mark scheduled sync succeeded", "error", err)
 	}
 }
 
@@ -183,15 +196,15 @@ type appliedRun struct {
 	retry   bool
 }
 
-func (p *plexLink) applyPlan(ctx context.Context, run *runActivity, userID int64, username string, plan syncPlanJSON) appliedRun {
+func (sc *schedule) applyPlan(ctx context.Context, run *runActivity, userID int64, username string, plan syncPlanJSON) appliedRun {
 	out := appliedRun{failed: []failedEntryJSON{}}
-	token, err := p.trackerToken(ctx, userID)
+	token, err := sc.trackers.trackerToken(ctx, userID)
 	if err != nil {
 		if errors.Is(err, errNotAuthorised) {
 			out.notice = noticeNotAuthorised
 			run.finished(len(plan.Changes), 0, 0)
 		} else {
-			p.logger.Error("read tracker token for scheduled sync", "error", err)
+			sc.logger.Error("read tracker token for scheduled sync", "error", err)
 			out.retry = true
 			run.failed(err)
 		}
@@ -207,15 +220,15 @@ func (p *plexLink) applyPlan(ctx context.Context, run *runActivity, userID int64
 		entries[i] = anilist.SaveEntry{MediaID: int(c.AniListID), Status: c.Proposed.Status, Progress: c.Proposed.Progress}
 		titles[c.AniListID] = c.Title
 	}
-	list, _ := p.lists.get(ctx, username, func() ([]anilist.ListEntry, error) { return nil, errListNotCached })
-	results, throttled, err := p.writeEntries(ctx, writeBatch{run: run, userID: userID, trigger: triggerScheduled, token: token, username: username, list: list, entries: entries})
+	list, _ := sc.lists.get(ctx, username, func() ([]anilist.ListEntry, error) { return nil, errListNotCached })
+	results, throttled, err := sc.sync.writeEntries(ctx, writeBatch{run: run, userID: userID, trigger: triggerScheduled, token: token, username: username, list: list, entries: entries})
 	if errors.Is(err, anilist.ErrUnauthorised) {
 		out.notice = noticeNotAuthorised
 		run.finished(len(plan.Changes), 0, 0)
 		return out
 	}
 	if err != nil {
-		p.logger.Warn("scheduled sync write failed", "error", err)
+		sc.logger.Warn("scheduled sync write failed", "error", err)
 		run.failed(err)
 		out.retry = true
 		return out
@@ -234,7 +247,7 @@ func (p *plexLink) applyPlan(ctx context.Context, run *runActivity, userID int64
 	return out
 }
 
-func (p *plexLink) recordApplied(ctx context.Context, userID int64, run appliedRun) {
+func (sc *schedule) recordApplied(ctx context.Context, userID int64, run appliedRun) {
 	mode, outcome := scheduleModeApply, outcomeSucceeded
 	if run.notice != "" {
 		mode = scheduleModeDryRun
@@ -243,11 +256,11 @@ func (p *plexLink) recordApplied(ctx context.Context, userID int64, run appliedR
 		outcome = outcomeFailed
 	}
 	failed, _ := json.Marshal(run.failed)
-	err := p.queries.RecordSyncPlanApplied(ctx, dbgen.RecordSyncPlanAppliedParams{
+	err := sc.queries.RecordSyncPlanApplied(ctx, dbgen.RecordSyncPlanAppliedParams{
 		UserID: userID, Mode: mode, Written: int32(run.written), Failed: failed,
 		Notice: pgtype.Text{String: run.notice, Valid: run.notice != ""}, Outcome: outcome,
 	})
 	if err != nil {
-		p.logger.Error("record applied scheduled sync", "error", err)
+		sc.logger.Error("record applied scheduled sync", "error", err)
 	}
 }
