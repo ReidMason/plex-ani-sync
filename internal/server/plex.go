@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"strconv"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -58,10 +57,10 @@ func (pa *plexAccount) createPIN(w http.ResponseWriter, r *http.Request, _ dbgen
 }
 
 func (pa *plexAccount) pollPIN(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	id, validID := pathID(r)
 	code := r.URL.Query().Get("code")
-	if err != nil || code == "" {
-		http.Error(w, "invalid pin", http.StatusBadRequest)
+	if !validID || code == "" {
+		writeError(w, http.StatusBadRequest, codeInvalidPin)
 		return
 	}
 	token, err := pa.client.CheckPIN(r.Context(), pa.clientID, plex.PIN{ID: id, Code: code})
@@ -135,5 +134,5 @@ func (pa *plexAccount) refreshUsername(ctx context.Context, userID int64, tokenE
 
 func (pa *plexAccount) upstreamError(w http.ResponseWriter, err error) {
 	pa.logger.Warn("plex.tv request failed", "error", err)
-	http.Error(w, "plex.tv request failed", http.StatusBadGateway)
+	writeError(w, http.StatusBadGateway, codePlexUnavailable)
 }

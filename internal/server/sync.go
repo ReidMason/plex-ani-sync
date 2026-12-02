@@ -13,15 +13,16 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ReidMason/plex-ani-sync/internal/anilist"
 	"github.com/ReidMason/plex-ani-sync/internal/db/dbgen"
 )
 
 type skippedJSON struct {
-	Title  string `json:"title"`
-	Status string `json:"status"`
-	Reason string `json:"reason"`
+	Title  string        `json:"title"`
+	Status mappingStatus `json:"status"`
+	Reason string        `json:"reason"`
 }
 
 type syncPlanJSON struct {
@@ -32,9 +33,9 @@ type syncPlanJSON struct {
 type storedPlanJSON struct {
 	syncPlanJSON
 	ComputedAt time.Time         `json:"computedAt"`
-	Trigger    string            `json:"trigger"`
+	Trigger    syncTrigger       `json:"trigger"`
 	Outcome    string            `json:"outcome"`
-	Mode       string            `json:"mode"`
+	Mode       syncMode          `json:"mode"`
 	Written    int               `json:"written"`
 	Failed     []failedEntryJSON `json:"failed"`
 	Notice     string            `json:"notice,omitempty"`
@@ -43,6 +44,7 @@ type storedPlanJSON struct {
 type mediaError struct{ error }
 
 type syncer struct {
+	pool            *pgxpool.Pool
 	plex            *plexAccount
 	trackers        *trackers
 	aniListMetadata *aniListCache
@@ -76,7 +78,7 @@ func (sy *syncer) syncNow(w http.ResponseWriter, r *http.Request, s dbgen.GetSes
 		return
 	}
 	if username == nil {
-		writeError(w, http.StatusConflict, "anilist_not_linked")
+		writeError(w, http.StatusConflict, codeAniListNotLinked)
 		return
 	}
 	plan, ok, err := sy.coordinator.compute(r.Context(), s.UserID, func() (syncPlanJSON, error) {
@@ -85,7 +87,7 @@ func (sy *syncer) syncNow(w http.ResponseWriter, r *http.Request, s dbgen.GetSes
 	var media mediaError
 	switch {
 	case !ok:
-		writeError(w, http.StatusConflict, "sync_in_progress")
+		writeError(w, http.StatusConflict, codeSyncInProgress)
 	case errors.As(err, &media):
 		sy.plex.writeMediaError(w, media.error)
 	case err != nil:
@@ -98,7 +100,7 @@ func (sy *syncer) syncNow(w http.ResponseWriter, r *http.Request, s dbgen.GetSes
 func (sy *syncer) storedPlan(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
 	row, err := sy.queries.GetSyncPlan(r.Context(), s.UserID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "no_plan")
+		writeError(w, http.StatusNotFound, codeNoPlan)
 		return
 	}
 	if err != nil {
@@ -106,8 +108,8 @@ func (sy *syncer) storedPlan(w http.ResponseWriter, r *http.Request, s dbgen.Get
 		return
 	}
 	out := storedPlanJSON{
-		ComputedAt: row.ComputedAt.Time, Trigger: row.Trigger, Outcome: row.Outcome,
-		Mode: row.Mode, Written: int(row.Written), Notice: row.Notice.String,
+		ComputedAt: row.ComputedAt.Time, Trigger: syncTrigger(row.Trigger), Outcome: row.Outcome,
+		Mode: syncMode(row.Mode), Written: int(row.Written), Notice: row.Notice.String,
 	}
 	err = json.Unmarshal(row.Plan, &out.syncPlanJSON)
 	if err == nil {
@@ -120,7 +122,7 @@ func (sy *syncer) storedPlan(w http.ResponseWriter, r *http.Request, s dbgen.Get
 	writeJSON(w, out)
 }
 
-func (sy *syncer) runSync(ctx context.Context, userID int64, username, trigger string) (plan syncPlanJSON, err error) {
+func (sy *syncer) runSync(ctx context.Context, userID int64, username string, trigger syncTrigger) (plan syncPlanJSON, err error) {
 	run := sy.activity.begin(userID, trigger, scheduleModeDryRun)
 	plan, err = sy.computeSyncPlan(ctx, run, userID, username, trigger, scheduleModeDryRun)
 	if err != nil {
@@ -131,15 +133,15 @@ func (sy *syncer) runSync(ctx context.Context, userID int64, username, trigger s
 	return plan, nil
 }
 
-func (sy *syncer) computeSyncPlan(ctx context.Context, run *runActivity, userID int64, username, trigger, mode string) (plan syncPlanJSON, err error) {
+func (sy *syncer) computeSyncPlan(ctx context.Context, run *runActivity, userID int64, username string, trigger syncTrigger, mode syncMode) (plan syncPlanJSON, err error) {
 	run.readingPlex()
 	shows, lookup, err := sy.userShows(ctx, userID)
 	if err != nil {
 		return syncPlanJSON{}, mediaError{err}
 	}
 	run.readingAniList()
-	sy.lists.invalidate(ctx, username)
-	list, err := sy.lists.get(ctx, username, func() ([]anilist.ListEntry, error) {
+	sy.lists.invalidate(ctx, aniListListKey(username))
+	list, err := sy.lists.get(ctx, aniListListKey(username), func() ([]anilist.ListEntry, error) {
 		return sy.aniListClient.UserList(ctx, username)
 	})
 	if err != nil {
@@ -195,13 +197,13 @@ func (sy *syncer) planFor(ctx context.Context, shows []show, lookup mediaLookup,
 	return plan
 }
 
-func (sy *syncer) storePlan(ctx context.Context, userID int64, plan syncPlanJSON, trigger, mode string) error {
+func (sy *syncer) storePlan(ctx context.Context, userID int64, plan syncPlanJSON, trigger syncTrigger, mode syncMode) error {
 	raw, err := json.Marshal(plan)
 	if err != nil {
 		return err
 	}
 	return sy.queries.UpsertSyncPlan(ctx, dbgen.UpsertSyncPlanParams{
-		UserID: userID, Plan: raw, ComputedAt: pgtype.Timestamptz{Time: sy.now(), Valid: true}, Trigger: trigger, Outcome: outcomeSucceeded, Mode: mode,
+		UserID: userID, Plan: raw, ComputedAt: pgtype.Timestamptz{Time: sy.now(), Valid: true}, Trigger: string(trigger), Outcome: string(outcomeSucceeded), Mode: string(mode),
 	})
 }
 

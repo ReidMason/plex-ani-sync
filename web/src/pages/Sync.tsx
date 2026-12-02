@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useReducer, useState } from "react";
 
 import {
   type ApplyResult,
@@ -74,12 +74,51 @@ function State({ state, proposed }: { state: Change["current"]; proposed?: boole
   );
 }
 
+interface PlanState {
+  outcomes: Record<number, ApplyResult>;
+  selected: Set<number>;
+  retryAt: Date | null;
+}
+
+type PlanAction =
+  | { type: "toggle"; id: number }
+  | { type: "select"; ids: number[] }
+  | { type: "applied"; results: ApplyResult[]; until?: string };
+
+function planReducer(state: PlanState, action: PlanAction): PlanState {
+  switch (action.type) {
+    case "toggle": {
+      const selected = new Set(state.selected);
+      if (!selected.delete(action.id)) selected.add(action.id);
+      return { ...state, selected };
+    }
+    case "select":
+      return { ...state, selected: new Set(action.ids) };
+    case "applied": {
+      const outcomes = { ...state.outcomes };
+      const selected = new Set(state.selected);
+      for (const r of action.results) {
+        outcomes[r.anilistId] = r;
+        if (r.result !== "not_attempted") selected.delete(r.anilistId);
+      }
+      return { outcomes, selected, retryAt: action.until ? new Date(action.until) : null };
+    }
+  }
+}
+
 function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; authorised: boolean; needsAuthorisation: boolean }) {
-  const [outcomes, setOutcomes] = useState<Record<number, ApplyResult>>({});
-  const [busy, setBusy] = useState(false);
-  const [selected, setSelected] = useState<Set<number>>(new Set());
-  const [error, setError] = useState<string | null>(null);
-  const [retryAt, setRetryAt] = useState<Date | null>(null);
+  const [{ outcomes, selected, retryAt }, dispatch] = useReducer(planReducer, {
+    outcomes: {},
+    selected: new Set<number>(),
+    retryAt: null,
+  });
+  const apply = useMutation({
+    mutationFn: (targets: Change[]) =>
+      applySync(targets.map((c) => ({ anilistId: c.anilistId, status: c.proposed.status, progress: c.proposed.progress }))),
+    onSuccess: ({ results, until }) => dispatch({ type: "applied", results, until }),
+  });
+  const busy = apply.isPending;
+  const error = apply.error?.message ?? null;
   const [query, setQuery] = useState("");
   const matches = (title: string) => title.toLowerCase().includes(query.trim().toLowerCase());
   const [listing, setListing] = useState<"all" | "new" | "existing">("all");
@@ -98,40 +137,15 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
   const allSelected = changes.length > 0 && selectedCount === changes.length;
 
   function toggle(id: number) {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
+    dispatch({ type: "toggle", id });
   }
 
   function toggleAll() {
-    setSelected(allSelected ? new Set() : new Set(changes.map((c) => c.anilistId)));
+    dispatch({ type: "select", ids: allSelected ? [] : changes.map((c) => c.anilistId) });
   }
 
-  async function sync(targets: Change[]) {
-    setBusy(true);
-    setError(null);
-    try {
-      const { results, until } = await applySync(
-        targets.map((c) => ({ anilistId: c.anilistId, status: c.proposed.status, progress: c.proposed.progress })),
-      );
-      setRetryAt(until ? new Date(until) : null);
-      setOutcomes((prev) => {
-        const next = { ...prev };
-        for (const r of results) next[r.anilistId] = r;
-        return next;
-      });
-      setSelected((prev) => {
-        const next = new Set(prev);
-        for (const r of results) if (r.result !== "not_attempted") next.delete(r.anilistId);
-        return next;
-      });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Sync failed");
-    } finally {
-      setBusy(false);
-    }
+  function sync(targets: Change[]) {
+    apply.mutate(targets);
   }
 
   return (

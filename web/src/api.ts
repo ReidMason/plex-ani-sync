@@ -62,48 +62,72 @@ const addServerErrors: Record<string, string> = {
   plex_not_linked: "Sign in to Plex first",
 };
 
-async function fetchMe(): Promise<Me> {
-  const res = await fetch("/api/me");
-  if (res.status === 401) throw new Unauthenticated();
-  if (!res.ok) throw new Error(`current user failed: ${res.status}`);
-  return res.json();
+interface RequestOptions {
+  method?: string;
+  body?: unknown;
+  signal?: AbortSignal;
+  failure: string;
+  explain?: (res: Response) => Promise<Error>;
 }
 
-async function fetchMediaSources(): Promise<MediaSource[]> {
-  const res = await fetch("/api/media-sources");
-  if (!res.ok) throw new Error(`listing media sources failed: ${res.status}`);
-  return res.json();
+async function request(url: string, { method, body, signal, failure, explain }: RequestOptions): Promise<Response> {
+  const res = await fetch(url, {
+    method,
+    signal,
+    ...(body !== undefined && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+  });
+  if (res.ok) return res;
+  throw explain ? await explain(res) : new Error(`${failure} (${res.status})`);
+}
+
+async function requestJSON<T>(url: string, options: RequestOptions): Promise<T> {
+  return (await request(url, options)).json();
+}
+
+function explainWith(errors: Record<string, string>, failure: string, { throttled = false } = {}) {
+  return async (res: Response) => {
+    const body = await res.json().catch(() => ({ error: "" }));
+    if (throttled && body.error === "throttled") return new Error(`AniList is busy. Try again at ${new Date(body.until).toLocaleTimeString()}`);
+    return new Error(errors[body.error] ?? `${failure} (${res.status})`);
+  };
+}
+
+async function fetchMe(): Promise<Me> {
+  const failure = "Current user failed";
+  return requestJSON("/api/me", {
+    failure,
+    explain: async (res) => (res.status === 401 ? new Unauthenticated() : new Error(`${failure} (${res.status})`)),
+  });
+}
+
+function fetchMediaSources(): Promise<MediaSource[]> {
+  return requestJSON("/api/media-sources", { failure: "Listing media sources failed" });
 }
 
 export async function removeMediaSource(id: number): Promise<void> {
-  const res = await fetch(`/api/media-sources/${id}`, { method: "DELETE" });
-  if (!res.ok) throw new Error(`Removing the server failed (${res.status})`);
+  await request(`/api/media-sources/${id}`, { method: "DELETE", failure: "Removing the server failed" });
 }
 
-export async function addMediaSource(url: string): Promise<MediaSource> {
-  const res = await fetch("/api/media-sources", {
+export function addMediaSource(url: string): Promise<MediaSource> {
+  return requestJSON("/api/media-sources", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ url }),
+    body: { url },
+    failure: "Adding the server failed",
+    explain: explainWith(addServerErrors, "Adding the server failed"),
   });
-  if (res.ok) return res.json();
-  const { error } = await res.json().catch(() => ({ error: "" }));
-  throw new Error(addServerErrors[error] ?? `Adding the server failed (${res.status})`);
 }
 
-export async function createPin(): Promise<Pin> {
-  const res = await fetch("/api/plex/pins", { method: "POST" });
-  if (!res.ok) throw new Error(`creating plex pin failed: ${res.status}`);
-  return res.json();
+export function createPin(): Promise<Pin> {
+  return requestJSON("/api/plex/pins", { method: "POST", failure: "Creating the Plex pin failed" });
 }
 
 export async function pollPin(pin: Pin, signal: AbortSignal): Promise<"pending" | "linked"> {
-  const res = await fetch(`/api/plex/pins/${pin.id}/poll?code=${encodeURIComponent(pin.code)}`, {
+  const body = await requestJSON<{ status: "pending" | "linked" }>(`/api/plex/pins/${pin.id}/poll?code=${encodeURIComponent(pin.code)}`, {
     method: "POST",
     signal,
+    failure: "Polling the Plex pin failed",
   });
-  if (!res.ok) throw new Error(`polling plex pin failed: ${res.status}`);
-  return (await res.json()).status;
+  return body.status;
 }
 
 const aniListErrors: Record<string, string> = {
@@ -114,20 +138,16 @@ const aniListErrors: Record<string, string> = {
 };
 
 export async function linkAniList(username: string): Promise<void> {
-  const res = await fetch("/api/trackers/anilist", {
+  await request("/api/trackers/anilist", {
     method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username }),
+    body: { username },
+    failure: "Linking AniList failed",
+    explain: explainWith(aniListErrors, "Linking AniList failed", { throttled: true }),
   });
-  if (res.ok) return;
-  const body = await res.json().catch(() => ({ error: "" }));
-  if (body.error === "throttled") throw new Error(`AniList is busy. Try again at ${new Date(body.until).toLocaleTimeString()}`);
-  throw new Error(aniListErrors[body.error] ?? `Linking AniList failed (${res.status})`);
 }
 
 export async function unlinkAniList(): Promise<void> {
-  const res = await fetch("/api/trackers/anilist", { method: "DELETE" });
-  if (!res.ok) throw new Error(`Removing AniList failed (${res.status})`);
+  await request("/api/trackers/anilist", { method: "DELETE", failure: "Removing AniList failed" });
 }
 
 export type AniListStatus = { username: string | null; authorised: boolean; authorisationAvailable: boolean; previousUsername: string | null };
@@ -135,11 +155,7 @@ export type AniListStatus = { username: string | null; authorised: boolean; auth
 export function useAniListStatus() {
   return useQuery({
     queryKey: ["anilist"],
-    queryFn: async (): Promise<AniListStatus> => {
-      const res = await fetch("/api/trackers/anilist");
-      if (!res.ok) throw new Error(`Could not load AniList (${res.status})`);
-      return res.json();
-    },
+    queryFn: (): Promise<AniListStatus> => requestJSON("/api/trackers/anilist", { failure: "Could not load AniList" }),
   });
 }
 
@@ -154,11 +170,7 @@ export interface DiscoveredServer {
 export function useDiscoveredServers() {
   return useQuery({
     queryKey: ["discovered-servers"],
-    queryFn: async (): Promise<DiscoveredServer[]> => {
-      const res = await fetch("/api/plex/servers");
-      if (!res.ok) throw new Error(`Could not list Plex servers (${res.status})`);
-      return res.json();
-    },
+    queryFn: (): Promise<DiscoveredServer[]> => requestJSON("/api/plex/servers", { failure: "Could not list Plex servers" }),
     retry: false,
   });
 }
@@ -175,15 +187,12 @@ export function plexIsLinked(me: Me): boolean {
   return !!me.plex && !me.plex.needsReSignIn;
 }
 
+function fetchLibraries(mediaSourceId: number): Promise<Library[]> {
+  return requestJSON(`/api/media-sources/${mediaSourceId}/libraries`, { failure: "Could not load libraries" });
+}
+
 export function useLibraries(mediaSourceId: number) {
-  return useQuery({
-    queryKey: ["libraries", mediaSourceId],
-    queryFn: async (): Promise<Library[]> => {
-      const res = await fetch(`/api/media-sources/${mediaSourceId}/libraries`);
-      if (!res.ok) throw new Error(`Could not load libraries (${res.status})`);
-      return res.json();
-    },
-  });
+  return useQuery({ queryKey: ["libraries", mediaSourceId], queryFn: () => fetchLibraries(mediaSourceId) });
 }
 
 export function useHasAnimeLibraries(): boolean | undefined {
@@ -191,11 +200,7 @@ export function useHasAnimeLibraries(): boolean | undefined {
   const libraries = useQueries({
     queries: (sources.data ?? []).map((source) => ({
       queryKey: ["libraries", source.id],
-      queryFn: async (): Promise<Library[]> => {
-        const res = await fetch(`/api/media-sources/${source.id}/libraries`);
-        if (!res.ok) throw new Error(`Could not load libraries (${res.status})`);
-        return res.json();
-      },
+      queryFn: () => fetchLibraries(source.id),
     })),
   });
   if (!sources.isSuccess || libraries.some((q) => !q.isSuccess)) return undefined;
@@ -203,22 +208,17 @@ export function useHasAnimeLibraries(): boolean | undefined {
 }
 
 export async function setAnimeLibraries(mediaSourceId: number, keys: string[]): Promise<void> {
-  const res = await fetch(`/api/media-sources/${mediaSourceId}/anime-libraries`, {
+  await request(`/api/media-sources/${mediaSourceId}/anime-libraries`, {
     method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ keys }),
+    body: { keys },
+    failure: "Saving libraries failed",
   });
-  if (!res.ok) throw new Error(`Saving libraries failed (${res.status})`);
 }
 
 export function useAnime() {
   return useQuery({
     queryKey: ["anime"],
-    queryFn: async (): Promise<AnimeShow[]> => {
-      const res = await fetch("/api/anime");
-      if (!res.ok) throw new Error(`Could not load anime (${res.status})`);
-      return res.json();
-    },
+    queryFn: (): Promise<AnimeShow[]> => requestJSON("/api/anime", { failure: "Could not load anime" }),
   });
 }
 
@@ -269,12 +269,12 @@ const syncErrors: Record<string, string> = {
   anilist_unavailable: "Could not reach AniList. Try again shortly",
 };
 
-export async function syncNow(): Promise<SyncPlan> {
-  const res = await fetch("/api/sync", { method: "POST" });
-  if (res.ok) return res.json();
-  const body = await res.json().catch(() => ({ error: "" }));
-  if (body.error === "throttled") throw new Error(`AniList is busy. Try again at ${new Date(body.until).toLocaleTimeString()}`);
-  throw new Error(syncErrors[body.error] ?? `Sync failed (${res.status})`);
+export function syncNow(): Promise<SyncPlan> {
+  return requestJSON("/api/sync", {
+    method: "POST",
+    failure: "Sync failed",
+    explain: explainWith(syncErrors, "Sync failed", { throttled: true }),
+  });
 }
 
 export interface ApplyItem {
@@ -297,15 +297,13 @@ const applyErrors: Record<string, string> = {
   invalid_items: "Nothing valid to sync",
 };
 
-export async function applySync(items: ApplyItem[]): Promise<{ results: ApplyResult[]; until?: string }> {
-  const res = await fetch("/api/sync/apply", {
+export function applySync(items: ApplyItem[]): Promise<{ results: ApplyResult[]; until?: string }> {
+  return requestJSON("/api/sync/apply", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ items }),
+    body: { items },
+    failure: "Sync failed",
+    explain: explainWith(applyErrors, "Sync failed"),
   });
-  if (res.ok) return res.json();
-  const body = await res.json().catch(() => ({ error: "" }));
-  throw new Error(applyErrors[body.error] ?? `Sync failed (${res.status})`);
 }
 
 interface AuditState {
@@ -327,11 +325,7 @@ export interface AuditRecord {
 export function useAuditRecords() {
   return useQuery({
     queryKey: ["audit-records"],
-    queryFn: async (): Promise<AuditRecord[]> => {
-      const res = await fetch("/api/audit-records");
-      if (!res.ok) throw new Error(`listing audit records failed: ${res.status}`);
-      return res.json();
-    },
+    queryFn: (): Promise<AuditRecord[]> => requestJSON("/api/audit-records", { failure: "Listing audit records failed" }),
   });
 }
 
@@ -341,21 +335,12 @@ export type Schedule = { enabled: boolean; mode: ScheduleMode; timezone: string;
 export function useSchedule() {
   return useQuery({
     queryKey: ["schedule"],
-    queryFn: async (): Promise<Schedule> => {
-      const res = await fetch("/api/schedule");
-      if (!res.ok) throw new Error(`Could not load the schedule (${res.status})`);
-      return res.json();
-    },
+    queryFn: (): Promise<Schedule> => requestJSON("/api/schedule", { failure: "Could not load the schedule" }),
   });
 }
 
 export async function saveSchedule(enabled: boolean, mode: ScheduleMode): Promise<void> {
-  const res = await fetch("/api/schedule", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ enabled, mode }),
-  });
-  if (!res.ok) throw new Error(`Saving the schedule failed (${res.status})`);
+  await request("/api/schedule", { method: "PUT", body: { enabled, mode }, failure: "Saving the schedule failed" });
 }
 
 export interface ActivityEvent {
@@ -400,6 +385,5 @@ const maintenanceRequests: Record<MaintenanceAction, { method: string; url: stri
 
 export async function runMaintenance(action: MaintenanceAction): Promise<void> {
   const { method, url, failure } = maintenanceRequests[action];
-  const res = await fetch(url, { method });
-  if (!res.ok) throw new Error(`${failure} (${res.status})`);
+  await request(url, { method, failure });
 }

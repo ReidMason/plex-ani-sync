@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"sync"
 	"time"
@@ -12,6 +13,8 @@ import (
 	"github.com/ReidMason/plex-ani-sync/internal/anilist"
 	"github.com/ReidMason/plex-ani-sync/internal/db/dbgen"
 )
+
+type activityReason string
 
 const (
 	eventStarted        = "started"
@@ -22,13 +25,13 @@ const (
 	eventFinished       = "finished"
 	eventFailed         = "failed"
 
-	reasonThrottled          = "throttled"
-	reasonUserNotFound       = "user_not_found"
-	reasonPrivateList        = "private_list"
-	reasonNotAuthorised      = "anilist_not_authorised"
-	reasonPlexUnavailable    = "plex_unavailable"
-	reasonAniListUnavailable = "anilist_unavailable"
-	reasonInternal           = "internal_error"
+	reasonThrottled          = activityReason(codeThrottled)
+	reasonUserNotFound       = activityReason(codeUserNotFound)
+	reasonPrivateList        = activityReason(codePrivateList)
+	reasonNotAuthorised      = activityReason(codeNotAuthorised)
+	reasonPlexUnavailable    = activityReason(codePlexUnavailable)
+	reasonAniListUnavailable = activityReason(codeAniListUnavailable)
+	reasonInternal           = activityReason(codeInternal)
 
 	subscriberBuffer = 256
 )
@@ -36,8 +39,8 @@ const (
 type activityEvent struct {
 	Type      string      `json:"type"`
 	At        time.Time   `json:"at"`
-	Trigger   string      `json:"trigger,omitempty"`
-	Mode      string      `json:"mode,omitempty"`
+	Trigger   syncTrigger `json:"trigger,omitempty"`
+	Mode      syncMode    `json:"mode,omitempty"`
 	AniListID int64       `json:"anilistId,omitempty"`
 	Title     string      `json:"title,omitempty"`
 	Before    *auditState `json:"before,omitempty"`
@@ -71,7 +74,7 @@ type runActivity struct {
 	userID int64
 }
 
-func (a *activityPublisher) begin(userID int64, trigger, mode string) *runActivity {
+func (a *activityPublisher) begin(userID int64, trigger syncTrigger, mode syncMode) *runActivity {
 	a.mu.Lock()
 	u := a.user(userID)
 	u.current, u.running = nil, true
@@ -99,7 +102,7 @@ func (r *runActivity) finished(changes, written, failed int) {
 
 func (r *runActivity) failed(err error) {
 	reason, until := activityFailure(err)
-	r.emit(activityEvent{Type: eventFailed, Reason: reason, Until: until})
+	r.emit(activityEvent{Type: eventFailed, Reason: string(reason), Until: until})
 	r.end()
 }
 
@@ -155,7 +158,7 @@ func (a *activityPublisher) subscribe(userID int64) (replay []activityEvent, liv
 	}
 }
 
-func (sy *syncer) reportChanges(ctx context.Context, run *runActivity, userID int64, changes []auditChange, results []applyResult, runErr error) {
+func (sy *syncer) reportChanges(ctx context.Context, run *runActivity, changes []auditChange, results []applyResult, planTitles map[int64]string, runErr error) {
 	ids := make([]int, len(changes))
 	for i, c := range changes {
 		ids[i] = int(c.AniListID)
@@ -165,14 +168,7 @@ func (sy *syncer) reportChanges(ctx context.Context, run *runActivity, userID in
 	for id, m := range cached {
 		titles[int64(id)] = mediaTitle(m)
 	}
-	if row, err := sy.queries.GetSyncPlan(ctx, userID); err == nil {
-		var plan syncPlanJSON
-		if json.Unmarshal(row.Plan, &plan) == nil {
-			for _, c := range plan.Changes {
-				titles[c.AniListID] = c.Title
-			}
-		}
-	}
+	maps.Copy(titles, planTitles)
 	written, failed := 0, 0
 	for i, c := range changes {
 		title := titles[c.AniListID]
@@ -192,7 +188,7 @@ func (sy *syncer) reportChanges(ctx context.Context, run *runActivity, userID in
 	run.finished(len(changes), written, failed)
 }
 
-func activityFailure(err error) (string, *time.Time) {
+func activityFailure(err error) (activityReason, *time.Time) {
 	var throttled *anilist.ThrottledError
 	var media mediaError
 	switch {
@@ -221,7 +217,7 @@ func (sy *syncer) registerActivity(mux *http.ServeMux, a *auth) {
 func (sy *syncer) streamActivity(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		writeError(w, http.StatusInternalServerError, codeStreamingUnsupported)
 		return
 	}
 	replay, live, cancel := sy.activity.subscribe(s.UserID)

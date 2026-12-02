@@ -21,6 +21,19 @@ func newRunCoordinator() *runCoordinator {
 	return &runCoordinator{active: map[int64]*activeRun{}}
 }
 
+// tryCompute runs fn only when no run is active for the User; ok=false means one already is.
+func (c *runCoordinator) tryCompute(userID int64, fn func() (syncPlanJSON, error)) (plan syncPlanJSON, ok bool, err error) {
+	c.mu.Lock()
+	if _, busy := c.active[userID]; busy {
+		c.mu.Unlock()
+		return syncPlanJSON{}, false, nil
+	}
+	run := &activeRun{done: make(chan struct{})}
+	c.active[userID] = run
+	c.mu.Unlock()
+	return c.execute(userID, run, fn)
+}
+
 // compute joins a plan already being computed for the User, waiting only until ctx ends; false means a Sync is writing.
 func (c *runCoordinator) compute(ctx context.Context, userID int64, fn func() (syncPlanJSON, error)) (syncPlanJSON, bool, error) {
 	c.mu.Lock()
@@ -39,7 +52,10 @@ func (c *runCoordinator) compute(ctx context.Context, userID int64, fn func() (s
 	run := &activeRun{done: make(chan struct{})}
 	c.active[userID] = run
 	c.mu.Unlock()
+	return c.execute(userID, run, fn)
+}
 
+func (c *runCoordinator) execute(userID int64, run *activeRun, fn func() (syncPlanJSON, error)) (syncPlanJSON, bool, error) {
 	defer func() {
 		c.mu.Lock()
 		delete(c.active, userID)

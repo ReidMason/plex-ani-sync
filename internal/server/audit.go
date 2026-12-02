@@ -11,12 +11,14 @@ import (
 	"github.com/ReidMason/plex-ani-sync/internal/db/dbgen"
 )
 
-const (
-	triggerManual = "manual"
+type auditOutcome string
 
-	outcomeSucceeded    = "succeeded"
-	outcomeFailed       = "failed"
-	outcomeNotAttempted = "not_attempted"
+const (
+	triggerManual syncTrigger = "manual"
+
+	outcomeSucceeded    auditOutcome = "succeeded"
+	outcomeFailed       auditOutcome = "failed"
+	outcomeNotAttempted auditOutcome = "not_attempted"
 )
 
 type auditState struct {
@@ -29,35 +31,48 @@ type auditChange struct {
 	AniListID int64
 	Before    *auditState
 	After     auditState
-	Outcome   string
+	Outcome   auditOutcome
 }
 
 type auditRecordJSON struct {
-	ID        int64       `json:"id"`
-	AniListID int64       `json:"anilistId"`
-	Title     string      `json:"title"`
-	Trigger   string      `json:"trigger"`
-	CreatedAt time.Time   `json:"createdAt"`
-	Before    *auditState `json:"before"`
-	After     auditState  `json:"after"`
-	Outcome   string      `json:"outcome"`
+	ID        int64        `json:"id"`
+	AniListID int64        `json:"anilistId"`
+	Title     string       `json:"title"`
+	Trigger   string       `json:"trigger"`
+	CreatedAt time.Time    `json:"createdAt"`
+	Before    *auditState  `json:"before"`
+	After     auditState   `json:"after"`
+	Outcome   auditOutcome `json:"outcome"`
 }
 
-func (sy *syncer) recordAudit(ctx context.Context, userID int64, trigger string, changes []auditChange) {
+func (sy *syncer) recordAudit(ctx context.Context, userID int64, trigger syncTrigger, changes []auditChange) {
+	if err := sy.insertAuditRecords(ctx, userID, trigger, changes); err != nil {
+		sy.logger.Error("could not record audit records", "error", err, "user", userID)
+	}
+}
+
+func (sy *syncer) insertAuditRecords(ctx context.Context, userID int64, trigger syncTrigger, changes []auditChange) error {
+	tx, err := sy.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := sy.queries.WithTx(tx)
 	now := pgtype.Timestamptz{Time: sy.now(), Valid: true}
 	for _, c := range changes {
 		params := dbgen.InsertAuditRecordParams{
-			UserID: userID, CreatedAt: now, Trigger: trigger, AnilistID: c.AniListID,
-			AfterStatus: c.After.Status, AfterProgress: int32(c.After.Progress), Outcome: c.Outcome,
+			UserID: userID, CreatedAt: now, Trigger: string(trigger), AnilistID: c.AniListID,
+			AfterStatus: c.After.Status, AfterProgress: int32(c.After.Progress), Outcome: string(c.Outcome),
 		}
 		if c.Before != nil {
 			params.BeforeStatus = pgtype.Text{String: c.Before.Status, Valid: true}
 			params.BeforeProgress = pgtype.Int4{Int32: int32(c.Before.Progress), Valid: true}
 		}
-		if err := sy.queries.InsertAuditRecord(ctx, params); err != nil {
-			sy.logger.Error("could not record audit record", "error", err, "user", userID, "anilist_id", c.AniListID)
+		if err := q.InsertAuditRecord(ctx, params); err != nil {
+			return err
 		}
 	}
+	return tx.Commit(ctx)
 }
 
 func auditStatesBefore(list []anilist.ListEntry) map[int64]auditState {
@@ -88,7 +103,7 @@ func (sy *syncer) listAuditRecords(w http.ResponseWriter, r *http.Request, s dbg
 		out[i] = auditRecordJSON{
 			ID: row.ID, AniListID: row.AnilistID, Title: mediaTitle(titles[int(row.AnilistID)]), Trigger: row.Trigger,
 			CreatedAt: row.CreatedAt.Time.UTC(),
-			After:     auditState{Status: row.AfterStatus, Progress: int(row.AfterProgress)}, Outcome: row.Outcome,
+			After:     auditState{Status: row.AfterStatus, Progress: int(row.AfterProgress)}, Outcome: auditOutcome(row.Outcome),
 		}
 		if row.BeforeStatus.Valid {
 			out[i].Before = &auditState{Status: row.BeforeStatus.String, Progress: int(row.BeforeProgress.Int32)}

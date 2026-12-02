@@ -7,6 +7,7 @@ import (
 
 const (
 	listStatusWatching  = "CURRENT"
+	listStatusPlanning  = "PLANNING"
 	listStatusCompleted = "COMPLETED"
 	listStatusRepeating = "REPEATING"
 	listStatusPaused    = "PAUSED"

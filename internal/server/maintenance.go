@@ -32,7 +32,7 @@ func (sy *syncer) clearSyncCaches(w http.ResponseWriter, r *http.Request, _ dbge
 func (sy *syncer) refreshMappingDataset(w http.ResponseWriter, r *http.Request, _ dbgen.GetSessionUserRow) {
 	if err := sy.datasets.refresh(r.Context()); err != nil {
 		sy.logger.Warn("could not refresh mapping dataset", "error", err)
-		writeError(w, http.StatusBadGateway, "dataset_unavailable")
+		writeError(w, http.StatusBadGateway, codeDatasetUnavailable)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

@@ -45,7 +45,7 @@ type uncoveredJSON struct {
 type showJSON struct {
 	MediaSourceID int64             `json:"mediaSourceId"`
 	Title         string            `json:"title"`
-	Status        string            `json:"status"`
+	Status        mappingStatus     `json:"status"`
 	Reason        string            `json:"reason"`
 	ExternalIDs   map[string]string `json:"externalIds"`
 	Mappings      []mappingJSON     `json:"mappings"`
@@ -173,7 +173,7 @@ func (sy *syncer) listShows(ctx context.Context, sel selection, token string) ([
 	g, gctx := errgroup.WithContext(ctx)
 	for i, key := range keys {
 		g.Go(func() (err error) {
-			perLibrary[i], err = sy.shows.get(gctx, sel.sourceID, key, func() ([]media.Show, error) {
+			perLibrary[i], err = sy.shows.get(gctx, showsKey(sel.sourceID, key), func() ([]media.Show, error) {
 				return sy.plex.sources[mediaKind(sel.kind)].Shows(gctx, conn, key)
 			})
 			return err

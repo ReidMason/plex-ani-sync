@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"strconv"
 
 	"github.com/jackc/pgx/v5"
 
@@ -34,9 +33,9 @@ func (pa *plexAccount) registerMediaSources(mux *http.ServeMux, a *auth) {
 }
 
 func (pa *plexAccount) removeMediaSource(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
-		http.NotFound(w, r)
+	id, ok := pathID(r)
+	if !ok {
+		writeError(w, http.StatusNotFound, codeNotFound)
 		return
 	}
 	n, err := pa.queries.DeleteMediaSource(r.Context(), dbgen.DeleteMediaSourceParams{ID: id, UserID: s.UserID})
@@ -45,7 +44,7 @@ func (pa *plexAccount) removeMediaSource(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	if n == 0 {
-		http.NotFound(w, r)
+		writeError(w, http.StatusNotFound, codeNotFound)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -68,12 +67,12 @@ func (pa *plexAccount) addMediaSource(w http.ResponseWriter, r *http.Request, s 
 	var in struct {
 		URL string `json:"url"`
 	}
-	if !decodeJSON(w, r, &in, maxSmallBodyBytes, "invalid_url") {
+	if !decodeJSON(w, r, &in, maxSmallBodyBytes, codeInvalidURL) {
 		return
 	}
 	serverURL, err := plex.NormalizeServerURL(in.URL)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_url")
+		writeError(w, http.StatusBadRequest, codeInvalidURL)
 		return
 	}
 	token, err := pa.accountToken(r.Context(), s.UserID)
@@ -83,14 +82,14 @@ func (pa *plexAccount) addMediaSource(w http.ResponseWriter, r *http.Request, s 
 	}
 	switch err := pa.server.CheckAccess(r.Context(), pa.clientID, serverURL, token); {
 	case errors.Is(err, plex.ErrUnreachable):
-		writeError(w, http.StatusBadGateway, "unreachable")
+		writeError(w, http.StatusBadGateway, codeUnreachable)
 		return
 	case errors.Is(err, plex.ErrNotPlexServer):
 		pa.logger.Warn("plex returned an unexpected response", "error", err)
-		writeError(w, http.StatusUnprocessableEntity, "not_plex_server")
+		writeError(w, http.StatusUnprocessableEntity, codeNotPlexServer)
 		return
 	case errors.Is(err, plex.ErrNoAccess):
-		writeError(w, http.StatusForbidden, "no_access")
+		writeError(w, http.StatusForbidden, codeNoAccess)
 		return
 	case err != nil:
 		internalError(w, pa.logger, err)
@@ -98,7 +97,7 @@ func (pa *plexAccount) addMediaSource(w http.ResponseWriter, r *http.Request, s 
 	}
 	row, err := pa.queries.InsertMediaSource(r.Context(), dbgen.InsertMediaSourceParams{UserID: s.UserID, Url: serverURL, Kind: string(mediaKindPlex)})
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusConflict, "already_added")
+		writeError(w, http.StatusConflict, codeAlreadyAdded)
 		return
 	}
 	if err != nil {
@@ -150,7 +149,7 @@ func (pa *plexAccount) selectAnimeLibraries(w http.ResponseWriter, r *http.Reque
 	var in struct {
 		Keys []string `json:"keys"`
 	}
-	if !decodeJSON(w, r, &in, maxMediumBodyBytes, "invalid_body") {
+	if !decodeJSON(w, r, &in, maxMediumBodyBytes, codeInvalidBody) {
 		return
 	}
 	src, libs, ok := pa.loadLibraries(w, r, s)
@@ -159,7 +158,7 @@ func (pa *plexAccount) selectAnimeLibraries(w http.ResponseWriter, r *http.Reque
 	}
 	for _, k := range in.Keys {
 		if !slices.ContainsFunc(libs, func(l media.Library) bool { return l.Key == k }) {
-			writeError(w, http.StatusUnprocessableEntity, "unknown_library")
+			writeError(w, http.StatusUnprocessableEntity, codeUnknownLibrary)
 			return
 		}
 	}
@@ -188,14 +187,14 @@ func (pa *plexAccount) replaceAnimeLibraries(ctx context.Context, sourceID int64
 
 // loadLibraries writes the error response itself and reports ok=false when it cannot return the libraries.
 func (pa *plexAccount) loadLibraries(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) (dbgen.GetMediaSourceRow, []media.Library, bool) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
-		http.NotFound(w, r)
+	id, ok := pathID(r)
+	if !ok {
+		writeError(w, http.StatusNotFound, codeNotFound)
 		return dbgen.GetMediaSourceRow{}, nil, false
 	}
 	src, err := pa.queries.GetMediaSource(r.Context(), dbgen.GetMediaSourceParams{ID: id, UserID: s.UserID})
 	if errors.Is(err, pgx.ErrNoRows) {
-		http.NotFound(w, r)
+		writeError(w, http.StatusNotFound, codeNotFound)
 		return src, nil, false
 	}
 	if err != nil {
@@ -226,14 +225,14 @@ func (pa *plexAccount) librariesOf(ctx context.Context, kind string, c media.Con
 func (pa *plexAccount) writeMediaError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, errPlexNotLinked):
-		writeError(w, http.StatusConflict, "plex_not_linked")
+		writeError(w, http.StatusConflict, codePlexNotLinked)
 	case errors.Is(err, media.ErrUnreachable):
-		writeError(w, http.StatusBadGateway, "unreachable")
+		writeError(w, http.StatusBadGateway, codeUnreachable)
 	case errors.Is(err, media.ErrNoAccess):
-		writeError(w, http.StatusForbidden, "no_access")
+		writeError(w, http.StatusForbidden, codeNoAccess)
 	case errors.Is(err, plex.ErrNotPlexServer):
 		pa.logger.Warn("plex returned an unexpected response", "error", err)
-		writeError(w, http.StatusUnprocessableEntity, "not_plex_server")
+		writeError(w, http.StatusUnprocessableEntity, codeNotPlexServer)
 	default:
 		internalError(w, pa.logger, err)
 	}
