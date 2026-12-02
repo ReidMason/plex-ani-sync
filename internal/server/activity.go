@@ -13,6 +13,8 @@ import (
 	"github.com/ReidMason/plex-ani-sync/internal/db/dbgen"
 )
 
+type activityReason string
+
 const (
 	eventStarted        = "started"
 	eventReadingPlex    = "reading_plex"
@@ -22,13 +24,13 @@ const (
 	eventFinished       = "finished"
 	eventFailed         = "failed"
 
-	reasonThrottled          = "throttled"
-	reasonUserNotFound       = "user_not_found"
-	reasonPrivateList        = "private_list"
-	reasonNotAuthorised      = "anilist_not_authorised"
-	reasonPlexUnavailable    = "plex_unavailable"
-	reasonAniListUnavailable = "anilist_unavailable"
-	reasonInternal           = "internal_error"
+	reasonThrottled          activityReason = "throttled"
+	reasonUserNotFound       activityReason = "user_not_found"
+	reasonPrivateList        activityReason = "private_list"
+	reasonNotAuthorised      activityReason = "anilist_not_authorised"
+	reasonPlexUnavailable    activityReason = "plex_unavailable"
+	reasonAniListUnavailable activityReason = "anilist_unavailable"
+	reasonInternal           activityReason = "internal_error"
 
 	subscriberBuffer = 256
 )
@@ -99,7 +101,7 @@ func (r *runActivity) finished(changes, written, failed int) {
 
 func (r *runActivity) failed(err error) {
 	reason, until := activityFailure(err)
-	r.emit(activityEvent{Type: eventFailed, Reason: reason, Until: until})
+	r.emit(activityEvent{Type: eventFailed, Reason: string(reason), Until: until})
 	r.end()
 }
 
@@ -192,7 +194,7 @@ func (sy *syncer) reportChanges(ctx context.Context, run *runActivity, userID in
 	run.finished(len(changes), written, failed)
 }
 
-func activityFailure(err error) (string, *time.Time) {
+func activityFailure(err error) (activityReason, *time.Time) {
 	var throttled *anilist.ThrottledError
 	var media mediaError
 	switch {
@@ -221,7 +223,7 @@ func (sy *syncer) registerActivity(mux *http.ServeMux, a *auth) {
 func (sy *syncer) streamActivity(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		writeError(w, http.StatusInternalServerError, "streaming_unsupported")
 		return
 	}
 	replay, live, cancel := sy.activity.subscribe(s.UserID)

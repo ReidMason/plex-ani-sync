@@ -19,9 +19,9 @@ import (
 )
 
 type skippedJSON struct {
-	Title  string `json:"title"`
-	Status string `json:"status"`
-	Reason string `json:"reason"`
+	Title  string        `json:"title"`
+	Status mappingStatus `json:"status"`
+	Reason string        `json:"reason"`
 }
 
 type syncPlanJSON struct {
@@ -201,7 +201,7 @@ func (sy *syncer) storePlan(ctx context.Context, userID int64, plan syncPlanJSON
 		return err
 	}
 	return sy.queries.UpsertSyncPlan(ctx, dbgen.UpsertSyncPlanParams{
-		UserID: userID, Plan: raw, ComputedAt: pgtype.Timestamptz{Time: sy.now(), Valid: true}, Trigger: trigger, Outcome: outcomeSucceeded, Mode: mode,
+		UserID: userID, Plan: raw, ComputedAt: pgtype.Timestamptz{Time: sy.now(), Valid: true}, Trigger: trigger, Outcome: string(outcomeSucceeded), Mode: mode,
 	})
 }
 

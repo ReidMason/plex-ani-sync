@@ -10,10 +10,12 @@ import (
 	"github.com/ReidMason/plex-ani-sync/internal/media"
 )
 
+type mappingStatus string
+
 const (
-	statusMapped      = "mapped"
-	statusNeedsReview = "needs_review"
-	statusUnmapped    = "unmapped"
+	statusMapped      mappingStatus = "mapped"
+	statusNeedsReview mappingStatus = "needs_review"
+	statusUnmapped    mappingStatus = "unmapped"
 )
 
 type mapping struct {
@@ -37,7 +39,7 @@ type uncovered struct {
 type show struct {
 	sourceID    int64
 	title       string
-	status      string
+	status      mappingStatus
 	reason      string
 	externalIDs media.ExternalIDs
 	tvdbID      int64

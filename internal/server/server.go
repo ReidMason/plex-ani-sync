@@ -163,7 +163,7 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		if _, err := queries.Ping(r.Context()); err != nil {
 			cfg.Logger.Error("health check failed", "error", err)
-			http.Error(w, "database unavailable", http.StatusServiceUnavailable)
+			writeError(w, http.StatusServiceUnavailable, "database_unavailable")
 			return
 		}
 		w.WriteHeader(http.StatusOK)

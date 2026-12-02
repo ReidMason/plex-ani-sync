@@ -5,6 +5,17 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
+)
+
+type errorCode string
+
+const (
+	codeThrottled          errorCode = "throttled"
+	codeUserNotFound       errorCode = "user_not_found"
+	codePrivateList        errorCode = "private_list"
+	codeNotAuthorised      errorCode = "anilist_not_authorised"
+	codeAniListUnavailable errorCode = "anilist_unavailable"
 )
 
 func writeJSON(w http.ResponseWriter, v any) {
@@ -13,15 +24,15 @@ func writeJSON(w http.ResponseWriter, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-func writeError(w http.ResponseWriter, status int, code string) {
+func writeError(w http.ResponseWriter, status int, code errorCode) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": code})
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": string(code)})
 }
 
 func internalError(w http.ResponseWriter, logger *slog.Logger, err error) {
 	logger.Error("request failed", "error", err)
-	http.Error(w, "internal error", http.StatusInternalServerError)
+	writeError(w, http.StatusInternalServerError, "internal_error")
 }
 
 // decodeJSON reads at most limit bytes into v, writing 413 or a 400 with invalidCode on failure.
@@ -31,7 +42,7 @@ const (
 	maxApplyBodyBytes  = 1 << 20
 )
 
-func decodeJSON(w http.ResponseWriter, r *http.Request, v any, limit int64, invalidCode string) bool {
+func decodeJSON(w http.ResponseWriter, r *http.Request, v any, limit int64, invalidCode errorCode) bool {
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit)).Decode(v)
 	var tooLarge *http.MaxBytesError
 	switch {
@@ -43,4 +54,9 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any, limit int64, inva
 		return false
 	}
 	return true
+}
+
+func pathID(r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	return id, err == nil
 }

@@ -239,7 +239,7 @@ func (sc *schedule) recordApplied(ctx context.Context, userID int64, run applied
 	failed, _ := json.Marshal(run.failed)
 	err := sc.queries.RecordSyncPlanApplied(ctx, dbgen.RecordSyncPlanAppliedParams{
 		UserID: userID, Mode: mode, Written: int32(run.written), Failed: failed,
-		Notice: pgtype.Text{String: run.notice, Valid: run.notice != ""}, Outcome: outcome,
+		Notice: pgtype.Text{String: run.notice, Valid: run.notice != ""}, Outcome: string(outcome),
 	})
 	if err != nil {
 		sc.logger.Error("record applied scheduled sync", "error", err)

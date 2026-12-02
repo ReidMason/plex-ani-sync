@@ -45,7 +45,7 @@ type uncoveredJSON struct {
 type showJSON struct {
 	MediaSourceID int64             `json:"mediaSourceId"`
 	Title         string            `json:"title"`
-	Status        string            `json:"status"`
+	Status        mappingStatus     `json:"status"`
 	Reason        string            `json:"reason"`
 	ExternalIDs   map[string]string `json:"externalIds"`
 	Mappings      []mappingJSON     `json:"mappings"`
