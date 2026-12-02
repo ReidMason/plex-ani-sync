@@ -1,0 +1,144 @@
+package server
+
+import (
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/ReidMason/plex-ani-sync/internal/anilist"
+	"github.com/ReidMason/plex-ani-sync/internal/media"
+)
+
+const (
+	statusMapped      = "mapped"
+	statusNeedsReview = "needs_review"
+	statusUnmapped    = "unmapped"
+)
+
+type mapping struct {
+	season            int
+	firstEpisode      int
+	lastEpisode       *int
+	anilistID         int64
+	entryFirstEpisode int
+	entryLastEpisode  *int
+}
+
+func (m mapping) covers(season, episode int) bool {
+	return m.season == season && episode >= m.firstEpisode && (m.lastEpisode == nil || episode <= *m.lastEpisode)
+}
+
+type uncovered struct {
+	season   int
+	episodes []int
+}
+
+type show struct {
+	sourceID    int64
+	title       string
+	status      string
+	reason      string
+	externalIDs media.ExternalIDs
+	tvdbID      int64
+	tmdbID      int64
+	seasons     []media.Season
+	mappings    []mapping
+	uncovered   []uncovered
+}
+
+func newShow(sourceID int64, m media.Show) show {
+	out := show{sourceID: sourceID, title: m.Title, status: statusUnmapped, externalIDs: m.ExternalIDs}
+	out.tvdbID, _ = strconv.ParseInt(m.ExternalIDs.TVDB, 10, 64)
+	out.tmdbID, _ = strconv.ParseInt(m.ExternalIDs.TMDB, 10, 64)
+	for _, season := range m.Seasons {
+		if season.Number != specialsSeason {
+			out.seasons = append(out.seasons, season)
+		}
+	}
+	return out
+}
+
+func (s show) hasSeason(number int) bool {
+	return slices.ContainsFunc(s.seasons, func(se media.Season) bool { return se.Number == number })
+}
+
+func (s show) uncoveredEpisodes() []uncovered {
+	var out []uncovered
+	for _, season := range s.seasons {
+		var missing []int
+		for _, e := range season.Episodes {
+			if !slices.ContainsFunc(s.mappings, func(m mapping) bool { return m.covers(season.Number, e.Number) }) {
+				missing = append(missing, e.Number)
+			}
+		}
+		if len(missing) > 0 {
+			out = append(out, uncovered{season: season.Number, episodes: missing})
+		}
+	}
+	return out
+}
+
+func describeUncovered(u []uncovered) string {
+	parts := make([]string, 0, len(u))
+	for _, s := range u {
+		nums := make([]string, len(s.episodes))
+		for i, n := range s.episodes {
+			nums[i] = strconv.Itoa(n)
+		}
+		parts = append(parts, "season "+strconv.Itoa(s.season)+" episodes "+strings.Join(nums, ", "))
+	}
+	return strings.Join(parts, "; ")
+}
+
+func (s show) countMismatches(entries map[int]anilist.Media) []string {
+	var out []string
+	var seen []int64
+	for _, m := range s.mappings {
+		if slices.Contains(seen, m.anilistID) {
+			continue
+		}
+		seen = append(seen, m.anilistID)
+		info, ok := entries[int(m.anilistID)]
+		if !ok || info.Episodes == nil {
+			continue
+		}
+		covered := 0
+		for _, season := range s.seasons {
+			for _, e := range season.Episodes {
+				if slices.ContainsFunc(s.mappings, func(o mapping) bool {
+					return o.anilistID == m.anilistID && o.covers(season.Number, e.Number)
+				}) {
+					covered++
+				}
+			}
+		}
+		if covered != *info.Episodes {
+			out = append(out, fmt.Sprintf("episode count mismatch: AniList entry %d has %d episodes but %d mapped episodes exist", m.anilistID, *info.Episodes, covered))
+		}
+	}
+	return out
+}
+
+func (s show) titleMismatch(entries map[int]anilist.Media) bool {
+	var mapped []anilist.Media
+	for _, m := range s.mappings {
+		if info, ok := entries[int(m.anilistID)]; ok {
+			mapped = append(mapped, info)
+		}
+	}
+	return titlesDiffer(s.title, mapped)
+}
+
+func (s show) unmappedReason() string {
+	if s.status != statusUnmapped {
+		return ""
+	}
+	if s.tvdbID <= 0 && s.tmdbID > 0 {
+		return "No TVDB ID found for TMDB ID " + strconv.FormatInt(s.tmdbID, 10)
+	}
+	if s.tvdbID <= 0 {
+		return "Plex has no TVDB ID for this show"
+	}
+	return "No mappings found for TVDB ID " + strconv.FormatInt(s.tvdbID, 10)
+}

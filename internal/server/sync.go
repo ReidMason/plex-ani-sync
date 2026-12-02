@@ -127,7 +127,7 @@ func (p *plexLink) computeSyncPlan(ctx context.Context, run *runActivity, userID
 	return plan, nil
 }
 
-func (p *plexLink) planFor(ctx context.Context, shows []showJSON, lookup mediaLookup, list []anilist.ListEntry) syncPlanJSON {
+func (p *plexLink) planFor(ctx context.Context, shows []show, lookup mediaLookup, list []anilist.ListEntry) syncPlanJSON {
 	current := map[int64]listState{}
 	totals := map[int64]*int{}
 	for _, e := range list {
@@ -137,8 +137,8 @@ func (p *plexLink) planFor(ctx context.Context, shows []showJSON, lookup mediaLo
 
 	plan := syncPlanJSON{Changes: []planChange{}, Skipped: []skippedJSON{}}
 	for _, show := range shows {
-		if show.Status != statusMapped {
-			plan.Skipped = append(plan.Skipped, skippedJSON{Title: show.Title, Status: show.Status, Reason: show.Reason})
+		if show.status != statusMapped {
+			plan.Skipped = append(plan.Skipped, skippedJSON{Title: show.title, Status: show.status, Reason: show.reason})
 		}
 	}
 	facts := entryFactsOf(shows)
@@ -180,25 +180,25 @@ func (p *plexLink) storePlan(ctx context.Context, userID int64, plan syncPlanJSO
 	})
 }
 
-func entryFactsOf(shows []showJSON) []entryFacts {
+func entryFactsOf(shows []show) []entryFacts {
 	var out []entryFacts
 	index := map[int64]int{}
 	for _, show := range shows {
-		if show.Status != statusMapped {
+		if show.status != statusMapped {
 			continue
 		}
-		for _, season := range show.Seasons {
+		for _, season := range show.seasons {
 			for _, e := range season.Episodes {
-				i := slices.IndexFunc(show.Mappings, func(m mappingJSON) bool { return m.covers(season.Number, e.Number) })
+				i := slices.IndexFunc(show.mappings, func(m mapping) bool { return m.covers(season.Number, e.Number) })
 				if i < 0 {
 					continue
 				}
-				id := show.Mappings[i].AniListID
+				id := show.mappings[i].anilistID
 				at, seen := index[id]
 				if !seen {
 					at = len(out)
 					index[id] = at
-					out = append(out, entryFacts{anilistID: id, title: show.Title})
+					out = append(out, entryFacts{anilistID: id, title: show.title})
 				}
 				if !slices.Contains(out[at].seasons, season.Number) {
 					out[at].seasons = append(out[at].seasons, season.Number)
