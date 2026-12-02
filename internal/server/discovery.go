@@ -19,24 +19,24 @@ type discoveredServerJSON struct {
 	ReachableURL  *string `json:"reachableUrl"`
 }
 
-func (p *plexLink) registerDiscovery(mux *http.ServeMux, a *auth) {
-	mux.HandleFunc("GET /api/plex/servers", a.authenticated(p.listDiscoveredServers))
+func (pa *plexAccount) registerDiscovery(mux *http.ServeMux, a *auth) {
+	mux.HandleFunc("GET /api/plex/servers", a.authenticated(pa.listDiscoveredServers))
 }
 
-func (p *plexLink) listDiscoveredServers(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
-	token, err := p.accountToken(r.Context(), s.UserID)
+func (pa *plexAccount) listDiscoveredServers(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
+	token, err := pa.accountToken(r.Context(), s.UserID)
 	if err != nil {
-		p.writeMediaError(w, err)
+		pa.writeMediaError(w, err)
 		return
 	}
-	servers, err := p.client.Servers(r.Context(), p.clientID, token)
+	servers, err := pa.client.Servers(r.Context(), pa.clientID, token)
 	if err != nil {
-		p.upstreamError(w, err)
+		pa.upstreamError(w, err)
 		return
 	}
-	sources, err := p.queries.ListMediaSources(r.Context(), s.UserID)
+	sources, err := pa.queries.ListMediaSources(r.Context(), s.UserID)
 	if err != nil {
-		internalError(w, p.logger, err)
+		internalError(w, pa.logger, err)
 		return
 	}
 	sourceIDs := make(map[string]int64, len(sources))
@@ -51,9 +51,9 @@ func (p *plexLink) listDiscoveredServers(w http.ResponseWriter, r *http.Request,
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			out[i].ReachableURL = p.firstReachable(r.Context(), token, srv.LocalConnections)
+			out[i].ReachableURL = pa.firstReachable(r.Context(), token, srv.LocalConnections)
 			if out[i].ReachableURL == nil {
-				out[i].ReachableURL = p.firstReachable(r.Context(), token, srv.RemoteConnections)
+				out[i].ReachableURL = pa.firstReachable(r.Context(), token, srv.RemoteConnections)
 			}
 		}()
 	}
@@ -62,7 +62,7 @@ func (p *plexLink) listDiscoveredServers(w http.ResponseWriter, r *http.Request,
 }
 
 // firstReachable probes every connection in parallel and returns the first to answer, or nil.
-func (p *plexLink) firstReachable(ctx context.Context, token string, uris []string) *string {
+func (pa *plexAccount) firstReachable(ctx context.Context, token string, uris []string) *string {
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 	reachable := make(chan string, len(uris))
@@ -71,7 +71,7 @@ func (p *plexLink) firstReachable(ctx context.Context, token string, uris []stri
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if p.server.CheckAccess(ctx, p.clientID, uri, token) == nil {
+			if pa.server.CheckAccess(ctx, pa.clientID, uri, token) == nil {
 				reachable <- uri
 			}
 		}()

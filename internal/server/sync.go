@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 	"time"
+
+	"github.com/ReidMason/plex-ani-sync/internal/cache"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -39,45 +42,67 @@ type storedPlanJSON struct {
 
 type mediaError struct{ error }
 
-func (p *plexLink) registerSync(mux *http.ServeMux, a *auth) {
-	mux.HandleFunc("POST /api/sync", a.authenticated(p.syncNow))
-	mux.HandleFunc("GET /api/sync/plan", a.authenticated(p.storedPlan))
+type syncer struct {
+	plex            *plexAccount
+	trackers        *trackers
+	aniListMetadata *aniListCache
+	aniListClient   *anilist.Client
+	lists           *aniListListCache
+	shows           *showsCache
+	store           cache.Cache
+	datasets        datasetSync
+	coordinator     *runCoordinator
+	activity        *activityPublisher
+	runCtx          context.Context
+	queries         *dbgen.Queries
+	logger          *slog.Logger
+	now             func() time.Time
 }
 
-func (p *plexLink) syncNow(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
-	username, err := p.aniListUsername(r.Context(), s.UserID)
+func (sy *syncer) register(mux *http.ServeMux, a *auth) {
+	sy.registerAnime(mux, a)
+	sy.registerApply(mux, a)
+	sy.registerActivity(mux, a)
+	sy.registerAudit(mux, a)
+	sy.registerMaintenance(mux, a)
+	mux.HandleFunc("POST /api/sync", a.authenticated(sy.syncNow))
+	mux.HandleFunc("GET /api/sync/plan", a.authenticated(sy.storedPlan))
+}
+
+func (sy *syncer) syncNow(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
+	username, err := sy.trackers.aniListUsername(r.Context(), s.UserID)
 	if err != nil {
-		internalError(w, p.logger, err)
+		internalError(w, sy.logger, err)
 		return
 	}
 	if username == nil {
 		writeError(w, http.StatusConflict, "anilist_not_linked")
 		return
 	}
-	plan, ok, err := p.coordinator.compute(r.Context(), s.UserID, func() (syncPlanJSON, error) {
-		return p.runSync(p.runCtx, s.UserID, *username, triggerManual)
+	plan, ok, err := sy.coordinator.compute(r.Context(), s.UserID, func() (syncPlanJSON, error) {
+		return sy.runSync(sy.runCtx, s.UserID, *username, triggerManual)
 	})
 	var media mediaError
 	switch {
 	case !ok:
 		writeError(w, http.StatusConflict, "sync_in_progress")
 	case errors.As(err, &media):
-		p.writeMediaError(w, media.error)
+		sy.plex.writeMediaError(w, media.error)
 	case err != nil:
-		p.writeAniListError(w, err)
+		sy.trackers.writeAniListError(w, err)
 	default:
 		writeJSON(w, plan)
 	}
 }
 
-func (p *plexLink) storedPlan(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
-	row, err := p.queries.GetSyncPlan(r.Context(), s.UserID)
+func (sy *syncer) storedPlan(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
+	row, err := sy.queries.GetSyncPlan(r.Context(), s.UserID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "no_plan")
 		return
 	}
 	if err != nil {
-		internalError(w, p.logger, err)
+		internalError(w, sy.logger, err)
 		return
 	}
 	out := storedPlanJSON{
@@ -89,15 +114,15 @@ func (p *plexLink) storedPlan(w http.ResponseWriter, r *http.Request, s dbgen.Ge
 		err = json.Unmarshal(row.Failed, &out.Failed)
 	}
 	if err != nil {
-		internalError(w, p.logger, err)
+		internalError(w, sy.logger, err)
 		return
 	}
 	writeJSON(w, out)
 }
 
-func (p *plexLink) runSync(ctx context.Context, userID int64, username, trigger string) (plan syncPlanJSON, err error) {
-	run := p.activity.begin(userID, trigger, scheduleModeDryRun)
-	plan, err = p.computeSyncPlan(ctx, run, userID, username, trigger, scheduleModeDryRun)
+func (sy *syncer) runSync(ctx context.Context, userID int64, username, trigger string) (plan syncPlanJSON, err error) {
+	run := sy.activity.begin(userID, trigger, scheduleModeDryRun)
+	plan, err = sy.computeSyncPlan(ctx, run, userID, username, trigger, scheduleModeDryRun)
 	if err != nil {
 		run.failed(err)
 		return plan, err
@@ -106,28 +131,28 @@ func (p *plexLink) runSync(ctx context.Context, userID int64, username, trigger 
 	return plan, nil
 }
 
-func (p *plexLink) computeSyncPlan(ctx context.Context, run *runActivity, userID int64, username, trigger, mode string) (plan syncPlanJSON, err error) {
+func (sy *syncer) computeSyncPlan(ctx context.Context, run *runActivity, userID int64, username, trigger, mode string) (plan syncPlanJSON, err error) {
 	run.readingPlex()
-	shows, lookup, err := p.userShows(ctx, userID)
+	shows, lookup, err := sy.userShows(ctx, userID)
 	if err != nil {
 		return syncPlanJSON{}, mediaError{err}
 	}
 	run.readingAniList()
-	p.lists.invalidate(ctx, username)
-	list, err := p.lists.get(ctx, username, func() ([]anilist.ListEntry, error) {
-		return p.anilistClient.UserList(ctx, username)
+	sy.lists.invalidate(ctx, username)
+	list, err := sy.lists.get(ctx, username, func() ([]anilist.ListEntry, error) {
+		return sy.aniListClient.UserList(ctx, username)
 	})
 	if err != nil {
 		return syncPlanJSON{}, err
 	}
-	plan = p.planFor(ctx, shows, lookup, list)
-	if err := p.storePlan(ctx, userID, plan, trigger, mode); err != nil {
+	plan = sy.planFor(ctx, shows, lookup, list)
+	if err := sy.storePlan(ctx, userID, plan, trigger, mode); err != nil {
 		return syncPlanJSON{}, err
 	}
 	return plan, nil
 }
 
-func (p *plexLink) planFor(ctx context.Context, shows []showJSON, lookup mediaLookup, list []anilist.ListEntry) syncPlanJSON {
+func (sy *syncer) planFor(ctx context.Context, shows []show, lookup mediaLookup, list []anilist.ListEntry) syncPlanJSON {
 	current := map[int64]listState{}
 	totals := map[int64]*int{}
 	for _, e := range list {
@@ -137,8 +162,8 @@ func (p *plexLink) planFor(ctx context.Context, shows []showJSON, lookup mediaLo
 
 	plan := syncPlanJSON{Changes: []planChange{}, Skipped: []skippedJSON{}}
 	for _, show := range shows {
-		if show.Status != statusMapped {
-			plan.Skipped = append(plan.Skipped, skippedJSON{Title: show.Title, Status: show.Status, Reason: show.Reason})
+		if show.status != statusMapped {
+			plan.Skipped = append(plan.Skipped, skippedJSON{Title: show.title, Status: show.status, Reason: show.reason})
 		}
 	}
 	facts := entryFactsOf(shows)
@@ -148,7 +173,7 @@ func (p *plexLink) planFor(ctx context.Context, shows []showJSON, lookup mediaLo
 			needTotal = append(needTotal, int(f.anilistID))
 		}
 	}
-	unresolved := p.anilist.fetchAbsent(ctx, lookup, needTotal)
+	unresolved := sy.aniListMetadata.fetchAbsent(ctx, lookup, needTotal)
 	for _, f := range facts {
 		f.total = totals[f.anilistID]
 		if f.total == nil {
@@ -158,7 +183,7 @@ func (p *plexLink) planFor(ctx context.Context, shows []showJSON, lookup mediaLo
 			}
 			f.total = lookup.media[int(f.anilistID)].Episodes
 		}
-		f.now = p.now()
+		f.now = sy.now()
 		var cur *listState
 		if state, ok := current[f.anilistID]; ok {
 			cur = &state
@@ -170,35 +195,35 @@ func (p *plexLink) planFor(ctx context.Context, shows []showJSON, lookup mediaLo
 	return plan
 }
 
-func (p *plexLink) storePlan(ctx context.Context, userID int64, plan syncPlanJSON, trigger, mode string) error {
+func (sy *syncer) storePlan(ctx context.Context, userID int64, plan syncPlanJSON, trigger, mode string) error {
 	raw, err := json.Marshal(plan)
 	if err != nil {
 		return err
 	}
-	return p.queries.UpsertSyncPlan(ctx, dbgen.UpsertSyncPlanParams{
-		UserID: userID, Plan: raw, ComputedAt: pgtype.Timestamptz{Time: p.now(), Valid: true}, Trigger: trigger, Outcome: outcomeSucceeded, Mode: mode,
+	return sy.queries.UpsertSyncPlan(ctx, dbgen.UpsertSyncPlanParams{
+		UserID: userID, Plan: raw, ComputedAt: pgtype.Timestamptz{Time: sy.now(), Valid: true}, Trigger: trigger, Outcome: outcomeSucceeded, Mode: mode,
 	})
 }
 
-func entryFactsOf(shows []showJSON) []entryFacts {
+func entryFactsOf(shows []show) []entryFacts {
 	var out []entryFacts
 	index := map[int64]int{}
 	for _, show := range shows {
-		if show.Status != statusMapped {
+		if show.status != statusMapped {
 			continue
 		}
-		for _, season := range show.Seasons {
+		for _, season := range show.seasons {
 			for _, e := range season.Episodes {
-				i := slices.IndexFunc(show.Mappings, func(m mappingJSON) bool { return m.covers(season.Number, e.Number) })
+				i := slices.IndexFunc(show.mappings, func(m mapping) bool { return m.covers(season.Number, e.Number) })
 				if i < 0 {
 					continue
 				}
-				id := show.Mappings[i].AniListID
+				id := show.mappings[i].anilistID
 				at, seen := index[id]
 				if !seen {
 					at = len(out)
 					index[id] = at
-					out = append(out, entryFacts{anilistID: id, title: show.Title})
+					out = append(out, entryFacts{anilistID: id, title: show.title})
 				}
 				if !slices.Contains(out[at].seasons, season.Number) {
 					out[at].seasons = append(out[at].seasons, season.Number)

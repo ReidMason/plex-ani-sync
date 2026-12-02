@@ -2,17 +2,14 @@ package server
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"golang.org/x/sync/errgroup"
 
-	"github.com/ReidMason/plex-ani-sync/internal/anilist"
 	"github.com/ReidMason/plex-ani-sync/internal/db/dbgen"
 	"github.com/ReidMason/plex-ani-sync/internal/media"
 )
@@ -40,16 +37,6 @@ type mappingJSON struct {
 	EntryLastEpisode  *int  `json:"entryLastEpisode"`
 }
 
-func (m mappingJSON) covers(season, episode int) bool {
-	return m.Season == season && episode >= m.FirstEpisode && (m.LastEpisode == nil || episode <= *m.LastEpisode)
-}
-
-const (
-	statusMapped      = "mapped"
-	statusNeedsReview = "needs_review"
-	statusUnmapped    = "unmapped"
-)
-
 type uncoveredJSON struct {
 	Season   int   `json:"season"`
 	Episodes []int `json:"episodes"`
@@ -64,32 +51,66 @@ type showJSON struct {
 	Mappings      []mappingJSON     `json:"mappings"`
 	Seasons       []seasonJSON      `json:"seasons"`
 	Uncovered     []uncoveredJSON   `json:"uncoveredEpisodes"`
-
-	tvdbID int64
-	tmdbID int64
 }
 
-func (p *plexLink) registerAnime(mux *http.ServeMux, a *auth) {
-	mux.HandleFunc("GET /api/anime", a.authenticated(p.anime))
+func toShowsJSON(shows []show) []showJSON {
+	out := make([]showJSON, len(shows))
+	for i, s := range shows {
+		out[i] = s.toJSON()
+	}
+	return out
 }
 
-func (p *plexLink) anime(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
-	out, _, err := p.userShows(r.Context(), s.UserID)
+func (s show) toJSON() showJSON {
+	out := showJSON{
+		MediaSourceID: s.sourceID, Title: s.title, Status: s.status, Reason: s.reason,
+		ExternalIDs: map[string]string{}, Mappings: []mappingJSON{}, Seasons: []seasonJSON{}, Uncovered: []uncoveredJSON{},
+	}
+	for key, id := range map[string]string{"tvdb": s.externalIDs.TVDB, "tmdb": s.externalIDs.TMDB, "imdb": s.externalIDs.IMDB} {
+		if id != "" {
+			out.ExternalIDs[key] = id
+		}
+	}
+	for _, season := range s.seasons {
+		sj := seasonJSON{Number: season.Number, Episodes: []episodeJSON{}}
+		for _, e := range season.Episodes {
+			sj.Episodes = append(sj.Episodes, episodeJSON{Number: e.Number, Title: e.Title, Watched: e.Watched, LastWatchedAt: e.LastWatchedAt})
+		}
+		out.Seasons = append(out.Seasons, sj)
+	}
+	for _, m := range s.mappings {
+		out.Mappings = append(out.Mappings, mappingJSON{
+			Season: m.season, FirstEpisode: m.firstEpisode, LastEpisode: m.lastEpisode,
+			AniListID: m.anilistID, EntryFirstEpisode: m.entryFirstEpisode, EntryLastEpisode: m.entryLastEpisode,
+		})
+	}
+	for _, u := range s.uncovered {
+		out.Uncovered = append(out.Uncovered, uncoveredJSON{Season: u.season, Episodes: u.episodes})
+	}
+	return out
+}
+
+func (sy *syncer) registerAnime(mux *http.ServeMux, a *auth) {
+	mux.HandleFunc("GET /api/anime", a.authenticated(sy.anime))
+}
+
+func (sy *syncer) anime(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
+	shows, _, err := sy.userShows(r.Context(), s.UserID)
 	if err != nil {
-		p.writeMediaError(w, err)
+		sy.plex.writeMediaError(w, err)
 		return
 	}
-	writeJSON(w, out)
+	writeJSON(w, toShowsJSON(shows))
 }
 
-func (p *plexLink) userShows(ctx context.Context, userID int64) ([]showJSON, mediaLookup, error) {
-	rows, err := p.queries.ListAnimeLibrariesForUser(ctx, userID)
+func (sy *syncer) userShows(ctx context.Context, userID int64) ([]show, mediaLookup, error) {
+	rows, err := sy.queries.ListAnimeLibrariesForUser(ctx, userID)
 	if err != nil {
 		return nil, mediaLookup{}, err
 	}
-	out := []showJSON{}
+	out := []show{}
 	if len(rows) > 0 {
-		token, err := p.accountToken(ctx, userID)
+		token, err := sy.plex.accountToken(ctx, userID)
 		if err != nil {
 			return nil, mediaLookup{}, err
 		}
@@ -98,7 +119,7 @@ func (p *plexLink) userShows(ctx context.Context, userID int64) ([]showJSON, med
 		g, gctx := errgroup.WithContext(ctx)
 		for i, sel := range selections {
 			g.Go(func() (err error) {
-				perSource[i], err = p.listShows(gctx, sel, token)
+				perSource[i], err = sy.listShows(gctx, sel, token)
 				return err
 			})
 		}
@@ -106,16 +127,16 @@ func (p *plexLink) userShows(ctx context.Context, userID int64) ([]showJSON, med
 			return nil, mediaLookup{}, err
 		}
 		for i, sel := range selections {
-			for _, show := range perSource[i] {
-				out = append(out, toShowJSON(sel.sourceID, show))
+			for _, ms := range perSource[i] {
+				out = append(out, newShow(sel.sourceID, ms))
 			}
 		}
 	}
-	lookup, err := p.attachMappings(ctx, out)
+	lookup, err := sy.attachMappings(ctx, out)
 	if err != nil {
 		return nil, mediaLookup{}, err
 	}
-	slices.SortStableFunc(out, func(a, b showJSON) int { return strings.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title)) })
+	slices.SortStableFunc(out, func(a, b show) int { return strings.Compare(strings.ToLower(a.title), strings.ToLower(b.title)) })
 	return out, lookup, nil
 }
 
@@ -139,9 +160,9 @@ func groupSelections(rows []dbgen.ListAnimeLibrariesForUserRow) []selection {
 }
 
 // Selected libraries that no longer exist on the server are skipped.
-func (p *plexLink) listShows(ctx context.Context, sel selection, token string) ([]media.Show, error) {
+func (sy *syncer) listShows(ctx context.Context, sel selection, token string) ([]media.Show, error) {
 	conn := media.Connection{URL: sel.url, Token: token}
-	existing, err := p.librariesOf(ctx, sel.kind, conn)
+	existing, err := sy.plex.librariesOf(ctx, sel.kind, conn)
 	if err != nil {
 		return nil, err
 	}
@@ -152,8 +173,8 @@ func (p *plexLink) listShows(ctx context.Context, sel selection, token string) (
 	g, gctx := errgroup.WithContext(ctx)
 	for i, key := range keys {
 		g.Go(func() (err error) {
-			perLibrary[i], err = p.shows.get(gctx, sel.sourceID, key, func() ([]media.Show, error) {
-				return p.sources[mediaKind(sel.kind)].Shows(gctx, conn, key)
+			perLibrary[i], err = sy.shows.get(gctx, sel.sourceID, key, func() ([]media.Show, error) {
+				return sy.plex.sources[mediaKind(sel.kind)].Shows(gctx, conn, key)
 			})
 			return err
 		})
@@ -164,30 +185,8 @@ func (p *plexLink) listShows(ctx context.Context, sel selection, token string) (
 	return slices.Concat(perLibrary...), nil
 }
 
-func toShowJSON(sourceID int64, show media.Show) showJSON {
-	out := showJSON{MediaSourceID: sourceID, Title: show.Title, Seasons: []seasonJSON{}, Mappings: []mappingJSON{}, Uncovered: []uncoveredJSON{}, Status: statusUnmapped, ExternalIDs: map[string]string{}}
-	for key, id := range map[string]string{"tvdb": show.ExternalIDs.TVDB, "tmdb": show.ExternalIDs.TMDB, "imdb": show.ExternalIDs.IMDB} {
-		if id != "" {
-			out.ExternalIDs[key] = id
-		}
-	}
-	out.tvdbID, _ = strconv.ParseInt(show.ExternalIDs.TVDB, 10, 64)
-	out.tmdbID, _ = strconv.ParseInt(show.ExternalIDs.TMDB, 10, 64)
-	for _, season := range show.Seasons {
-		if season.Number == specialsSeason {
-			continue
-		}
-		sj := seasonJSON{Number: season.Number, Episodes: []episodeJSON{}}
-		for _, e := range season.Episodes {
-			sj.Episodes = append(sj.Episodes, episodeJSON{Number: e.Number, Title: e.Title, Watched: e.Watched, LastWatchedAt: e.LastWatchedAt})
-		}
-		out.Seasons = append(out.Seasons, sj)
-	}
-	return out
-}
-
-func (p *plexLink) attachMappings(ctx context.Context, shows []showJSON) (mediaLookup, error) {
-	if err := p.resolveTVDBIDs(ctx, shows); err != nil {
+func (sy *syncer) attachMappings(ctx context.Context, shows []show) (mediaLookup, error) {
+	if err := sy.resolveTVDBIDs(ctx, shows); err != nil {
 		return mediaLookup{}, err
 	}
 	var ids []int64
@@ -198,15 +197,15 @@ func (p *plexLink) attachMappings(ctx context.Context, shows []showJSON) (mediaL
 	}
 	if len(ids) == 0 {
 		for i := range shows {
-			shows[i].Reason = reasonFor(shows[i])
+			shows[i].reason = shows[i].unmappedReason()
 		}
 		return emptyLookup(), nil
 	}
-	rows, err := p.queries.ListMappingsForShows(ctx, ids)
+	rows, err := sy.queries.ListMappingsForShows(ctx, ids)
 	if err != nil {
 		return mediaLookup{}, err
 	}
-	lookup := p.anilist.mediaFor(ctx, entryIDs(rows))
+	lookup := sy.aniListMetadata.mediaFor(ctx, entryIDs(rows))
 	entries := lookup.media
 	rowsByShow := map[int64][]dbgen.ListMappingsForShowsRow{}
 	for _, row := range rows {
@@ -215,31 +214,31 @@ func (p *plexLink) attachMappings(ctx context.Context, shows []showJSON) (mediaL
 	for i := range shows {
 		s := &shows[i]
 		for _, row := range rowsByShow[s.tvdbID] {
-			if !slices.ContainsFunc(s.Seasons, func(se seasonJSON) bool { return se.Number == int(row.TvdbSeason) }) {
+			if !s.hasSeason(int(row.TvdbSeason)) {
 				continue
 			}
-			s.Mappings = append(s.Mappings, mappingJSON{
-				Season: int(row.TvdbSeason), FirstEpisode: int(row.FirstEpisode), LastEpisode: optionalInt(row.LastEpisode),
-				AniListID: row.AnilistID, EntryFirstEpisode: int(row.EntryFirstEpisode), EntryLastEpisode: optionalInt(row.EntryLastEpisode),
+			s.mappings = append(s.mappings, mapping{
+				season: int(row.TvdbSeason), firstEpisode: int(row.FirstEpisode), lastEpisode: optionalInt(row.LastEpisode),
+				anilistID: row.AnilistID, entryFirstEpisode: int(row.EntryFirstEpisode), entryLastEpisode: optionalInt(row.EntryLastEpisode),
 			})
 		}
-		if len(s.Mappings) > 0 {
-			s.Status = statusMapped
-			s.Uncovered = uncoveredEpisodes(*s)
-			reasons := countMismatches(*s, entries)
-			if len(s.Uncovered) > 0 {
-				reasons = append(reasons, "episodes not covered by any mapping: "+describeUncovered(s.Uncovered))
+		if len(s.mappings) > 0 {
+			s.status = statusMapped
+			s.uncovered = s.uncoveredEpisodes()
+			reasons := s.countMismatches(entries)
+			if len(s.uncovered) > 0 {
+				reasons = append(reasons, "episodes not covered by any mapping: "+describeUncovered(s.uncovered))
 			}
-			if titleMismatch(*s, entries) {
+			if s.titleMismatch(entries) {
 				reasons = append(reasons, "title looks very different from the mapped AniList entry's titles")
 			}
 			if len(reasons) > 0 {
-				s.Status = statusNeedsReview
-				s.Reason = strings.Join(reasons, "; ")
+				s.status = statusNeedsReview
+				s.reason = strings.Join(reasons, "; ")
 			}
 		}
-		if s.Status == statusUnmapped {
-			s.Reason = reasonFor(*s)
+		if s.status == statusUnmapped {
+			s.reason = s.unmappedReason()
 		}
 	}
 	return lookup, nil
@@ -253,37 +252,6 @@ func optionalInt(v pgtype.Int4) *int {
 	return &n
 }
 
-func uncoveredEpisodes(s showJSON) []uncoveredJSON {
-	out := []uncoveredJSON{}
-	for _, season := range s.Seasons {
-		var missing []int
-		for _, e := range season.Episodes {
-			covered := slices.ContainsFunc(s.Mappings, func(m mappingJSON) bool {
-				return m.covers(season.Number, e.Number)
-			})
-			if !covered {
-				missing = append(missing, e.Number)
-			}
-		}
-		if len(missing) > 0 {
-			out = append(out, uncoveredJSON{Season: season.Number, Episodes: missing})
-		}
-	}
-	return out
-}
-
-func describeUncovered(u []uncoveredJSON) string {
-	parts := make([]string, 0, len(u))
-	for _, s := range u {
-		nums := make([]string, len(s.Episodes))
-		for i, n := range s.Episodes {
-			nums[i] = strconv.Itoa(n)
-		}
-		parts = append(parts, "season "+strconv.Itoa(s.Season)+" episodes "+strings.Join(nums, ", "))
-	}
-	return strings.Join(parts, "; ")
-}
-
 func entryIDs(rows []dbgen.ListMappingsForShowsRow) []int {
 	var ids []int
 	for _, r := range rows {
@@ -293,59 +261,7 @@ func entryIDs(rows []dbgen.ListMappingsForShowsRow) []int {
 	return slices.Compact(ids)
 }
 
-func countMismatches(s showJSON, entries map[int]anilist.Media) []string {
-	var out []string
-	var seen []int64
-	for _, m := range s.Mappings {
-		if slices.Contains(seen, m.AniListID) {
-			continue
-		}
-		seen = append(seen, m.AniListID)
-		info, ok := entries[int(m.AniListID)]
-		if !ok || info.Episodes == nil {
-			continue
-		}
-		covered := 0
-		for _, season := range s.Seasons {
-			for _, e := range season.Episodes {
-				if slices.ContainsFunc(s.Mappings, func(o mappingJSON) bool {
-					return o.AniListID == m.AniListID && o.covers(season.Number, e.Number)
-				}) {
-					covered++
-				}
-			}
-		}
-		if covered != *info.Episodes {
-			out = append(out, fmt.Sprintf("episode count mismatch: AniList entry %d has %d episodes but %d mapped episodes exist", m.AniListID, *info.Episodes, covered))
-		}
-	}
-	return out
-}
-
-func titleMismatch(s showJSON, entries map[int]anilist.Media) bool {
-	var mapped []anilist.Media
-	for _, m := range s.Mappings {
-		if info, ok := entries[int(m.AniListID)]; ok {
-			mapped = append(mapped, info)
-		}
-	}
-	return titlesDiffer(s.Title, mapped)
-}
-
-func reasonFor(s showJSON) string {
-	if s.Status != statusUnmapped {
-		return ""
-	}
-	if s.tvdbID <= 0 && s.tmdbID > 0 {
-		return "No TVDB ID found for TMDB ID " + strconv.FormatInt(s.tmdbID, 10)
-	}
-	if s.tvdbID <= 0 {
-		return "Plex has no TVDB ID for this show"
-	}
-	return "No mappings found for TVDB ID " + strconv.FormatInt(s.tvdbID, 10)
-}
-
-func (p *plexLink) resolveTVDBIDs(ctx context.Context, shows []showJSON) error {
+func (sy *syncer) resolveTVDBIDs(ctx context.Context, shows []show) error {
 	var tmdbIDs []int64
 	for _, s := range shows {
 		if s.tvdbID == 0 && s.tmdbID > 0 {
@@ -355,7 +271,7 @@ func (p *plexLink) resolveTVDBIDs(ctx context.Context, shows []showJSON) error {
 	if len(tmdbIDs) == 0 {
 		return nil
 	}
-	links, err := p.queries.ListTVDBIDsForTMDB(ctx, tmdbIDs)
+	links, err := sy.queries.ListTVDBIDsForTMDB(ctx, tmdbIDs)
 	if err != nil {
 		return err
 	}
