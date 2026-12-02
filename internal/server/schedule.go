@@ -36,26 +36,8 @@ type scheduleJSON struct {
 }
 
 type scheduler struct {
-	loc      *time.Location
-	mu       sync.Mutex
-	inflight map[int64]struct{}
-	runs     sync.WaitGroup
-}
-
-func (s *scheduler) claim(userID int64) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, busy := s.inflight[userID]; busy {
-		return false
-	}
-	s.inflight[userID] = struct{}{}
-	return true
-}
-
-func (s *scheduler) release(userID int64) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.inflight, userID)
+	loc  *time.Location
+	runs sync.WaitGroup
 }
 
 type schedule struct {
@@ -135,9 +117,8 @@ func (sc *schedule) runDueSyncs(ctx context.Context) {
 	for _, row := range rows {
 		enabledBefore := row.EnabledAt.Valid && row.EnabledAt.Time.Before(midnight)
 		ranSince := row.LastSucceededAt.Valid && !row.LastSucceededAt.Time.Before(midnight)
-		if enabledBefore && !ranSince && ctx.Err() == nil && sc.scheduler.claim(row.UserID) {
+		if enabledBefore && !ranSince && ctx.Err() == nil {
 			sc.scheduler.runs.Go(func() {
-				defer sc.scheduler.release(row.UserID)
 				sc.runScheduled(ctx, row.UserID, row.Username, row.Mode)
 			})
 		}
@@ -220,7 +201,7 @@ func (sc *schedule) applyPlan(ctx context.Context, run *runActivity, userID int6
 		entries[i] = anilist.SaveEntry{MediaID: int(c.AniListID), Status: c.Proposed.Status, Progress: c.Proposed.Progress}
 		titles[c.AniListID] = c.Title
 	}
-	list, _ := sc.lists.get(ctx, username, func() ([]anilist.ListEntry, error) { return nil, errListNotCached })
+	list, _ := sc.lists.get(ctx, aniListListKey(username), func() ([]anilist.ListEntry, error) { return nil, errListNotCached })
 	results, throttled, err := sc.sync.writeEntries(ctx, writeBatch{run: run, userID: userID, trigger: triggerScheduled, token: token, username: username, list: list, entries: entries})
 	if errors.Is(err, anilist.ErrUnauthorised) {
 		out.notice = noticeNotAuthorised

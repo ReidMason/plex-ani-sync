@@ -152,7 +152,7 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 	activity := newActivityPublisher(cfg.Clock.Now)
 	runCtx, stopRuns := context.WithCancel(ctx)
 	syncer := &syncer{plex: plexAccount, trackers: trackers, aniListMetadata: stack.metadata, aniListClient: stack.client, lists: caches.lists, shows: caches.shows, store: caches.store, datasets: datasets, coordinator: coordinator, activity: activity, runCtx: runCtx, queries: queries, logger: cfg.Logger, now: cfg.Clock.Now}
-	schedule := &schedule{sync: syncer, trackers: trackers, scheduler: &scheduler{loc: scheduleLoc, inflight: map[int64]struct{}{}}, coordinator: coordinator, activity: activity, lists: caches.lists, queries: queries, logger: cfg.Logger, now: cfg.Clock.Now}
+	schedule := &schedule{sync: syncer, trackers: trackers, scheduler: &scheduler{loc: scheduleLoc}, coordinator: coordinator, activity: activity, lists: caches.lists, queries: queries, logger: cfg.Logger, now: cfg.Clock.Now}
 	startBackground(runCtx, stopRuns, cfg.Clock, schedule, &stops)
 	mux := http.NewServeMux()
 	a.register(mux)
@@ -239,8 +239,8 @@ func newCaches(cfg Config) caches {
 	}
 	return caches{
 		store: store,
-		lists: &aniListListCache{store: store, ttl: cfg.AniListListTTL, logger: cfg.Logger},
-		shows: &showsCache{store: store, ttl: cfg.ShowsTTL, logger: cfg.Logger},
+		lists: &aniListListCache{store: store, ttl: cfg.AniListListTTL, name: "anilist list", logger: cfg.Logger},
+		shows: &showsCache{store: store, ttl: cfg.ShowsTTL, name: "shows", logger: cfg.Logger},
 	}
 }
 
