@@ -284,6 +284,7 @@ func TestAnHourlyCheckDuringAUsersRunningScheduledSyncDoesNotStartAnother(t *tes
 	go p.clock.RunUntil(stop)
 	p.clock.Advance(24 * time.Hour)
 	<-arrived
+	time.Sleep(100 * time.Millisecond)
 	pulls := p.anilist.Requests()
 
 	p.clock.Advance(3 * time.Hour)
