@@ -202,7 +202,7 @@ func (sc *schedule) applyPlan(ctx context.Context, run *runActivity, userID int6
 		titles[c.AniListID] = c.Title
 	}
 	list, _ := sc.lists.get(ctx, aniListListKey(username), func() ([]anilist.ListEntry, error) { return nil, errListNotCached })
-	results, throttled, err := sc.sync.writeEntries(ctx, writeBatch{run: run, userID: userID, trigger: triggerScheduled, token: token, username: username, list: list, entries: entries})
+	written, err := sc.sync.writeEntries(ctx, writeBatch{run: run, userID: userID, trigger: triggerScheduled, token: token, username: username, list: list, entries: entries, titles: titles})
 	if errors.Is(err, anilist.ErrUnauthorised) {
 		out.notice = noticeNotAuthorised
 		run.finished(len(plan.Changes), 0, 0)
@@ -214,7 +214,7 @@ func (sc *schedule) applyPlan(ctx context.Context, run *runActivity, userID int6
 		out.retry = true
 		return out
 	}
-	for _, r := range results {
+	for _, r := range written.results {
 		switch r.Result {
 		case resultSynced:
 			out.written++
@@ -224,7 +224,7 @@ func (sc *schedule) applyPlan(ctx context.Context, run *runActivity, userID int6
 			out.retry = true
 		}
 	}
-	out.retry = out.retry || throttled != nil
+	out.retry = out.retry || written.throttled != nil
 	return out
 }
 

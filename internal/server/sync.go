@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ReidMason/plex-ani-sync/internal/anilist"
 	"github.com/ReidMason/plex-ani-sync/internal/db/dbgen"
@@ -43,6 +44,7 @@ type storedPlanJSON struct {
 type mediaError struct{ error }
 
 type syncer struct {
+	pool            *pgxpool.Pool
 	plex            *plexAccount
 	trackers        *trackers
 	aniListMetadata *aniListCache

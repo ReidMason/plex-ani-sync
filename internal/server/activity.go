@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"sync"
 	"time"
@@ -157,7 +158,7 @@ func (a *activityPublisher) subscribe(userID int64) (replay []activityEvent, liv
 	}
 }
 
-func (sy *syncer) reportChanges(ctx context.Context, run *runActivity, userID int64, changes []auditChange, results []applyResult, runErr error) {
+func (sy *syncer) reportChanges(ctx context.Context, run *runActivity, changes []auditChange, results []applyResult, planTitles map[int64]string, runErr error) {
 	ids := make([]int, len(changes))
 	for i, c := range changes {
 		ids[i] = int(c.AniListID)
@@ -167,14 +168,7 @@ func (sy *syncer) reportChanges(ctx context.Context, run *runActivity, userID in
 	for id, m := range cached {
 		titles[int64(id)] = mediaTitle(m)
 	}
-	if row, err := sy.queries.GetSyncPlan(ctx, userID); err == nil {
-		var plan syncPlanJSON
-		if json.Unmarshal(row.Plan, &plan) == nil {
-			for _, c := range plan.Changes {
-				titles[c.AniListID] = c.Title
-			}
-		}
-	}
+	maps.Copy(titles, planTitles)
 	written, failed := 0, 0
 	for i, c := range changes {
 		title := titles[c.AniListID]

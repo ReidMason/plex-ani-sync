@@ -151,7 +151,7 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 	coordinator := newRunCoordinator()
 	activity := newActivityPublisher(cfg.Clock.Now)
 	runCtx, stopRuns := context.WithCancel(ctx)
-	syncer := &syncer{plex: plexAccount, trackers: trackers, aniListMetadata: stack.metadata, aniListClient: stack.client, lists: caches.lists, shows: caches.shows, store: caches.store, datasets: datasets, coordinator: coordinator, activity: activity, runCtx: runCtx, queries: queries, logger: cfg.Logger, now: cfg.Clock.Now}
+	syncer := &syncer{pool: pool, plex: plexAccount, trackers: trackers, aniListMetadata: stack.metadata, aniListClient: stack.client, lists: caches.lists, shows: caches.shows, store: caches.store, datasets: datasets, coordinator: coordinator, activity: activity, runCtx: runCtx, queries: queries, logger: cfg.Logger, now: cfg.Clock.Now}
 	schedule := &schedule{sync: syncer, trackers: trackers, scheduler: &scheduler{loc: scheduleLoc}, coordinator: coordinator, activity: activity, lists: caches.lists, queries: queries, logger: cfg.Logger, now: cfg.Clock.Now}
 	startBackground(runCtx, stopRuns, cfg.Clock, schedule, &stops)
 	mux := http.NewServeMux()

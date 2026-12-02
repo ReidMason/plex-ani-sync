@@ -78,9 +78,10 @@ func (sy *syncer) applySync(w http.ResponseWriter, r *http.Request, s dbgen.GetS
 	defer release()
 
 	// Cached data only: queueing a fetch here could take the request slot the write needs.
+	plan, _ := sy.loadStoredPlan(r.Context(), s.UserID)
 	list, err := sy.lists.get(r.Context(), aniListListKey(*username), func() ([]anilist.ListEntry, error) { return nil, errListNotCached })
 	if err != nil {
-		list = sy.listFromStoredPlan(r.Context(), s.UserID)
+		list = listFromPlan(plan)
 	}
 	if status, code := sy.validateApplyItems(r, list, body.Items); code != "" {
 		writeError(w, status, code)
@@ -91,7 +92,7 @@ func (sy *syncer) applySync(w http.ResponseWriter, r *http.Request, s dbgen.GetS
 		entries[i] = anilist.SaveEntry{MediaID: int(item.AniListID), Status: item.Status, Progress: item.Progress}
 	}
 	run := sy.activity.begin(s.UserID, triggerManual, scheduleModeApply)
-	results, throttled, err := sy.writeEntries(r.Context(), writeBatch{run: run, userID: s.UserID, trigger: triggerManual, token: token, username: *username, list: list, entries: entries})
+	written, err := sy.writeEntries(r.Context(), writeBatch{run: run, userID: s.UserID, trigger: triggerManual, token: token, username: *username, list: list, entries: entries, titles: planTitles(plan)})
 	switch {
 	case errors.Is(err, anilist.ErrUnauthorised):
 		run.failed(err)
@@ -102,25 +103,26 @@ func (sy *syncer) applySync(w http.ResponseWriter, r *http.Request, s dbgen.GetS
 		sy.trackers.writeAniListError(w, err)
 		return
 	}
-	sy.recordManualApply(r.Context(), s.UserID, results)
-	resp := applyResponse{Results: results}
-	if throttled != nil {
-		resp.Until = &throttled.Until
+	sy.recordManualApply(r.Context(), s.UserID, written.results)
+	resp := applyResponse{Results: written.results}
+	if written.throttled != nil {
+		resp.Until = &written.throttled.Until
 	}
 	writeJSON(w, resp)
 }
 
 var errListNotCached = errors.New("anilist list not cached")
 
-func (sy *syncer) listFromStoredPlan(ctx context.Context, userID int64) []anilist.ListEntry {
-	row, err := sy.queries.GetSyncPlan(ctx, userID)
-	if err != nil {
-		return nil
-	}
+func (sy *syncer) loadStoredPlan(ctx context.Context, userID int64) (syncPlanJSON, bool) {
 	var plan syncPlanJSON
-	if json.Unmarshal(row.Plan, &plan) != nil {
-		return nil
+	row, err := sy.queries.GetSyncPlan(ctx, userID)
+	if err != nil || json.Unmarshal(row.Plan, &plan) != nil {
+		return syncPlanJSON{}, false
 	}
+	return plan, true
+}
+
+func listFromPlan(plan syncPlanJSON) []anilist.ListEntry {
 	var list []anilist.ListEntry
 	for _, c := range plan.Changes {
 		if c.Current != nil {
@@ -128,6 +130,14 @@ func (sy *syncer) listFromStoredPlan(ctx context.Context, userID int64) []anilis
 		}
 	}
 	return list
+}
+
+func planTitles(plan syncPlanJSON) map[int64]string {
+	titles := make(map[int64]string, len(plan.Changes))
+	for _, c := range plan.Changes {
+		titles[c.AniListID] = c.Title
+	}
+	return titles
 }
 
 type writeBatch struct {
@@ -138,22 +148,33 @@ type writeBatch struct {
 	username string
 	list     []anilist.ListEntry
 	entries  []anilist.SaveEntry
+	titles   map[int64]string
 }
 
-func (sy *syncer) writeEntries(ctx context.Context, w writeBatch) ([]applyResult, *anilist.ThrottledError, error) {
+type writeResult struct {
+	results   []applyResult
+	throttled *anilist.ThrottledError
+}
+
+func (sy *syncer) writeEntries(ctx context.Context, w writeBatch) (writeResult, error) {
 	before := auditStatesBefore(w.list)
 	outcomes, err := sy.aniListClient.SaveEntries(ctx, w.token, w.entries)
 	sy.lists.invalidate(ctx, aniListListKey(w.username))
 	var throttled *anilist.ThrottledError
 	if err != nil && !errors.As(err, &throttled) {
-		return nil, nil, err
+		return writeResult{}, err
+	}
+	requested := make(map[int64]anilist.SaveEntry, len(w.entries))
+	for _, e := range w.entries {
+		requested[int64(e.MediaID)] = e
 	}
 	results := make([]applyResult, len(outcomes))
 	changes := make([]auditChange, len(outcomes))
 	for i, o := range outcomes {
 		id := int64(o.MediaID)
+		entry := requested[id]
 		results[i] = applyResult{AniListID: id, Result: resultSynced}
-		changes[i] = auditChange{AniListID: id, After: auditState{Status: w.entries[i].Status, Progress: w.entries[i].Progress}, Outcome: outcomeSucceeded}
+		changes[i] = auditChange{AniListID: id, After: auditState{Status: entry.Status, Progress: entry.Progress}, Outcome: outcomeSucceeded}
 		if prev, ok := before[id]; ok {
 			changes[i].Before = &prev
 		}
@@ -170,8 +191,8 @@ func (sy *syncer) writeEntries(ctx context.Context, w writeBatch) ([]applyResult
 	if throttled != nil {
 		runErr = throttled
 	}
-	sy.reportChanges(ctx, w.run, w.userID, changes, results, runErr)
-	return results, throttled, nil
+	sy.reportChanges(ctx, w.run, changes, results, w.titles, runErr)
+	return writeResult{results: results, throttled: throttled}, nil
 }
 
 func (sy *syncer) validateApplyItems(r *http.Request, list []anilist.ListEntry, items []applyItem) (int, errorCode) {

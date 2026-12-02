@@ -35,17 +35,14 @@ func (c *Client) SaveEntries(ctx context.Context, token string, entries []SaveEn
 		chunk := entries[start:min(start+SaveChunkSize, len(entries))]
 		chunkOutcomes, err := c.saveChunk(ctx, token, chunk)
 		outcomes = append(outcomes, chunkOutcomes...)
-		var throttled *ThrottledError
 		switch {
 		case err == nil:
-		case errors.Is(err, errNotSent) && ctx.Err() != nil:
-			return append(outcomes, notAttempted(entries[start:])...), ctx.Err()
 		case errors.Is(err, ErrUnauthorised):
 			return nil, err
-		case errors.As(err, &throttled):
+		case isThrottled(err):
 			return append(outcomes, notAttempted(entries[start:])...), err
-		default:
-			// saveChunk folds every other error into per-entry outcomes, so there is nothing more to report.
+		case errors.Is(err, errNotSent) && ctx.Err() != nil:
+			return append(outcomes, notAttempted(entries[start:])...), ctx.Err()
 		}
 	}
 	return outcomes, nil
@@ -65,11 +62,12 @@ func (c *Client) saveChunk(ctx context.Context, token string, chunk []SaveEntry)
 	env, err := c.send(ctx, interactive, token, q, vars)
 	var limited *rateLimitedError
 	switch {
+	case err == nil:
 	case errors.As(err, &limited):
 		return nil, &ThrottledError{Until: c.now().Add(limited.retryAfter)}
-	case err != nil && (errors.Is(err, ErrUnauthorised) || errors.Is(err, errNotSent) || isThrottled(err)):
+	case errors.Is(err, ErrUnauthorised), errors.Is(err, errNotSent), isThrottled(err):
 		return nil, err
-	case err != nil:
+	default:
 		return failAll(chunk, "AniList did not respond"), nil
 	}
 	reasons := map[string]string{}
