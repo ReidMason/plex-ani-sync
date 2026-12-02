@@ -93,9 +93,10 @@ function explainWith(errors: Record<string, string>, failure: string, { throttle
 }
 
 async function fetchMe(): Promise<Me> {
+  const failure = "Current user failed";
   return requestJSON("/api/me", {
-    failure: "Current user failed",
-    explain: async (res) => (res.status === 401 ? new Unauthenticated() : new Error(`Current user failed (${res.status})`)),
+    failure,
+    explain: async (res) => (res.status === 401 ? new Unauthenticated() : new Error(`${failure} (${res.status})`)),
   });
 }
 

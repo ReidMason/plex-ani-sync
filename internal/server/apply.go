@@ -22,7 +22,7 @@ const (
 	resultNotAttempted applyOutcome = "not_attempted"
 )
 
-var listStatuses = []string{listStatusWatching, "PLANNING", listStatusCompleted, listStatusDropped, listStatusPaused, listStatusRepeating}
+var listStatuses = []string{listStatusWatching, listStatusPlanning, listStatusCompleted, listStatusDropped, listStatusPaused, listStatusRepeating}
 
 type applyItem struct {
 	AniListID int64  `json:"anilistId"`
@@ -49,11 +49,11 @@ func (sy *syncer) applySync(w http.ResponseWriter, r *http.Request, s dbgen.GetS
 	var body struct {
 		Items []applyItem `json:"items"`
 	}
-	if !decodeJSON(w, r, &body, maxApplyBodyBytes, "invalid_items") {
+	if !decodeJSON(w, r, &body, maxApplyBodyBytes, codeInvalidItems) {
 		return
 	}
 	if len(body.Items) == 0 {
-		writeError(w, http.StatusBadRequest, "invalid_items")
+		writeError(w, http.StatusBadRequest, codeInvalidItems)
 		return
 	}
 	token, err := sy.trackers.trackerToken(r.Context(), s.UserID)
@@ -72,16 +72,23 @@ func (sy *syncer) applySync(w http.ResponseWriter, r *http.Request, s dbgen.GetS
 	}
 	release, ok := sy.coordinator.write(s.UserID)
 	if !ok {
-		writeError(w, http.StatusConflict, "sync_in_progress")
+		writeError(w, http.StatusConflict, codeSyncInProgress)
 		return
 	}
 	defer release()
 
 	// Cached data only: queueing a fetch here could take the request slot the write needs.
-	plan, _ := sy.loadStoredPlan(r.Context(), s.UserID)
+	var plan syncPlanJSON
+	planLoaded := false
+	storedPlan := func() syncPlanJSON {
+		if !planLoaded {
+			plan, planLoaded = sy.storedPlanOrEmpty(r.Context(), s.UserID), true
+		}
+		return plan
+	}
 	list, err := sy.lists.get(r.Context(), aniListListKey(*username), func() ([]anilist.ListEntry, error) { return nil, errListNotCached })
 	if err != nil {
-		list = listFromPlan(plan)
+		list = listFromPlan(storedPlan())
 	}
 	if status, code := sy.validateApplyItems(r, list, body.Items); code != "" {
 		writeError(w, status, code)
@@ -92,7 +99,7 @@ func (sy *syncer) applySync(w http.ResponseWriter, r *http.Request, s dbgen.GetS
 		entries[i] = anilist.SaveEntry{MediaID: int(item.AniListID), Status: item.Status, Progress: item.Progress}
 	}
 	run := sy.activity.begin(s.UserID, triggerManual, scheduleModeApply)
-	written, err := sy.writeEntries(r.Context(), writeBatch{run: run, userID: s.UserID, trigger: triggerManual, token: token, username: *username, list: list, entries: entries, titles: planTitles(plan)})
+	written, err := sy.writeEntries(r.Context(), writeBatch{run: run, userID: s.UserID, trigger: triggerManual, token: token, username: *username, list: list, entries: entries, titles: planTitles(storedPlan())})
 	switch {
 	case errors.Is(err, anilist.ErrUnauthorised):
 		run.failed(err)
@@ -112,6 +119,14 @@ func (sy *syncer) applySync(w http.ResponseWriter, r *http.Request, s dbgen.GetS
 }
 
 var errListNotCached = errors.New("anilist list not cached")
+
+func (sy *syncer) storedPlanOrEmpty(ctx context.Context, userID int64) syncPlanJSON {
+	plan, ok := sy.loadStoredPlan(ctx, userID)
+	if !ok {
+		sy.logger.Warn("stored plan unavailable for manual sync")
+	}
+	return plan
+}
 
 func (sy *syncer) loadStoredPlan(ctx context.Context, userID int64) (syncPlanJSON, bool) {
 	var plan syncPlanJSON
@@ -143,7 +158,7 @@ func planTitles(plan syncPlanJSON) map[int64]string {
 type writeBatch struct {
 	run      *runActivity
 	userID   int64
-	trigger  string
+	trigger  syncTrigger
 	token    string
 	username string
 	list     []anilist.ListEntry
@@ -161,7 +176,9 @@ func (sy *syncer) writeEntries(ctx context.Context, w writeBatch) (writeResult, 
 	outcomes, err := sy.aniListClient.SaveEntries(ctx, w.token, w.entries)
 	sy.lists.invalidate(ctx, aniListListKey(w.username))
 	var throttled *anilist.ThrottledError
-	if err != nil && !errors.As(err, &throttled) {
+	if anilist.IsThrottled(err) {
+		errors.As(err, &throttled)
+	} else if err != nil {
 		return writeResult{}, err
 	}
 	requested := make(map[int64]anilist.SaveEntry, len(w.entries))
@@ -198,13 +215,13 @@ func (sy *syncer) writeEntries(ctx context.Context, w writeBatch) (writeResult, 
 func (sy *syncer) validateApplyItems(r *http.Request, list []anilist.ListEntry, items []applyItem) (int, errorCode) {
 	for _, item := range items {
 		if item.AniListID <= 0 {
-			return http.StatusBadRequest, "invalid_items"
+			return http.StatusBadRequest, codeInvalidItems
 		}
 		if !slices.Contains(listStatuses, item.Status) {
-			return http.StatusBadRequest, "invalid_status"
+			return http.StatusBadRequest, codeInvalidStatus
 		}
 		if item.Progress < 0 {
-			return http.StatusBadRequest, "invalid_progress"
+			return http.StatusBadRequest, codeInvalidProgress
 		}
 	}
 	totals := map[int64]*int{}
@@ -226,7 +243,7 @@ func (sy *syncer) validateApplyItems(r *http.Request, list []anilist.ListEntry, 
 			total = media[int(item.AniListID)].Episodes
 		}
 		if total != nil && item.Progress > *total {
-			return http.StatusBadRequest, "invalid_progress"
+			return http.StatusBadRequest, codeInvalidProgress
 		}
 	}
 	return http.StatusOK, ""

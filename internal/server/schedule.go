@@ -18,19 +18,23 @@ import (
 )
 
 const (
-	triggerScheduled = "scheduled"
+	triggerScheduled syncTrigger = "scheduled"
 
 	noticeNotAuthorised = "not_authorised"
 
-	scheduleModeDryRun = "dry_run"
-	scheduleModeApply  = "apply"
+	scheduleModeDryRun syncMode = "dry_run"
+	scheduleModeApply  syncMode = "apply"
 
 	scheduleCheckInterval = time.Hour
 )
 
+type syncTrigger string
+
+type syncMode string
+
 type scheduleJSON struct {
 	Enabled  bool       `json:"enabled"`
-	Mode     string     `json:"mode"`
+	Mode     syncMode   `json:"mode"`
 	Timezone string     `json:"timezone"`
 	NextRun  *time.Time `json:"nextRunAt,omitempty"`
 }
@@ -66,7 +70,7 @@ func (sc *schedule) getSchedule(w http.ResponseWriter, r *http.Request, s dbgen.
 		internalError(w, sc.logger, err)
 		return
 	default:
-		out.Enabled, out.Mode = row.Enabled, row.Mode
+		out.Enabled, out.Mode = row.Enabled, syncMode(row.Mode)
 	}
 	out.NextRun = sc.nextScheduledRun(out.Enabled)
 	writeJSON(w, out)
@@ -87,18 +91,18 @@ func (sc *schedule) midnight(daysAhead int) time.Time {
 
 func (sc *schedule) putSchedule(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
 	var body struct {
-		Enabled bool   `json:"enabled"`
-		Mode    string `json:"mode"`
+		Enabled bool     `json:"enabled"`
+		Mode    syncMode `json:"mode"`
 	}
-	if !decodeJSON(w, r, &body, maxSmallBodyBytes, "invalid_schedule") {
+	if !decodeJSON(w, r, &body, maxSmallBodyBytes, codeInvalidSchedule) {
 		return
 	}
 	if body.Mode != scheduleModeDryRun && body.Mode != scheduleModeApply {
-		writeError(w, http.StatusBadRequest, "invalid_schedule")
+		writeError(w, http.StatusBadRequest, codeInvalidSchedule)
 		return
 	}
 	err := sc.queries.UpsertScheduledSync(r.Context(), dbgen.UpsertScheduledSyncParams{
-		UserID: s.UserID, Enabled: body.Enabled, Mode: body.Mode, Now: pgtype.Timestamptz{Time: sc.now(), Valid: true},
+		UserID: s.UserID, Enabled: body.Enabled, Mode: string(body.Mode), Now: pgtype.Timestamptz{Time: sc.now(), Valid: true},
 	})
 	if err != nil {
 		internalError(w, sc.logger, err)
@@ -119,17 +123,15 @@ func (sc *schedule) runDueSyncs(ctx context.Context) {
 		ranSince := row.LastSucceededAt.Valid && !row.LastSucceededAt.Time.Before(midnight)
 		if enabledBefore && !ranSince && ctx.Err() == nil {
 			sc.scheduler.runs.Go(func() {
-				sc.runScheduled(ctx, row.UserID, row.Username, row.Mode)
+				sc.runScheduled(ctx, row.UserID, row.Username, syncMode(row.Mode))
 			})
 		}
 	}
 }
 
-func (sc *schedule) runScheduled(ctx context.Context, userID int64, username, mode string) {
-	ran := false
+func (sc *schedule) runScheduled(ctx context.Context, userID int64, username string, mode syncMode) {
 	var applied appliedRun
-	_, ok, err := sc.coordinator.compute(ctx, userID, func() (syncPlanJSON, error) {
-		ran = true
+	_, ok, err := sc.coordinator.tryCompute(userID, func() (syncPlanJSON, error) {
 		run := sc.activity.begin(userID, triggerScheduled, mode)
 		plan, err := sc.sync.computeSyncPlan(ctx, run, userID, username, triggerScheduled, mode)
 		switch {
@@ -142,13 +144,13 @@ func (sc *schedule) runScheduled(ctx context.Context, userID int64, username, mo
 		}
 		return plan, err
 	})
-	if !ok || !ran || ctx.Err() != nil {
+	if !ok || ctx.Err() != nil {
 		return
 	}
 	at := pgtype.Timestamptz{Time: sc.now(), Valid: true}
 	if err != nil {
 		sc.logger.Warn("scheduled sync failed", "error", err)
-		if err := sc.queries.RecordFailedSyncPlan(ctx, dbgen.RecordFailedSyncPlanParams{UserID: userID, ComputedAt: at, Trigger: triggerScheduled}); err != nil {
+		if err := sc.queries.RecordFailedSyncPlan(ctx, dbgen.RecordFailedSyncPlanParams{UserID: userID, ComputedAt: at, Trigger: string(triggerScheduled)}); err != nil {
 			sc.logger.Error("record failed scheduled sync", "error", err)
 		}
 		return
@@ -238,7 +240,7 @@ func (sc *schedule) recordApplied(ctx context.Context, userID int64, run applied
 	}
 	failed, _ := json.Marshal(run.failed)
 	err := sc.queries.RecordSyncPlanApplied(ctx, dbgen.RecordSyncPlanAppliedParams{
-		UserID: userID, Mode: mode, Written: int32(run.written), Failed: failed,
+		UserID: userID, Mode: string(mode), Written: int32(run.written), Failed: failed,
 		Notice: pgtype.Text{String: run.notice, Valid: run.notice != ""}, Outcome: string(outcome),
 	})
 	if err != nil {

@@ -60,7 +60,7 @@ func (pa *plexAccount) pollPIN(w http.ResponseWriter, r *http.Request, s dbgen.G
 	id, validID := pathID(r)
 	code := r.URL.Query().Get("code")
 	if !validID || code == "" {
-		writeError(w, http.StatusBadRequest, "invalid_pin")
+		writeError(w, http.StatusBadRequest, codeInvalidPin)
 		return
 	}
 	token, err := pa.client.CheckPIN(r.Context(), pa.clientID, plex.PIN{ID: id, Code: code})
@@ -134,5 +134,5 @@ func (pa *plexAccount) refreshUsername(ctx context.Context, userID int64, tokenE
 
 func (pa *plexAccount) upstreamError(w http.ResponseWriter, err error) {
 	pa.logger.Warn("plex.tv request failed", "error", err)
-	writeError(w, http.StatusBadGateway, "plex_unavailable")
+	writeError(w, http.StatusBadGateway, codePlexUnavailable)
 }

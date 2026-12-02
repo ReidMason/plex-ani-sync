@@ -25,13 +25,13 @@ const (
 	eventFinished       = "finished"
 	eventFailed         = "failed"
 
-	reasonThrottled          activityReason = "throttled"
-	reasonUserNotFound       activityReason = "user_not_found"
-	reasonPrivateList        activityReason = "private_list"
-	reasonNotAuthorised      activityReason = "anilist_not_authorised"
-	reasonPlexUnavailable    activityReason = "plex_unavailable"
-	reasonAniListUnavailable activityReason = "anilist_unavailable"
-	reasonInternal           activityReason = "internal_error"
+	reasonThrottled          = activityReason(codeThrottled)
+	reasonUserNotFound       = activityReason(codeUserNotFound)
+	reasonPrivateList        = activityReason(codePrivateList)
+	reasonNotAuthorised      = activityReason(codeNotAuthorised)
+	reasonPlexUnavailable    = activityReason(codePlexUnavailable)
+	reasonAniListUnavailable = activityReason(codeAniListUnavailable)
+	reasonInternal           = activityReason(codeInternal)
 
 	subscriberBuffer = 256
 )
@@ -39,8 +39,8 @@ const (
 type activityEvent struct {
 	Type      string      `json:"type"`
 	At        time.Time   `json:"at"`
-	Trigger   string      `json:"trigger,omitempty"`
-	Mode      string      `json:"mode,omitempty"`
+	Trigger   syncTrigger `json:"trigger,omitempty"`
+	Mode      syncMode    `json:"mode,omitempty"`
 	AniListID int64       `json:"anilistId,omitempty"`
 	Title     string      `json:"title,omitempty"`
 	Before    *auditState `json:"before,omitempty"`
@@ -74,7 +74,7 @@ type runActivity struct {
 	userID int64
 }
 
-func (a *activityPublisher) begin(userID int64, trigger, mode string) *runActivity {
+func (a *activityPublisher) begin(userID int64, trigger syncTrigger, mode syncMode) *runActivity {
 	a.mu.Lock()
 	u := a.user(userID)
 	u.current, u.running = nil, true
@@ -217,7 +217,7 @@ func (sy *syncer) registerActivity(mux *http.ServeMux, a *auth) {
 func (sy *syncer) streamActivity(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		writeError(w, http.StatusInternalServerError, "streaming_unsupported")
+		writeError(w, http.StatusInternalServerError, codeStreamingUnsupported)
 		return
 	}
 	replay, live, cancel := sy.activity.subscribe(s.UserID)

@@ -309,3 +309,19 @@ func TestMeReportsTheVersionTheServerWasBuiltWith(t *testing.T) {
 		t.Errorf("/api/me version = %q, want v1.2.3", body.Version)
 	}
 }
+
+func TestUnauthenticatedRequestsGetAJSONErrorBody(t *testing.T) {
+	t.Parallel()
+	app := startApp(t)
+
+	resp := app.browser().do(http.MethodGet, app.URL+"/api/me")
+	defer resp.Body.Close()
+	var body struct {
+		Error string `json:"error"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&body)
+
+	if resp.StatusCode != http.StatusUnauthorized || resp.Header.Get("Content-Type") != "application/json" || body.Error != "unauthenticated" {
+		t.Errorf("status %d type %q body %+v", resp.StatusCode, resp.Header.Get("Content-Type"), body)
+	}
+}

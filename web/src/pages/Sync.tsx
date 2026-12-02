@@ -118,7 +118,7 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
     onSuccess: ({ results, until }) => dispatch({ type: "applied", results, until }),
   });
   const busy = apply.isPending;
-  const error = apply.error ? apply.error.message : null;
+  const error = apply.error?.message ?? null;
   const [query, setQuery] = useState("");
   const matches = (title: string) => title.toLowerCase().includes(query.trim().toLowerCase());
   const [listing, setListing] = useState<"all" | "new" | "existing">("all");

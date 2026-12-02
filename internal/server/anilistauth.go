@@ -68,7 +68,7 @@ func returnPage(returnTo string) string {
 
 func (t *trackers) startAniListAuthorisation(w http.ResponseWriter, r *http.Request, _ dbgen.GetSessionUserRow) {
 	if t.aniListOAuth == nil {
-		http.NotFound(w, r)
+		writeError(w, http.StatusNotFound, codeNotFound)
 		return
 	}
 	returnTo := r.URL.Query().Get("return")
@@ -84,7 +84,7 @@ func (t *trackers) startAniListAuthorisation(w http.ResponseWriter, r *http.Requ
 
 func (t *trackers) finishAniListAuthorisation(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
 	if t.aniListOAuth == nil {
-		http.NotFound(w, r)
+		writeError(w, http.StatusNotFound, codeNotFound)
 		return
 	}
 	c, _ := r.Cookie(aniListStateCookie)

@@ -39,7 +39,6 @@ func (c *cached[T]) invalidate(ctx context.Context, key string) {
 	}
 }
 
-// get returns the cached value or loads and caches it. Cache failures fall back to loading.
 func (c *cached[T]) get(ctx context.Context, key string, load func() (T, error)) (T, error) {
 	if raw, ok, err := c.store.Get(ctx, key); err != nil {
 		c.logger.Warn(c.name+" cache read failed", "error", err)

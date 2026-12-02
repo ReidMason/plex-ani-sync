@@ -39,7 +39,7 @@ func (c *Client) SaveEntries(ctx context.Context, token string, entries []SaveEn
 		case err == nil:
 		case errors.Is(err, ErrUnauthorised):
 			return nil, err
-		case isThrottled(err):
+		case IsThrottled(err):
 			return append(outcomes, notAttempted(entries[start:])...), err
 		case errors.Is(err, errNotSent) && ctx.Err() != nil:
 			return append(outcomes, notAttempted(entries[start:])...), ctx.Err()
@@ -65,7 +65,7 @@ func (c *Client) saveChunk(ctx context.Context, token string, chunk []SaveEntry)
 	case err == nil:
 	case errors.As(err, &limited):
 		return nil, &ThrottledError{Until: c.now().Add(limited.retryAfter)}
-	case errors.Is(err, ErrUnauthorised), errors.Is(err, errNotSent), isThrottled(err):
+	case errors.Is(err, ErrUnauthorised), errors.Is(err, errNotSent), IsThrottled(err):
 		return nil, err
 	default:
 		return failAll(chunk, "AniList did not respond"), nil
@@ -87,7 +87,8 @@ func (c *Client) saveChunk(ctx context.Context, token string, chunk []SaveEntry)
 	return out, nil
 }
 
-func isThrottled(err error) bool {
+// IsThrottled reports whether err is or wraps a ThrottledError.
+func IsThrottled(err error) bool {
 	var throttled *ThrottledError
 	return errors.As(err, &throttled)
 }

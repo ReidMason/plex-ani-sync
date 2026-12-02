@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -89,12 +88,12 @@ func (t *trackers) linkAniListTracker(w http.ResponseWriter, r *http.Request, s 
 	var body struct {
 		Username string `json:"username"`
 	}
-	if !decodeJSON(w, r, &body, maxSmallBodyBytes, "invalid_username") {
+	if !decodeJSON(w, r, &body, maxSmallBodyBytes, codeInvalidUsername) {
 		return
 	}
 	username := strings.TrimSpace(body.Username)
 	if username == "" {
-		writeError(w, http.StatusBadRequest, "invalid_username")
+		writeError(w, http.StatusBadRequest, codeInvalidUsername)
 		return
 	}
 	if _, err := t.aniListClient.UserList(r.Context(), username); err != nil {
@@ -129,9 +128,7 @@ func (t *trackers) writeAniListError(w http.ResponseWriter, err error) {
 	case errors.Is(err, anilist.ErrPrivateList):
 		writeError(w, http.StatusUnprocessableEntity, codePrivateList)
 	case errors.As(err, &throttled):
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusTooManyRequests)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": string(codeThrottled), "until": throttled.Until.UTC().Format(time.RFC3339)})
+		writeErrorBody(w, http.StatusTooManyRequests, map[string]string{"error": string(codeThrottled), "until": throttled.Until.UTC().Format(time.RFC3339)})
 	default:
 		t.logger.Warn("anilist request failed", "error", err)
 		writeError(w, http.StatusBadGateway, codeAniListUnavailable)

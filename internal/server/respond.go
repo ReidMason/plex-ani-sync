@@ -11,11 +11,39 @@ import (
 type errorCode string
 
 const (
-	codeThrottled          errorCode = "throttled"
-	codeUserNotFound       errorCode = "user_not_found"
-	codePrivateList        errorCode = "private_list"
-	codeNotAuthorised      errorCode = "anilist_not_authorised"
-	codeAniListUnavailable errorCode = "anilist_unavailable"
+	codeInvalidItems         errorCode = "invalid_items"
+	codeInvalidStatus        errorCode = "invalid_status"
+	codeInvalidProgress      errorCode = "invalid_progress"
+	codeSyncInProgress       errorCode = "sync_in_progress"
+	codeInternal             errorCode = "internal_error"
+	codeBodyTooLarge         errorCode = "body_too_large"
+	codeInvalidLoginState    errorCode = "invalid_login_state"
+	codeSignInIncomplete     errorCode = "sign_in_incomplete"
+	codeSignInFailed         errorCode = "sign_in_failed"
+	codeUnauthenticated      errorCode = "unauthenticated"
+	codeDatasetUnavailable   errorCode = "dataset_unavailable"
+	codeInvalidSchedule      errorCode = "invalid_schedule"
+	codeInvalidURL           errorCode = "invalid_url"
+	codeUnreachable          errorCode = "unreachable"
+	codeNotPlexServer        errorCode = "not_plex_server"
+	codeNoAccess             errorCode = "no_access"
+	codeAlreadyAdded         errorCode = "already_added"
+	codeInvalidBody          errorCode = "invalid_body"
+	codeUnknownLibrary       errorCode = "unknown_library"
+	codePlexNotLinked        errorCode = "plex_not_linked"
+	codeInvalidUsername      errorCode = "invalid_username"
+	codeInvalidPin           errorCode = "invalid_pin"
+	codePlexUnavailable      errorCode = "plex_unavailable"
+	codeStreamingUnsupported errorCode = "streaming_unsupported"
+	codeDatabaseUnavailable  errorCode = "database_unavailable"
+	codeAniListNotLinked     errorCode = "anilist_not_linked"
+	codeNoPlan               errorCode = "no_plan"
+	codeNotFound             errorCode = "not_found"
+	codeThrottled            errorCode = "throttled"
+	codeUserNotFound         errorCode = "user_not_found"
+	codePrivateList          errorCode = "private_list"
+	codeNotAuthorised        errorCode = "anilist_not_authorised"
+	codeAniListUnavailable   errorCode = "anilist_unavailable"
 )
 
 func writeJSON(w http.ResponseWriter, v any) {
@@ -25,14 +53,18 @@ func writeJSON(w http.ResponseWriter, v any) {
 }
 
 func writeError(w http.ResponseWriter, status int, code errorCode) {
+	writeErrorBody(w, status, map[string]string{"error": string(code)})
+}
+
+func writeErrorBody(w http.ResponseWriter, status int, body map[string]string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": string(code)})
+	_ = json.NewEncoder(w).Encode(body)
 }
 
 func internalError(w http.ResponseWriter, logger *slog.Logger, err error) {
 	logger.Error("request failed", "error", err)
-	writeError(w, http.StatusInternalServerError, "internal_error")
+	writeError(w, http.StatusInternalServerError, codeInternal)
 }
 
 // decodeJSON reads at most limit bytes into v, writing 413 or a 400 with invalidCode on failure.
@@ -47,7 +79,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any, limit int64, inva
 	var tooLarge *http.MaxBytesError
 	switch {
 	case errors.As(err, &tooLarge):
-		writeError(w, http.StatusRequestEntityTooLarge, "body_too_large")
+		writeError(w, http.StatusRequestEntityTooLarge, codeBodyTooLarge)
 		return false
 	case err != nil:
 		writeError(w, http.StatusBadRequest, invalidCode)

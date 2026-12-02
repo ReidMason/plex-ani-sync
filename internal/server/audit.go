@@ -14,7 +14,7 @@ import (
 type auditOutcome string
 
 const (
-	triggerManual = "manual"
+	triggerManual syncTrigger = "manual"
 
 	outcomeSucceeded    auditOutcome = "succeeded"
 	outcomeFailed       auditOutcome = "failed"
@@ -45,13 +45,13 @@ type auditRecordJSON struct {
 	Outcome   auditOutcome `json:"outcome"`
 }
 
-func (sy *syncer) recordAudit(ctx context.Context, userID int64, trigger string, changes []auditChange) {
+func (sy *syncer) recordAudit(ctx context.Context, userID int64, trigger syncTrigger, changes []auditChange) {
 	if err := sy.insertAuditRecords(ctx, userID, trigger, changes); err != nil {
 		sy.logger.Error("could not record audit records", "error", err, "user", userID)
 	}
 }
 
-func (sy *syncer) insertAuditRecords(ctx context.Context, userID int64, trigger string, changes []auditChange) error {
+func (sy *syncer) insertAuditRecords(ctx context.Context, userID int64, trigger syncTrigger, changes []auditChange) error {
 	tx, err := sy.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -61,7 +61,7 @@ func (sy *syncer) insertAuditRecords(ctx context.Context, userID int64, trigger 
 	now := pgtype.Timestamptz{Time: sy.now(), Valid: true}
 	for _, c := range changes {
 		params := dbgen.InsertAuditRecordParams{
-			UserID: userID, CreatedAt: now, Trigger: trigger, AnilistID: c.AniListID,
+			UserID: userID, CreatedAt: now, Trigger: string(trigger), AnilistID: c.AniListID,
 			AfterStatus: c.After.Status, AfterProgress: int32(c.After.Progress), Outcome: string(c.Outcome),
 		}
 		if c.Before != nil {
