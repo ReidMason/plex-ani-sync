@@ -138,8 +138,8 @@ func (sy *syncer) computeSyncPlan(ctx context.Context, run *runActivity, userID 
 		return syncPlanJSON{}, mediaError{err}
 	}
 	run.readingAniList()
-	sy.lists.invalidate(ctx, username)
-	list, err := sy.lists.get(ctx, username, func() ([]anilist.ListEntry, error) {
+	sy.lists.invalidate(ctx, aniListListKey(username))
+	list, err := sy.lists.get(ctx, aniListListKey(username), func() ([]anilist.ListEntry, error) {
 		return sy.aniListClient.UserList(ctx, username)
 	})
 	if err != nil {
