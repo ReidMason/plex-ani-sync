@@ -53,28 +53,28 @@ func (a *auth) callback(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(cookieValue(c), ".")
 	if err != nil || len(parts) != 3 || parts[0] == "" ||
 		subtle.ConstantTimeCompare([]byte(r.URL.Query().Get("state")), []byte(parts[0])) != 1 {
-		http.Error(w, "invalid login state", http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, "invalid_login_state")
 		return
 	}
 	nonce, verifier := parts[1], parts[2]
 	http.SetCookie(w, clearedCookie(loginCookie, "/auth"))
 	if providerErr := r.URL.Query().Get("error"); providerErr != "" {
 		a.logger.Warn("provider returned error", "error", providerErr, "description", r.URL.Query().Get("error_description"))
-		http.Error(w, "sign-in was not completed by the identity provider", http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, "sign_in_incomplete")
 		return
 	}
 
 	token, err := a.oauth.Exchange(r.Context(), r.URL.Query().Get("code"), oauth2.VerifierOption(verifier))
 	if err != nil {
 		a.logger.Warn("code exchange failed", "error", err)
-		http.Error(w, "sign-in failed", http.StatusBadGateway)
+		writeError(w, http.StatusBadGateway, "sign_in_failed")
 		return
 	}
 	rawID, _ := token.Extra("id_token").(string)
 	idToken, err := a.verifier.Verify(r.Context(), rawID)
 	if err != nil || idToken.Nonce != nonce {
 		a.logger.Warn("id token rejected", "error", err)
-		http.Error(w, "sign-in failed", http.StatusUnauthorized)
+		writeError(w, http.StatusUnauthorized, "sign_in_failed")
 		return
 	}
 	var claims struct {
@@ -82,7 +82,7 @@ func (a *auth) callback(w http.ResponseWriter, r *http.Request) {
 		PreferredUsername string `json:"preferred_username"`
 	}
 	if err := idToken.Claims(&claims); err != nil {
-		http.Error(w, "sign-in failed", http.StatusUnauthorized)
+		writeError(w, http.StatusUnauthorized, "sign_in_failed")
 		return
 	}
 
@@ -123,12 +123,12 @@ func (a *auth) authenticated(next func(http.ResponseWriter, *http.Request, dbgen
 	return func(w http.ResponseWriter, r *http.Request) {
 		c, err := r.Cookie(sessionCookie)
 		if err != nil || c.Value == "" {
-			http.Error(w, "unauthenticated", http.StatusUnauthorized)
+			writeError(w, http.StatusUnauthorized, "unauthenticated")
 			return
 		}
 		session, err := a.queries.GetSessionUser(r.Context(), dbgen.GetSessionUserParams{IDHash: hashID(c.Value), Now: pgtype.Timestamptz{Time: a.now(), Valid: true}})
 		if err != nil {
-			http.Error(w, "unauthenticated", http.StatusUnauthorized)
+			writeError(w, http.StatusUnauthorized, "unauthenticated")
 			return
 		}
 		next(w, r, session)

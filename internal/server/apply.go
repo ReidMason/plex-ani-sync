@@ -14,10 +14,12 @@ import (
 	"github.com/ReidMason/plex-ani-sync/internal/db/dbgen"
 )
 
+type applyOutcome string
+
 const (
-	resultSynced       = "synced"
-	resultFailed       = "failed"
-	resultNotAttempted = "not_attempted"
+	resultSynced       applyOutcome = "synced"
+	resultFailed       applyOutcome = "failed"
+	resultNotAttempted applyOutcome = "not_attempted"
 )
 
 var listStatuses = []string{listStatusWatching, "PLANNING", listStatusCompleted, listStatusDropped, listStatusPaused, listStatusRepeating}
@@ -29,9 +31,9 @@ type applyItem struct {
 }
 
 type applyResult struct {
-	AniListID int64  `json:"anilistId"`
-	Result    string `json:"result"`
-	Reason    string `json:"reason,omitempty"`
+	AniListID int64        `json:"anilistId"`
+	Result    applyOutcome `json:"result"`
+	Reason    string       `json:"reason,omitempty"`
 }
 
 type applyResponse struct {
@@ -56,7 +58,7 @@ func (sy *syncer) applySync(w http.ResponseWriter, r *http.Request, s dbgen.GetS
 	}
 	token, err := sy.trackers.trackerToken(r.Context(), s.UserID)
 	if errors.Is(err, errNotAuthorised) {
-		writeError(w, http.StatusConflict, reasonNotAuthorised)
+		writeError(w, http.StatusConflict, codeNotAuthorised)
 		return
 	}
 	if err != nil {
@@ -93,7 +95,7 @@ func (sy *syncer) applySync(w http.ResponseWriter, r *http.Request, s dbgen.GetS
 	switch {
 	case errors.Is(err, anilist.ErrUnauthorised):
 		run.failed(err)
-		writeError(w, http.StatusConflict, reasonNotAuthorised)
+		writeError(w, http.StatusConflict, codeNotAuthorised)
 		return
 	case err != nil:
 		run.failed(err)
@@ -172,7 +174,7 @@ func (sy *syncer) writeEntries(ctx context.Context, w writeBatch) ([]applyResult
 	return results, throttled, nil
 }
 
-func (sy *syncer) validateApplyItems(r *http.Request, list []anilist.ListEntry, items []applyItem) (int, string) {
+func (sy *syncer) validateApplyItems(r *http.Request, list []anilist.ListEntry, items []applyItem) (int, errorCode) {
 	for _, item := range items {
 		if item.AniListID <= 0 {
 			return http.StatusBadRequest, "invalid_items"
@@ -195,7 +197,7 @@ func (sy *syncer) validateApplyItems(r *http.Request, list []anilist.ListEntry, 
 	media, _, err := sy.aniListMetadata.cachedMedia(r.Context(), ids)
 	if err != nil {
 		sy.logger.Error("read cached episode totals to validate apply", "error", err)
-		return http.StatusServiceUnavailable, reasonAniListUnavailable
+		return http.StatusServiceUnavailable, codeAniListUnavailable
 	}
 	for _, item := range items {
 		total := totals[item.AniListID]

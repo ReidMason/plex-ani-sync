@@ -11,12 +11,14 @@ import (
 	"github.com/ReidMason/plex-ani-sync/internal/db/dbgen"
 )
 
+type auditOutcome string
+
 const (
 	triggerManual = "manual"
 
-	outcomeSucceeded    = "succeeded"
-	outcomeFailed       = "failed"
-	outcomeNotAttempted = "not_attempted"
+	outcomeSucceeded    auditOutcome = "succeeded"
+	outcomeFailed       auditOutcome = "failed"
+	outcomeNotAttempted auditOutcome = "not_attempted"
 )
 
 type auditState struct {
@@ -29,18 +31,18 @@ type auditChange struct {
 	AniListID int64
 	Before    *auditState
 	After     auditState
-	Outcome   string
+	Outcome   auditOutcome
 }
 
 type auditRecordJSON struct {
-	ID        int64       `json:"id"`
-	AniListID int64       `json:"anilistId"`
-	Title     string      `json:"title"`
-	Trigger   string      `json:"trigger"`
-	CreatedAt time.Time   `json:"createdAt"`
-	Before    *auditState `json:"before"`
-	After     auditState  `json:"after"`
-	Outcome   string      `json:"outcome"`
+	ID        int64        `json:"id"`
+	AniListID int64        `json:"anilistId"`
+	Title     string       `json:"title"`
+	Trigger   string       `json:"trigger"`
+	CreatedAt time.Time    `json:"createdAt"`
+	Before    *auditState  `json:"before"`
+	After     auditState   `json:"after"`
+	Outcome   auditOutcome `json:"outcome"`
 }
 
 func (sy *syncer) recordAudit(ctx context.Context, userID int64, trigger string, changes []auditChange) {
@@ -48,7 +50,7 @@ func (sy *syncer) recordAudit(ctx context.Context, userID int64, trigger string,
 	for _, c := range changes {
 		params := dbgen.InsertAuditRecordParams{
 			UserID: userID, CreatedAt: now, Trigger: trigger, AnilistID: c.AniListID,
-			AfterStatus: c.After.Status, AfterProgress: int32(c.After.Progress), Outcome: c.Outcome,
+			AfterStatus: c.After.Status, AfterProgress: int32(c.After.Progress), Outcome: string(c.Outcome),
 		}
 		if c.Before != nil {
 			params.BeforeStatus = pgtype.Text{String: c.Before.Status, Valid: true}
@@ -88,7 +90,7 @@ func (sy *syncer) listAuditRecords(w http.ResponseWriter, r *http.Request, s dbg
 		out[i] = auditRecordJSON{
 			ID: row.ID, AniListID: row.AnilistID, Title: mediaTitle(titles[int(row.AnilistID)]), Trigger: row.Trigger,
 			CreatedAt: row.CreatedAt.Time.UTC(),
-			After:     auditState{Status: row.AfterStatus, Progress: int(row.AfterProgress)}, Outcome: row.Outcome,
+			After:     auditState{Status: row.AfterStatus, Progress: int(row.AfterProgress)}, Outcome: auditOutcome(row.Outcome),
 		}
 		if row.BeforeStatus.Valid {
 			out[i].Before = &auditState{Status: row.BeforeStatus.String, Progress: int(row.BeforeProgress.Int32)}

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"strconv"
 
 	"github.com/jackc/pgx/v5"
 
@@ -34,8 +33,8 @@ func (pa *plexAccount) registerMediaSources(mux *http.ServeMux, a *auth) {
 }
 
 func (pa *plexAccount) removeMediaSource(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
+	id, ok := pathID(r)
+	if !ok {
 		http.NotFound(w, r)
 		return
 	}
@@ -188,8 +187,8 @@ func (pa *plexAccount) replaceAnimeLibraries(ctx context.Context, sourceID int64
 
 // loadLibraries writes the error response itself and reports ok=false when it cannot return the libraries.
 func (pa *plexAccount) loadLibraries(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) (dbgen.GetMediaSourceRow, []media.Library, bool) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
+	id, ok := pathID(r)
+	if !ok {
 		http.NotFound(w, r)
 		return dbgen.GetMediaSourceRow{}, nil, false
 	}

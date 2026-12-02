@@ -125,16 +125,16 @@ func (t *trackers) writeAniListError(w http.ResponseWriter, err error) {
 	var throttled *anilist.ThrottledError
 	switch {
 	case errors.Is(err, anilist.ErrUserNotFound):
-		writeError(w, http.StatusNotFound, reasonUserNotFound)
+		writeError(w, http.StatusNotFound, codeUserNotFound)
 	case errors.Is(err, anilist.ErrPrivateList):
-		writeError(w, http.StatusUnprocessableEntity, reasonPrivateList)
+		writeError(w, http.StatusUnprocessableEntity, codePrivateList)
 	case errors.As(err, &throttled):
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusTooManyRequests)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": reasonThrottled, "until": throttled.Until.UTC().Format(time.RFC3339)})
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": string(codeThrottled), "until": throttled.Until.UTC().Format(time.RFC3339)})
 	default:
 		t.logger.Warn("anilist request failed", "error", err)
-		writeError(w, http.StatusBadGateway, reasonAniListUnavailable)
+		writeError(w, http.StatusBadGateway, codeAniListUnavailable)
 	}
 }
 
