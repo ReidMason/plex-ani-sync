@@ -44,6 +44,18 @@ type auditRecordJSON struct {
 }
 
 func (sy *syncer) recordAudit(ctx context.Context, userID int64, trigger string, changes []auditChange) {
+	if err := sy.insertAuditRecords(ctx, userID, trigger, changes); err != nil {
+		sy.logger.Error("could not record audit records", "error", err, "user", userID)
+	}
+}
+
+func (sy *syncer) insertAuditRecords(ctx context.Context, userID int64, trigger string, changes []auditChange) error {
+	tx, err := sy.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := sy.queries.WithTx(tx)
 	now := pgtype.Timestamptz{Time: sy.now(), Valid: true}
 	for _, c := range changes {
 		params := dbgen.InsertAuditRecordParams{
@@ -54,10 +66,11 @@ func (sy *syncer) recordAudit(ctx context.Context, userID int64, trigger string,
 			params.BeforeStatus = pgtype.Text{String: c.Before.Status, Valid: true}
 			params.BeforeProgress = pgtype.Int4{Int32: int32(c.Before.Progress), Valid: true}
 		}
-		if err := sy.queries.InsertAuditRecord(ctx, params); err != nil {
-			sy.logger.Error("could not record audit record", "error", err, "user", userID, "anilist_id", c.AniListID)
+		if err := q.InsertAuditRecord(ctx, params); err != nil {
+			return err
 		}
 	}
+	return tx.Commit(ctx)
 }
 
 func auditStatesBefore(list []anilist.ListEntry) map[int64]auditState {
