@@ -25,7 +25,21 @@ func main() {
 	}
 }
 
+func newLogger(getenv func(string) string) *slog.Logger {
+	var level slog.Level
+	if err := level.UnmarshalText([]byte(getenv("LOG_LEVEL"))); err != nil {
+		level = slog.LevelInfo
+	}
+	opts := &slog.HandlerOptions{Level: level}
+	if getenv("LOG_FORMAT") == "json" {
+		return slog.New(slog.NewJSONHandler(os.Stderr, opts))
+	}
+	return slog.New(slog.NewTextHandler(os.Stderr, opts))
+}
+
 func run() error {
+	logger := newLogger(os.Getenv)
+	slog.SetDefault(logger)
 	cfg, err := config.Load(os.Getenv)
 	if err != nil {
 		return err
@@ -40,6 +54,7 @@ func run() error {
 
 	handler, cleanup, err := server.New(ctx, server.Config{
 		Version: version,
+		Logger:  logger,
 		Env:     cfg,
 		Assets:  web.Assets(),
 		ExternalURLs: server.ExternalURLs{
@@ -63,7 +78,7 @@ func run() error {
 		_ = srv.Shutdown(shutdownCtx)
 	}()
 
-	slog.Info("listening", "addr", addr)
+	slog.Info("listening", "addr", addr, "version", version)
 	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

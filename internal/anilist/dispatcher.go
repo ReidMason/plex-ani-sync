@@ -82,6 +82,7 @@ func (c *Client) turn(ctx context.Context, w *waiter) (time.Duration, context.Co
 		if c.pausedUntil.Sub(now) > maxInteractiveWait {
 			until = c.pausedUntil
 		}
+		c.logger.Warn("anilist request throttled", "until", until, "queued", len(c.queue), "wait", slot.Sub(now).Round(time.Second))
 		return 0, nil, &ThrottledError{Until: until}
 	}
 	if !slot.After(now) {

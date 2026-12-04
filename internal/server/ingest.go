@@ -97,7 +97,12 @@ func (d datasetSync) refresh(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return d.replaceDataset(ctx, mappings.Resolve(data.Rows, lists, d.custom), data.Links)
+	resolved := mappings.Resolve(data.Rows, lists, d.custom)
+	if err := d.replaceDataset(ctx, resolved, data.Links); err != nil {
+		return err
+	}
+	d.logger.Info("mapping dataset refreshed", "mappings", len(resolved), "links", len(data.Links))
+	return nil
 }
 
 func (d datasetSync) replaceCustom(ctx context.Context) error {

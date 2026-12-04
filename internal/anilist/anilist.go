@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"sync"
@@ -60,6 +61,8 @@ type Options struct {
 	Wait func(ctx context.Context, d time.Duration) error
 	// RequestsPerMinute spaces requests evenly; zero means no spacing.
 	RequestsPerMinute int
+	// Logger defaults to discarding logs.
+	Logger *slog.Logger
 }
 
 // Client shares one dispatcher across every request, so a 429 holds back all callers.
@@ -69,6 +72,7 @@ type Client struct {
 	now     func() time.Time
 	wait    func(ctx context.Context, d time.Duration) error
 	spacing time.Duration
+	logger  *slog.Logger
 
 	mu          sync.Mutex
 	nextSlot    time.Time
@@ -78,7 +82,10 @@ type Client struct {
 }
 
 func New(o Options) *Client {
-	c := &Client{url: o.URL, http: o.HTTP, now: o.Now, wait: o.Wait}
+	c := &Client{url: o.URL, http: o.HTTP, now: o.Now, wait: o.Wait, logger: o.Logger}
+	if c.logger == nil {
+		c.logger = slog.New(slog.DiscardHandler)
+	}
 	if c.now == nil {
 		c.now = time.Now
 	}

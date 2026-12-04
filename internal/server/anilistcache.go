@@ -191,6 +191,7 @@ func (c *aniListCache) drain(ctx context.Context) {
 		cancel()
 		var throttled *anilist.ThrottledError
 		if errors.As(err, &throttled) {
+			c.logger.Info("anilist metadata fetch paused by throttle", "until", throttled.Until, "queued", len(batch))
 			return
 		}
 		if err != nil {
@@ -198,6 +199,7 @@ func (c *aniListCache) drain(ctx context.Context) {
 			return
 		}
 		if c.store(ctx, batch, fetched, c.clock.Now()) {
+			c.logger.Info("anilist metadata cached", "requested", len(batch), "returned", len(fetched))
 			c.settle(batch)
 		}
 	}

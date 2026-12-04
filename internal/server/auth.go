@@ -53,6 +53,7 @@ func (a *auth) callback(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(cookieValue(c), ".")
 	if err != nil || len(parts) != 3 || parts[0] == "" ||
 		subtle.ConstantTimeCompare([]byte(r.URL.Query().Get("state")), []byte(parts[0])) != 1 {
+		a.logger.Warn("login callback rejected, state or login cookie missing or mismatched")
 		writeError(w, http.StatusBadRequest, codeInvalidLoginState)
 		return
 	}
@@ -105,6 +106,7 @@ func (a *auth) callback(w http.ResponseWriter, r *http.Request) {
 	session := secureCookie(sessionCookie, sessionID, "/")
 	session.Expires = expires
 	http.SetCookie(w, session)
+	a.logger.Info("user signed in", "user_id", userID)
 	http.Redirect(w, r, "/", http.StatusFound)
 }
 
@@ -116,6 +118,7 @@ func (a *auth) logout(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	http.SetCookie(w, clearedCookie(sessionCookie, "/"))
+	a.logger.Info("user signed out")
 	w.WriteHeader(http.StatusNoContent)
 }
 
