@@ -16,12 +16,18 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 
-function seasonLabel(seasons: number[]) {
-  const name = (n: number) => (n === 0 ? "Specials" : `Season ${n}`);
-  return seasons.map(name).join(", ");
-}
-
 type Change = SyncPlan["changes"][number];
+
+function seasonLabel({ seasons, runs }: Pick<Change, "seasons" | "runs">) {
+  const name = (n: number) => (n === 0 ? "Specials" : `Season ${n}`);
+  if (!runs) return seasons.map(name).join(", ");
+  return runs
+    .map((r) => {
+      if (!r.partial) return name(r.season);
+      return `${name(r.season)} ep ${r.first === r.last ? r.first : `${r.first}–${r.last}`}`;
+    })
+    .join(", ");
+}
 
 function relativeTime(date: Date) {
   const seconds = Math.round((date.getTime() - Date.now()) / 1000);
@@ -240,7 +246,7 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
                             rel="noreferrer"
                             className="hover:text-primary hover:underline"
                           >
-                            {seasonLabel(c.seasons)} ↗
+                            {seasonLabel(c)} ↗
                           </a>
                         </span>
                       </p>

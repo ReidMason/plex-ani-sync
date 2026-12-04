@@ -215,6 +215,7 @@ func entryFactsOf(shows []show) []entryFacts {
 			continue
 		}
 		for _, season := range show.seasons {
+			covered := map[int64]*seasonRun{}
 			for _, e := range season.Episodes {
 				i := slices.IndexFunc(show.mappings, func(m mapping) bool { return m.covers(season.Number, e.Number) })
 				if i < 0 {
@@ -230,6 +231,12 @@ func entryFactsOf(shows []show) []entryFacts {
 				if !slices.Contains(out[at].seasons, season.Number) {
 					out[at].seasons = append(out[at].seasons, season.Number)
 				}
+				if run, ok := covered[id]; ok {
+					run.Last = e.Number
+				} else {
+					out[at].runs = append(out[at].runs, seasonRun{Season: season.Number, First: e.Number, Last: e.Number})
+					covered[id] = &out[at].runs[len(out[at].runs)-1]
+				}
 				if !e.Watched {
 					continue
 				}
@@ -237,6 +244,9 @@ func entryFactsOf(shows []show) []entryFacts {
 				if e.LastWatchedAt != nil && (out[at].lastWatched == nil || e.LastWatchedAt.After(*out[at].lastWatched)) {
 					out[at].lastWatched = e.LastWatchedAt
 				}
+			}
+			for _, run := range covered {
+				run.Partial = run.First != season.Episodes[0].Number || run.Last != season.Episodes[len(season.Episodes)-1].Number
 			}
 		}
 	}

@@ -18,13 +18,21 @@ type planState struct {
 	Progress int    `json:"progress"`
 }
 
+type seasonRun struct {
+	Season  int  `json:"season"`
+	First   int  `json:"first"`
+	Last    int  `json:"last"`
+	Partial bool `json:"partial"`
+}
+
 type planChange struct {
-	AniListID int        `json:"anilistId"`
-	Title     string     `json:"title"`
-	Seasons   []int      `json:"seasons"`
-	Current   *planState `json:"current"`
-	Proposed  planState  `json:"proposed"`
-	Reason    string     `json:"reason"`
+	AniListID int         `json:"anilistId"`
+	Title     string      `json:"title"`
+	Seasons   []int       `json:"seasons"`
+	Runs      []seasonRun `json:"runs"`
+	Current   *planState  `json:"current"`
+	Proposed  planState   `json:"proposed"`
+	Reason    string      `json:"reason"`
 }
 
 type planSkip struct {
@@ -603,6 +611,24 @@ func TestChangesNameThePlexSeasonsEachEntryCovers(t *testing.T) {
 
 	first, second := plan.change(1001), plan.change(2002)
 	if first == nil || !slices.Equal(first.Seasons, []int{1}) || second == nil || !slices.Equal(second.Seasons, []int{2}) {
+		t.Fatalf("plan %+v", plan)
+	}
+}
+
+func TestChangesSayWhichEpisodesOfASeasonEachEntryCovers(t *testing.T) {
+	t.Parallel()
+	p, b, srv := syncSetup(t,
+		datasettest.FribbEntry{AniDBID: 100, AniListID: 1001, TVDBID: 77, Season: tvdb(1), Type: "TV"},
+	)
+	watch(srv, "Split", 1, true, true, true)
+	srv.SetShowGUIDs("2", "Split", "tvdb://77")
+	selectAnime(b, srv)
+	linkedToList(p, b)
+
+	_, plan := b.syncNow()
+
+	got := plan.change(1001)
+	if got == nil || len(got.Runs) != 1 || got.Runs[0].Season != 1 || got.Runs[0] != (seasonRun{Season: 1, First: 1, Last: 3}) {
 		t.Fatalf("plan %+v", plan)
 	}
 }

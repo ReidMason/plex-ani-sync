@@ -231,6 +231,7 @@ export interface SyncPlan {
   changes: {
     anilistId: number;
     seasons: number[];
+    runs?: { season: number; first: number; last: number; partial: boolean }[];
     title: string;
     current: PlanState | null;
     proposed: PlanState;
