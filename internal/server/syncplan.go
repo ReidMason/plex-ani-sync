@@ -26,19 +26,28 @@ type entryFacts struct {
 	anilistID   int64
 	title       string
 	seasons     []int
+	runs        []seasonRun
 	watched     int
 	lastWatched *time.Time
 	total       *int
 	now         time.Time
 }
 
+type seasonRun struct {
+	Season  int  `json:"season"`
+	First   int  `json:"first"`
+	Last    int  `json:"last"`
+	Partial bool `json:"partial"`
+}
+
 type planChange struct {
-	AniListID int64      `json:"anilistId"`
-	Title     string     `json:"title"`
-	Seasons   []int      `json:"seasons"`
-	Current   *listState `json:"current"`
-	Proposed  listState  `json:"proposed"`
-	Reason    string     `json:"reason"`
+	AniListID int64       `json:"anilistId"`
+	Title     string      `json:"title"`
+	Seasons   []int       `json:"seasons"`
+	Runs      []seasonRun `json:"runs"`
+	Current   *listState  `json:"current"`
+	Proposed  listState   `json:"proposed"`
+	Reason    string      `json:"reason"`
 }
 
 func planEntry(f entryFacts, current *listState) (planChange, bool) {
@@ -56,7 +65,7 @@ func planEntry(f entryFacts, current *listState) (planChange, bool) {
 	if current != nil && proposed == *current {
 		return planChange{}, false
 	}
-	return planChange{AniListID: f.anilistID, Title: f.title, Seasons: f.seasons, Current: current, Proposed: proposed, Reason: changeReason(f, current, proposed)}, true
+	return planChange{AniListID: f.anilistID, Title: f.title, Seasons: f.seasons, Runs: f.runs, Current: current, Proposed: proposed, Reason: changeReason(f, current, proposed)}, true
 }
 
 func changeReason(f entryFacts, current *listState, proposed listState) string {

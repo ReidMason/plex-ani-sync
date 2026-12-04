@@ -40,17 +40,18 @@ type ListEntry struct {
 type Host struct {
 	URL string
 
-	mu       sync.Mutex
-	media    map[int]Media
-	lists    map[string][]ListEntry
-	private  map[string]bool
-	status   int
-	retry    string
-	requests int
-	writes   int
-	hold     chan struct{}
-	holdOnly []string
-	arrived  chan struct{}
+	mu        sync.Mutex
+	media     map[int]Media
+	lists     map[string][]ListEntry
+	private   map[string]bool
+	status    int
+	retry     string
+	requests  int
+	listPulls int
+	writes    int
+	hold      chan struct{}
+	holdOnly  []string
+	arrived   chan struct{}
 
 	writeHold    chan struct{}
 	writeArrived chan struct{}
@@ -255,6 +256,13 @@ func (h *Host) Writes() int {
 	return h.writes
 }
 
+// ListPulls counts requests for a user's list, as opposed to media lookups.
+func (h *Host) ListPulls() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.listPulls
+}
+
 func (h *Host) Requests() int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -396,6 +404,9 @@ func (h *Host) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	h.mu.Lock()
 	h.requests++
+	if body.Variables.Name != nil {
+		h.listPulls++
+	}
 	hold, arrived, holdOnly := h.hold, h.arrived, h.holdOnly
 	status, retry := h.status, h.retry
 	found := []Media{}

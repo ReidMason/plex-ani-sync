@@ -305,7 +305,7 @@ func TestAManualSyncDuringAScheduledRunJoinsItInsteadOfPullingAgain(t *testing.T
 	go p.clock.RunUntil(stop)
 	p.clock.Advance(24 * time.Hour)
 	<-arrived
-	pulls := p.anilist.Requests()
+	pulls := p.anilist.ListPulls()
 
 	manual := b.syncNowInBackground(context.Background())
 	time.Sleep(100 * time.Millisecond)
@@ -313,8 +313,8 @@ func TestAManualSyncDuringAScheduledRunJoinsItInsteadOfPullingAgain(t *testing.T
 
 	status := <-manual
 	_, stored := b.storedPlan()
-	if status != http.StatusOK || stored.Trigger != "scheduled" || p.anilist.Requests() != pulls {
-		t.Errorf("status %d stored %+v, extra requests %d", status, stored, p.anilist.Requests()-pulls)
+	if status != http.StatusOK || stored.Trigger != "scheduled" || p.anilist.ListPulls() != pulls {
+		t.Errorf("status %d stored %+v, extra list pulls %d", status, stored, p.anilist.ListPulls()-pulls)
 	}
 }
 
