@@ -87,6 +87,7 @@ func (sy *syncer) syncNow(w http.ResponseWriter, r *http.Request, s dbgen.GetSes
 	var media mediaError
 	switch {
 	case !ok:
+		sy.logger.Info("manual sync refused, another sync is running", "user_id", s.UserID)
 		writeError(w, http.StatusConflict, codeSyncInProgress)
 	case errors.As(err, &media):
 		sy.plex.writeMediaError(w, media.error)
@@ -151,6 +152,7 @@ func (sy *syncer) computeSyncPlan(ctx context.Context, run *runActivity, userID 
 	if err := sy.storePlan(ctx, userID, plan, trigger, mode); err != nil {
 		return syncPlanJSON{}, err
 	}
+	sy.logger.Info("sync plan computed", "user_id", userID, "trigger", trigger, "mode", mode, "plex_shows", len(shows), "anilist_entries", len(list), "changes", len(plan.Changes), "skipped", len(plan.Skipped))
 	return plan, nil
 }
 

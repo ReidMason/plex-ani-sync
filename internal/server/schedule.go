@@ -108,6 +108,7 @@ func (sc *schedule) putSchedule(w http.ResponseWriter, r *http.Request, s dbgen.
 		internalError(w, sc.logger, err)
 		return
 	}
+	sc.logger.Info("schedule updated", "user_id", s.UserID, "enabled", body.Enabled, "mode", body.Mode)
 	writeJSON(w, scheduleJSON{Enabled: body.Enabled, Mode: body.Mode, Timezone: sc.scheduler.loc.String(), NextRun: sc.nextScheduledRun(body.Enabled)})
 }
 
@@ -131,7 +132,9 @@ func (sc *schedule) runDueSyncs(ctx context.Context) {
 
 func (sc *schedule) runScheduled(ctx context.Context, userID int64, username string, mode syncMode) {
 	var applied appliedRun
-	_, ok, err := sc.coordinator.tryCompute(userID, func() (syncPlanJSON, error) {
+	log := sc.logger.With("user_id", userID, "mode", mode)
+	plan, ok, err := sc.coordinator.tryCompute(userID, func() (syncPlanJSON, error) {
+		log.Info("scheduled sync started")
 		run := sc.activity.begin(userID, triggerScheduled, mode)
 		plan, err := sc.sync.computeSyncPlan(ctx, run, userID, username, triggerScheduled, mode)
 		switch {
@@ -144,12 +147,17 @@ func (sc *schedule) runScheduled(ctx context.Context, userID int64, username str
 		}
 		return plan, err
 	})
-	if !ok || ctx.Err() != nil {
+	if !ok {
+		log.Info("scheduled sync skipped, another sync is running")
+		return
+	}
+	if ctx.Err() != nil {
+		log.Warn("scheduled sync interrupted", "error", ctx.Err())
 		return
 	}
 	at := pgtype.Timestamptz{Time: sc.now(), Valid: true}
 	if err != nil {
-		sc.logger.Warn("scheduled sync failed", "error", err)
+		sc.logger.Warn("scheduled sync failed", "user_id", userID, "mode", mode, "error", err)
 		if err := sc.queries.RecordFailedSyncPlan(ctx, dbgen.RecordFailedSyncPlanParams{UserID: userID, ComputedAt: at, Trigger: string(triggerScheduled)}); err != nil {
 			sc.logger.Error("record failed scheduled sync", "error", err)
 		}
@@ -158,6 +166,7 @@ func (sc *schedule) runScheduled(ctx context.Context, userID int64, username str
 	if mode == scheduleModeApply {
 		sc.recordApplied(ctx, userID, applied)
 	}
+	log.Info("scheduled sync finished", "changes", len(plan.Changes), "written", applied.written, "failed", len(applied.failed), "will_retry", applied.retry, "notice", applied.notice)
 	if applied.retry {
 		return
 	}

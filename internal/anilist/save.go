@@ -33,16 +33,23 @@ func (c *Client) SaveEntries(ctx context.Context, token string, entries []SaveEn
 	outcomes := make([]SaveOutcome, 0, len(entries))
 	for start := 0; start < len(entries); start += SaveChunkSize {
 		chunk := entries[start:min(start+SaveChunkSize, len(entries))]
+		log := c.logger.With("chunk", start/SaveChunkSize+1, "chunks", (len(entries)+SaveChunkSize-1)/SaveChunkSize, "size", len(chunk))
 		chunkOutcomes, err := c.saveChunk(ctx, token, chunk)
 		outcomes = append(outcomes, chunkOutcomes...)
 		switch {
 		case err == nil:
+			log.Info("anilist save chunk done", "failed", countFailed(chunkOutcomes))
 		case errors.Is(err, ErrUnauthorised):
+			log.Warn("anilist save chunk rejected token")
 			return nil, err
 		case IsThrottled(err):
+			log.Warn("anilist save throttled", "not_attempted", len(entries)-start, "error", err)
 			return append(outcomes, notAttempted(entries[start:])...), err
 		case errors.Is(err, errNotSent) && ctx.Err() != nil:
+			log.Warn("anilist save stopped by cancelled context", "not_attempted", len(entries)-start, "error", ctx.Err())
 			return append(outcomes, notAttempted(entries[start:])...), ctx.Err()
+		default:
+			log.Error("anilist save chunk returned no outcomes", "error", err)
 		}
 	}
 	return outcomes, nil
@@ -107,4 +114,14 @@ func notAttempted(entries []SaveEntry) []SaveOutcome {
 		out[i] = SaveOutcome{MediaID: e.MediaID, Err: ErrNotAttempted}
 	}
 	return out
+}
+
+func countFailed(outcomes []SaveOutcome) int {
+	n := 0
+	for _, o := range outcomes {
+		if o.Err != nil {
+			n++
+		}
+	}
+	return n
 }

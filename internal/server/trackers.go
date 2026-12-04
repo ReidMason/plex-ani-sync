@@ -109,6 +109,7 @@ func (t *trackers) linkAniListTracker(w http.ResponseWriter, r *http.Request, s 
 		internalError(w, t.logger, err)
 		return
 	}
+	t.logger.Info("anilist tracker linked", "user_id", s.UserID, "authorised", status.Authorised)
 	writeJSON(w, t.trackerStatus(&username, status.Authorised, nil))
 }
 
@@ -117,6 +118,7 @@ func (t *trackers) unlinkAniListTracker(w http.ResponseWriter, r *http.Request, 
 		internalError(w, t.logger, err)
 		return
 	}
+	t.logger.Info("anilist tracker unlinked", "user_id", s.UserID)
 	w.WriteHeader(http.StatusNoContent)
 }
 

@@ -169,7 +169,7 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 		w.WriteHeader(http.StatusOK)
 	})
 	mux.Handle("/", staticHandler(cfg.Assets))
-	return mux, stops.runReversed, nil
+	return logRequests(cfg.Logger, mux), stops.runReversed, nil
 }
 
 func startBackground(runCtx context.Context, stopRuns func(), clock Clock, schedule *schedule, stops *stopFuncs) {
@@ -211,7 +211,7 @@ type aniListStack struct {
 func newAniListStack(ctx context.Context, cfg Config, queries *dbgen.Queries, stops *stopFuncs) aniListStack {
 	clock := cfg.Clock
 	httpClient := &http.Client{Timeout: aniListHTTPTimeout}
-	client := anilist.New(anilist.Options{URL: cfg.ExternalURLs.AniList, HTTP: httpClient, Now: clock.Now, Wait: clock.Wait, RequestsPerMinute: cfg.Env.AniListRequestsPerMinute})
+	client := anilist.New(anilist.Options{URL: cfg.ExternalURLs.AniList, HTTP: httpClient, Now: clock.Now, Wait: clock.Wait, RequestsPerMinute: cfg.Env.AniListRequestsPerMinute, Logger: cfg.Logger})
 	metadata := newAniListCache(client, queries, clock, defaultAniListMetadataTTL, cfg.AniListPollInterval, cfg.Logger)
 	workerCtx, stop := context.WithCancel(ctx)
 	done := make(chan struct{})

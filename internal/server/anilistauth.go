@@ -95,16 +95,18 @@ func (t *trackers) finishAniListAuthorisation(w http.ResponseWriter, r *http.Req
 		http.Redirect(w, r, returnPage(returnTo)+"?anilist="+result, http.StatusFound)
 	}
 	if !hmac.Equal([]byte(query.Get("state")), []byte(state)) || !t.validState(r, state) {
+		t.logger.Warn("anilist authorisation rejected, invalid state", "user_id", s.UserID)
 		redirect("invalid")
 		return
 	}
 	if query.Get("error") != "" || query.Get("code") == "" {
+		t.logger.Info("anilist authorisation denied", "user_id", s.UserID, "provider_error", query.Get("error"))
 		redirect("denied")
 		return
 	}
 	previous, err := t.completeAniListAuthorisation(r.Context(), s.UserID, query.Get("code"))
 	if err != nil {
-		t.logger.Warn("anilist authorisation failed", "error", err)
+		t.logger.Warn("anilist authorisation failed", "user_id", s.UserID, "error", err)
 		redirect("failed")
 		return
 	}
@@ -113,6 +115,7 @@ func (t *trackers) finishAniListAuthorisation(w http.ResponseWriter, r *http.Req
 		flash.MaxAge = int(loginStateTTL.Seconds())
 		http.SetCookie(w, flash)
 	}
+	t.logger.Info("anilist authorised", "user_id", s.UserID, "account_changed", previous != "")
 	redirect("authorised")
 }
 

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"time"
@@ -72,6 +74,7 @@ func (sy *syncer) applySync(w http.ResponseWriter, r *http.Request, s dbgen.GetS
 	}
 	release, ok := sy.coordinator.write(s.UserID)
 	if !ok {
+		sy.logger.Info("manual apply refused, another sync is running", "user_id", s.UserID, "items", len(body.Items))
 		writeError(w, http.StatusConflict, codeSyncInProgress)
 		return
 	}
@@ -99,6 +102,7 @@ func (sy *syncer) applySync(w http.ResponseWriter, r *http.Request, s dbgen.GetS
 		entries[i] = anilist.SaveEntry{MediaID: int(item.AniListID), Status: item.Status, Progress: item.Progress}
 	}
 	run := sy.activity.begin(s.UserID, triggerManual, scheduleModeApply)
+	sy.logger.Info("manual apply started", "user_id", s.UserID, "items", len(body.Items))
 	written, err := sy.writeEntries(r.Context(), writeBatch{run: run, userID: s.UserID, trigger: triggerManual, token: token, username: *username, list: list, entries: entries, titles: planTitles(storedPlan())})
 	switch {
 	case errors.Is(err, anilist.ErrUnauthorised):
@@ -173,12 +177,14 @@ type writeResult struct {
 
 func (sy *syncer) writeEntries(ctx context.Context, w writeBatch) (writeResult, error) {
 	before := auditStatesBefore(w.list)
+	started := sy.now()
 	outcomes, err := sy.aniListClient.SaveEntries(ctx, w.token, w.entries)
 	sy.lists.invalidate(ctx, aniListListKey(w.username))
 	var throttled *anilist.ThrottledError
 	if anilist.IsThrottled(err) {
 		errors.As(err, &throttled)
 	} else if err != nil {
+		sy.logger.Warn("anilist write aborted", "user_id", w.userID, "trigger", w.trigger, "requested", len(w.entries), "sent_or_attempted", len(outcomes), "duration", sy.now().Sub(started).Round(time.Millisecond), "error", err)
 		return writeResult{}, err
 	}
 	requested := make(map[int64]anilist.SaveEntry, len(w.entries))
@@ -203,6 +209,7 @@ func (sy *syncer) writeEntries(ctx context.Context, w writeBatch) (writeResult, 
 			changes[i].Outcome = outcomeFailed
 		}
 	}
+	sy.logWrite(w, results, throttled, err, sy.now().Sub(started))
 	sy.recordAudit(ctx, w.userID, w.trigger, changes)
 	var runErr error
 	if throttled != nil {
@@ -210,6 +217,36 @@ func (sy *syncer) writeEntries(ctx context.Context, w writeBatch) (writeResult, 
 	}
 	sy.reportChanges(ctx, w.run, changes, results, w.titles, runErr)
 	return writeResult{results: results, throttled: throttled}, nil
+}
+
+const maxLoggedFailures = 5
+
+func (sy *syncer) logWrite(w writeBatch, results []applyResult, throttled *anilist.ThrottledError, saveErr error, took time.Duration) {
+	counts := map[applyOutcome]int{}
+	var failures []string
+	for _, r := range results {
+		counts[r.Result]++
+		if r.Result == resultFailed && len(failures) < maxLoggedFailures {
+			failures = append(failures, fmt.Sprintf("%d: %s", r.AniListID, r.Reason))
+		}
+	}
+	attrs := []any{
+		"user_id", w.userID, "trigger", w.trigger, "requested", len(w.entries), "returned", len(results),
+		"synced", counts[resultSynced], "failed", counts[resultFailed], "not_attempted", counts[resultNotAttempted],
+		"duration", took.Round(time.Millisecond),
+	}
+	if throttled != nil {
+		attrs = append(attrs, "throttled_until", throttled.Until)
+	}
+	if len(failures) > 0 {
+		attrs = append(attrs, "failures", failures)
+	}
+	level := slog.LevelInfo
+	if saveErr != nil && !anilist.IsThrottled(saveErr) || len(results) != len(w.entries) {
+		level = slog.LevelWarn
+		attrs = append(attrs, "error", saveErr)
+	}
+	sy.logger.Log(context.Background(), level, "anilist write finished", attrs...)
 }
 
 func (sy *syncer) validateApplyItems(r *http.Request, list []anilist.ListEntry, items []applyItem) (int, errorCode) {

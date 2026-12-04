@@ -87,6 +87,7 @@ func (pa *plexAccount) pollPIN(w http.ResponseWriter, r *http.Request, s dbgen.G
 		return
 	}
 	pa.usernames.evict(s.UserID)
+	pa.logger.Info("plex account linked", "user_id", s.UserID)
 	writeJSON(w, map[string]string{"status": "linked", "username": username})
 }
 
