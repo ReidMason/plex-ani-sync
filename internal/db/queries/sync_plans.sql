@@ -18,7 +18,7 @@ INSERT INTO sync_plans (user_id, plan, computed_at, trigger, outcome) VALUES ($1
 ON CONFLICT (user_id) DO UPDATE SET outcome = 'failed';
 
 -- name: RecordSyncPlanApplied :exec
-UPDATE sync_plans SET mode = $2, written = $3, failed = $4, notice = $5, outcome = $6 WHERE user_id = $1;
+UPDATE sync_plans SET mode = $2, written = $3, failed = $4, notice = $5, outcome = $6, plan = $7 WHERE user_id = $1;
 
 -- name: RecordManualApply :exec
 UPDATE sync_plans SET plan = $2, written = written + $3, failed = $4 WHERE user_id = $1;

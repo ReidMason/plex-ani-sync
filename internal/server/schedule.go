@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 	_ "time/tzdata" // zones must resolve in minimal container images
@@ -164,7 +165,7 @@ func (sc *schedule) runScheduled(ctx context.Context, userID int64, username str
 		return
 	}
 	if mode == scheduleModeApply {
-		sc.recordApplied(ctx, userID, applied)
+		sc.recordApplied(ctx, userID, plan, applied)
 	}
 	log.Info("scheduled sync finished", "changes", len(plan.Changes), "written", applied.written, "failed", len(applied.failed), "will_retry", applied.retry, "notice", applied.notice)
 	if applied.retry {
@@ -183,13 +184,14 @@ type failedEntryJSON struct {
 
 type appliedRun struct {
 	written int
+	synced  map[int64]bool
 	failed  []failedEntryJSON
 	notice  string
 	retry   bool
 }
 
 func (sc *schedule) applyPlan(ctx context.Context, run *runActivity, userID int64, username string, plan syncPlanJSON) appliedRun {
-	out := appliedRun{failed: []failedEntryJSON{}}
+	out := appliedRun{failed: []failedEntryJSON{}, synced: map[int64]bool{}}
 	token, err := sc.trackers.trackerToken(ctx, userID)
 	if err != nil {
 		if errors.Is(err, errNotAuthorised) {
@@ -229,6 +231,7 @@ func (sc *schedule) applyPlan(ctx context.Context, run *runActivity, userID int6
 		switch r.Result {
 		case resultSynced:
 			out.written++
+			out.synced[r.AniListID] = true
 		case resultFailed:
 			out.failed = append(out.failed, failedEntryJSON{AniListID: r.AniListID, Title: titles[r.AniListID], Reason: r.Reason})
 		case resultNotAttempted:
@@ -239,7 +242,9 @@ func (sc *schedule) applyPlan(ctx context.Context, run *runActivity, userID int6
 	return out
 }
 
-func (sc *schedule) recordApplied(ctx context.Context, userID int64, run appliedRun) {
+func (sc *schedule) recordApplied(ctx context.Context, userID int64, plan syncPlanJSON, run appliedRun) {
+	plan.Changes = slices.DeleteFunc(slices.Clone(plan.Changes), func(c planChange) bool { return run.synced[c.AniListID] })
+	rawPlan, _ := json.Marshal(plan)
 	mode, outcome := scheduleModeApply, outcomeSucceeded
 	if run.notice != "" {
 		mode = scheduleModeDryRun
@@ -250,7 +255,7 @@ func (sc *schedule) recordApplied(ctx context.Context, userID int64, run applied
 	failed, _ := json.Marshal(run.failed)
 	err := sc.queries.RecordSyncPlanApplied(ctx, dbgen.RecordSyncPlanAppliedParams{
 		UserID: userID, Mode: string(mode), Written: int32(run.written), Failed: failed,
-		Notice: pgtype.Text{String: run.notice, Valid: run.notice != ""}, Outcome: string(outcome),
+		Notice: pgtype.Text{String: run.notice, Valid: run.notice != ""}, Outcome: string(outcome), Plan: rawPlan,
 	})
 	if err != nil {
 		sc.logger.Error("record applied scheduled sync", "error", err)
