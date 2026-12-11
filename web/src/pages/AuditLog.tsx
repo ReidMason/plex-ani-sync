@@ -1,4 +1,5 @@
 import { useAuditRecords } from "@/api";
+import { describeChanges } from "@/pages/auditChanges";
 import { PageHeader } from "@/components/PageHeader";
 import { Card } from "@/components/ui/card";
 
@@ -21,9 +22,13 @@ export function AuditLog() {
                   {r.title || `AniList #${r.anilistId}`}
                   <span className="font-normal text-muted-foreground"> · {r.trigger === "manual" ? "Manual" : "Scheduled"}</span>
                 </p>
-                <p className="text-sm">
-                  {r.before ? `${r.before.status} at ${r.before.progress}` : "Not on list"} to {r.after.status} at {r.after.progress}
-                </p>
+                <ul className="flex flex-wrap gap-2 text-sm">
+                  {describeChanges(r).map((c) => (
+                    <li key={c.kind} className={c.kind === "progress" ? "" : "rounded-md bg-primary/10 px-2 py-0.5 font-medium text-primary"}>
+                      {c.text}
+                    </li>
+                  ))}
+                </ul>
                 <p className={`text-sm ${r.outcome === "failed" ? "text-destructive" : "text-muted-foreground"}`}>
                   {outcomeLabels[r.outcome]} · {new Date(r.createdAt).toLocaleString()}
                 </p>

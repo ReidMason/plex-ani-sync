@@ -60,7 +60,8 @@ function Gate() {
   const setupStep = linked ? "/setup/servers" : "/setup/plex";
   const inSetup = pathname.startsWith("/setup");
   const onAniListStep = linked && pathname === "/setup/anilist";
-  if (sources.data.length === 0 ? pathname !== setupStep : inSetup && pathname !== setupStep && !onAniListStep) {
+  const mayStayWithoutSources = pathname === setupStep || pathname === "/media-sources";
+  if (sources.data.length === 0 ? !mayStayWithoutSources : inSetup && pathname !== setupStep && !onAniListStep) {
     return <Navigate to={setupStep} replace />;
   }
 

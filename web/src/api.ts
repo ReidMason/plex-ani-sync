@@ -2,6 +2,7 @@ import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 export class Unauthenticated extends Error {}
+class AlreadyRemoved extends Error {}
 
 export interface Me {
   displayName: string;
@@ -105,7 +106,13 @@ function fetchMediaSources(): Promise<MediaSource[]> {
 }
 
 export async function removeMediaSource(id: number): Promise<void> {
-  await request(`/api/media-sources/${id}`, { method: "DELETE", failure: "Removing the server failed" });
+  await request(`/api/media-sources/${id}`, {
+    method: "DELETE",
+    failure: "Removing the server failed",
+    explain: async (res) => (res.status === 404 ? new AlreadyRemoved() : new Error(`Removing the server failed (${res.status})`)),
+  }).catch((err: unknown) => {
+    if (!(err instanceof AlreadyRemoved)) throw err;
+  });
 }
 
 export function addMediaSource(url: string): Promise<MediaSource> {
