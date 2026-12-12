@@ -90,7 +90,7 @@ func (pa *plexAccount) probeConnections(ctx context.Context, token string, srv p
 	return conns
 }
 
-// defaultConnectionURL picks the shortest reachable URL, which avoids long plex.direct addresses; the earliest (local) wins a tie.
+// defaultConnectionURL prefers short URLs to avoid long plex.direct addresses.
 func defaultConnectionURL(conns []connectionJSON) *string {
 	var best *string
 	for _, c := range conns {

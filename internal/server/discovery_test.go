@@ -113,7 +113,7 @@ func TestLocalConnectionWinsATieInLengthOverRemote(t *testing.T) {
 	}
 }
 
-func TestServerWithNoRespondingLocalConnectionHasNullDefaultURL(t *testing.T) {
+func TestServerWithNoRespondingConnectionHasNullDefaultURL(t *testing.T) {
 	t.Parallel()
 	p := startApp(t)
 	b := p.signedIn("sub-alice", "Alice")
@@ -127,7 +127,7 @@ func TestServerWithNoRespondingLocalConnectionHasNullDefaultURL(t *testing.T) {
 	}
 }
 
-func TestFirstRespondingLocalConnectionBecomesTheDefaultURL(t *testing.T) {
+func TestUnreachableConnectionsAreNeverTheDefault(t *testing.T) {
 	t.Parallel()
 	p := startApp(t)
 	b := p.signedIn("sub-alice", "Alice")

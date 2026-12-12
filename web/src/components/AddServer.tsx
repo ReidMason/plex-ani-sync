@@ -171,7 +171,7 @@ function ServerOption({
   const state = serverState(server);
   const selected = state.kind === "selected";
   const [showAddresses, setShowAddresses] = useState(false);
-  const canChooseAddress = !selected && server.connections.length > 0;
+  const canChooseAddress = !selected && server.connections.some((connection) => connection.reachable);
   return (
     <li className="flex flex-col gap-2">
       <div className="flex items-stretch gap-2">
