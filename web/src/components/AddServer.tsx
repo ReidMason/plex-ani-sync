@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { type DiscoveredServer, addMediaSource, removeMediaSource, useDiscoveredServers } from "@/api";
+import { type DiscoveredServer, type ServerConnection, addMediaSource, removeMediaSource, useDiscoveredServers } from "@/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -18,7 +18,9 @@ export function AddServer({ onAdded }: { onAdded: () => void }) {
     onSuccess: (source) => {
       setUrl("");
       updateServers((server) =>
-        server.reachableUrl === source.url ? { ...server, mediaSourceId: source.id } : server,
+        server.connections.some((connection) => sameAddress(connection.url, source.url))
+          ? { ...server, mediaSourceId: source.id }
+          : server,
       );
       onAdded();
     },
@@ -81,6 +83,10 @@ export function AddServer({ onAdded }: { onAdded: () => void }) {
   );
 }
 
+function sameAddress(a: string, b: string) {
+  return a.replace(/\/+$/, "") === b.replace(/\/+$/, "");
+}
+
 type ServerState =
   | { kind: "selected"; mediaSourceId: number }
   | { kind: "pickable"; url: string }
@@ -88,7 +94,7 @@ type ServerState =
 
 function serverState(server: DiscoveredServer): ServerState {
   if (server.mediaSourceId !== null) return { kind: "selected", mediaSourceId: server.mediaSourceId };
-  if (server.reachableUrl) return { kind: "pickable", url: server.reachableUrl };
+  if (server.defaultUrl) return { kind: "pickable", url: server.defaultUrl };
   return { kind: "unreachable" };
 }
 
@@ -130,7 +136,7 @@ function DiscoveredServers({
       </div>
       {hasUnreachable && showHelp && (
         <div className="rounded-md border bg-accent/40 px-3 py-2 text-sm text-muted-foreground">
-          <p>The app tries each server's local, then remote, addresses. If a server shows as not reachable:</p>
+          <p>The app tries every address each server publishes. If a server shows as not reachable:</p>
           <ul className="ml-4 mt-1 list-disc">
             <li>
               Make sure the app can reach it: in the server's Plex settings under Network, set "Custom server access URLs"
@@ -164,38 +170,98 @@ function ServerOption({
 }) {
   const state = serverState(server);
   const selected = state.kind === "selected";
+  const [showAddresses, setShowAddresses] = useState(false);
+  const canChooseAddress = !selected && server.connections.length > 0;
+  return (
+    <li className="flex flex-col gap-2">
+      <div className="flex items-stretch gap-2">
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={selected}
+          disabled={disabled || state.kind === "unreachable"}
+          onClick={() => {
+            if (state.kind === "selected") onRemove(state.mediaSourceId);
+            else if (state.kind === "pickable") onAdd(state.url);
+          }}
+          className={cn(
+            "flex flex-1 items-center gap-3 rounded-md border px-3 py-2 text-left text-sm enabled:cursor-pointer disabled:cursor-not-allowed",
+            selected ? "border-primary bg-primary/10" : "enabled:hover:bg-accent",
+            state.kind === "unreachable" && "opacity-60",
+          )}
+        >
+          <span
+            aria-hidden
+            className={cn(
+              "flex size-4 shrink-0 items-center justify-center rounded-sm border text-xs",
+              selected && "border-primary bg-primary text-primary-foreground",
+            )}
+          >
+            {selected && "✓"}
+          </span>
+          <span className="flex-1">
+            {server.name}
+            <span className="ml-2 text-muted-foreground">{server.owned ? "Owned" : "Shared"}</span>
+          </span>
+          {selected && <span className="text-muted-foreground">Selected · click to remove</span>}
+          {state.kind === "unreachable" && <span className="text-muted-foreground">Not reachable from here</span>}
+        </button>
+        {canChooseAddress && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-auto"
+            aria-expanded={showAddresses}
+            aria-label={`Choose address for ${server.name}`}
+            onClick={() => setShowAddresses((v) => !v)}
+          >
+            Address
+          </Button>
+        )}
+      </div>
+      {canChooseAddress && showAddresses && (
+        <ul className="ml-7 flex flex-col gap-1">
+          {server.connections.map((connection) => (
+            <ConnectionOption
+              key={connection.url}
+              connection={connection}
+              isDefault={connection.url === server.defaultUrl}
+              disabled={disabled}
+              onAdd={onAdd}
+            />
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+function ConnectionOption({
+  connection,
+  isDefault,
+  disabled,
+  onAdd,
+}: {
+  connection: ServerConnection;
+  isDefault: boolean;
+  disabled: boolean;
+  onAdd: (url: string) => void;
+}) {
   return (
     <li>
       <button
         type="button"
-        role="checkbox"
-        aria-checked={selected}
-        disabled={disabled || state.kind === "unreachable"}
-        onClick={() => {
-          if (state.kind === "selected") onRemove(state.mediaSourceId);
-          else if (state.kind === "pickable") onAdd(state.url);
-        }}
-        className={cn(
-          "flex w-full items-center gap-3 rounded-md border px-3 py-2 text-left text-sm enabled:cursor-pointer disabled:cursor-not-allowed",
-          selected ? "border-primary bg-primary/10" : "enabled:hover:bg-accent",
-          state.kind === "unreachable" && "opacity-60",
-        )}
+        disabled={disabled || !connection.reachable}
+        onClick={() => onAdd(connection.url)}
+        className="flex w-full items-center gap-2 rounded-md border px-3 py-1.5 text-left text-sm enabled:cursor-pointer enabled:hover:bg-accent disabled:cursor-not-allowed disabled:opacity-60"
       >
-        <span
-          aria-hidden
-          className={cn(
-            "flex size-4 shrink-0 items-center justify-center rounded-sm border text-xs",
-            selected && "border-primary bg-primary text-primary-foreground",
-          )}
-        >
-          {selected && "✓"}
+        <span className="min-w-0 flex-1 truncate font-mono">{connection.url}</span>
+        <span className="shrink-0 text-muted-foreground">
+          {connection.local ? "Local" : "Remote"}
+          {isDefault && " · Default"}
+          {!connection.reachable && " · Not reachable"}
         </span>
-        <span className="flex-1">
-          {server.name}
-          <span className="ml-2 text-muted-foreground">{server.owned ? "Owned" : "Shared"}</span>
-        </span>
-        {selected && <span className="text-muted-foreground">Selected · click to remove</span>}
-        {state.kind === "unreachable" && <span className="text-muted-foreground">Not reachable from here</span>}
       </button>
     </li>
   );

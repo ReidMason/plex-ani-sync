@@ -166,12 +166,19 @@ export function useAniListStatus() {
   });
 }
 
+export interface ServerConnection {
+  url: string;
+  local: boolean;
+  reachable: boolean;
+}
+
 export interface DiscoveredServer {
   id: string;
   name: string;
   owned: boolean;
   mediaSourceId: number | null;
-  reachableUrl: string | null;
+  connections: ServerConnection[];
+  defaultUrl: string | null;
 }
 
 export function useDiscoveredServers() {
