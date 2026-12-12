@@ -157,12 +157,12 @@ func setPlexHeaders(req *http.Request, clientID, token string) {
 	}
 }
 
-// MediaSourceID returns the id of the Media Source whose URL matches one of the server's Connections.
-func (s Server) MediaSourceID(sourceIDs map[string]int64) *int64 {
+// SavedURL returns the normalised address of the Media Source that matches one of the server's Connections.
+func (s Server) SavedURL(saved map[string]int64) *string {
 	for _, uri := range slices.Concat(s.LocalConnections, s.RemoteConnections) {
 		if normalized, err := NormalizeServerURL(uri); err == nil {
-			if id, ok := sourceIDs[normalized]; ok {
-				return &id
+			if _, ok := saved[normalized]; ok {
+				return &normalized
 			}
 		}
 	}
