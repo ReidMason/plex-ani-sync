@@ -53,11 +53,23 @@ function SetupFrame({ step, title, description, children }: { step: 1 | 2 | 3; t
   );
 }
 
+function CancelSetup() {
+  const navigate = useNavigate();
+  return (
+    <div className="mt-6 flex justify-end">
+      <Button variant="outline" onClick={() => void navigate({ to: "/media-sources" })}>
+        Cancel
+      </Button>
+    </div>
+  );
+}
+
 export function SetupPlex() {
   const queryClient = useQueryClient();
   return (
     <SetupFrame step={1} title="Connect your Plex account" description="Plex Ani Sync reads your watch history through your Plex account.">
       <PlexSignIn onLinked={() => refreshAll(queryClient)} />
+      <CancelSetup />
     </SetupFrame>
   );
 }
@@ -75,9 +87,14 @@ export function SetupServers({ sources }: { sources: MediaSource[] }) {
         </ul>
       )}
       <AddServer onAdded={() => refreshAll(queryClient)} />
-      <Button className="mt-6 self-end" disabled={sources.length === 0} onClick={() => void navigate({ to: "/setup/anilist" })}>
-        Continue
-      </Button>
+      <div className="mt-6 flex justify-end gap-2">
+        <Button variant="outline" onClick={() => void navigate({ to: sources.length === 0 ? "/media-sources" : "/" })}>
+          Cancel
+        </Button>
+        <Button disabled={sources.length === 0} onClick={() => void navigate({ to: "/setup/anilist" })}>
+          Continue
+        </Button>
+      </div>
     </SetupFrame>
   );
 }
@@ -89,6 +106,9 @@ export function SetupAniList() {
     <SetupFrame step={3} title="Link your AniList account" description="Enter your public AniList username. Your anime list must be public so it can be read.">
       <AniListLink returnTo="setup" />
       <div className="mt-6 flex justify-end gap-2">
+        <Button variant="outline" onClick={() => void navigate({ to: "/setup/servers" })}>
+          Back
+        </Button>
         <Button variant="outline" onClick={() => void navigate({ to: "/" })}>
           Skip for now
         </Button>
