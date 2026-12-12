@@ -89,7 +89,7 @@ func (q *Queries) RecordManualApply(ctx context.Context, arg RecordManualApplyPa
 }
 
 const recordSyncPlanApplied = `-- name: RecordSyncPlanApplied :exec
-UPDATE sync_plans SET mode = $2, written = $3, failed = $4, notice = $5, outcome = $6 WHERE user_id = $1
+UPDATE sync_plans SET mode = $2, written = $3, failed = $4, notice = $5, outcome = $6, plan = $7 WHERE user_id = $1
 `
 
 type RecordSyncPlanAppliedParams struct {
@@ -99,6 +99,7 @@ type RecordSyncPlanAppliedParams struct {
 	Failed  []byte
 	Notice  pgtype.Text
 	Outcome string
+	Plan    []byte
 }
 
 func (q *Queries) RecordSyncPlanApplied(ctx context.Context, arg RecordSyncPlanAppliedParams) error {
@@ -109,6 +110,7 @@ func (q *Queries) RecordSyncPlanApplied(ctx context.Context, arg RecordSyncPlanA
 		arg.Failed,
 		arg.Notice,
 		arg.Outcome,
+		arg.Plan,
 	)
 	return err
 }
