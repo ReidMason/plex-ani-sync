@@ -177,6 +177,7 @@ export interface DiscoveredServer {
   name: string;
   owned: boolean;
   mediaSourceId: number | null;
+  mediaSourceUrl: string | null;
   connections: ServerConnection[];
   defaultUrl: string | null;
 }

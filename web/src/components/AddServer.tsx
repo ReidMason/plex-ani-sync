@@ -19,7 +19,7 @@ export function AddServer({ onAdded }: { onAdded: () => void }) {
       setUrl("");
       updateServers((server) =>
         server.connections.some((connection) => sameAddress(connection.url, source.url))
-          ? { ...server, mediaSourceId: source.id }
+          ? { ...server, mediaSourceId: source.id, mediaSourceUrl: source.url }
           : server,
       );
       onAdded();
@@ -28,7 +28,7 @@ export function AddServer({ onAdded }: { onAdded: () => void }) {
   const remove = useMutation({
     mutationFn: removeMediaSource,
     onSuccess: (_, id) => {
-      updateServers((server) => (server.mediaSourceId === id ? { ...server, mediaSourceId: null } : server));
+      updateServers((server) => (server.mediaSourceId === id ? { ...server, mediaSourceId: null, mediaSourceUrl: null } : server));
       onAdded();
     },
   });
@@ -202,6 +202,9 @@ function ServerOption({
           <span className="flex-1">
             {server.name}
             <span className="ml-2 text-muted-foreground">{server.owned ? "Owned" : "Shared"}</span>
+            {selected && server.mediaSourceUrl && (
+              <span className="block truncate font-mono text-xs text-muted-foreground">{server.mediaSourceUrl}</span>
+            )}
           </span>
           {selected && <span className="text-muted-foreground">Selected · click to remove</span>}
           {state.kind === "unreachable" && <span className="text-muted-foreground">Not reachable from here</span>}

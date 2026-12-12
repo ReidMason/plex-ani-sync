@@ -11,12 +11,13 @@ import (
 )
 
 type discoveredServer struct {
-	ID            string       `json:"id"`
-	Name          string       `json:"name"`
-	Owned         bool         `json:"owned"`
-	MediaSourceID *int64       `json:"mediaSourceId"`
-	DefaultURL    *string      `json:"defaultUrl"`
-	Connections   []connection `json:"connections"`
+	ID             string       `json:"id"`
+	Name           string       `json:"name"`
+	Owned          bool         `json:"owned"`
+	MediaSourceID  *int64       `json:"mediaSourceId"`
+	DefaultURL     *string      `json:"defaultUrl"`
+	Connections    []connection `json:"connections"`
+	MediaSourceURL *string      `json:"mediaSourceUrl"`
 }
 
 type connection struct {
@@ -240,5 +241,26 @@ func TestEveryNonRelayConnectionIsListedWithItsReachability(t *testing.T) {
 	want := []connection{{URL: down, Local: true, Reachable: false}, {URL: up.URL, Reachable: true}}
 	if len(got) != 1 || !slices.Equal(got[0].Connections, want) {
 		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestAddedServerReportsTheAddressItWasSavedWith(t *testing.T) {
+	t.Parallel()
+	p := startApp(t)
+	b := p.signedIn("sub-alice", "Alice")
+	b.link(p, "tok-a", "alice_plex")
+	chosen, other := plexservertest.New(t), plexservertest.New(t)
+	chosen.Allow("tok-a")
+	other.Allow("tok-a")
+	b.mustAdd(chosen.URL)
+	p.tv.SetServers("tok-a",
+		plextest.Resource{Name: "Added", Owned: true, Connections: []plextest.Connection{remote(chosen.URL), local(other.URL)}},
+		plextest.Resource{Name: "Other", Owned: true, Connections: []plextest.Connection{local(plexservertest.NewUnreachable(t))}},
+	)
+
+	_, got := b.discoveredServers()
+
+	if len(got) != 2 || got[0].MediaSourceURL == nil || *got[0].MediaSourceURL != chosen.URL || got[1].MediaSourceURL != nil {
+		t.Errorf("got %+v", got)
 	}
 }

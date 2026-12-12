@@ -19,12 +19,13 @@ type connectionJSON struct {
 }
 
 type discoveredServerJSON struct {
-	ID            string           `json:"id"`
-	Name          string           `json:"name"`
-	Owned         bool             `json:"owned"`
-	MediaSourceID *int64           `json:"mediaSourceId"`
-	Connections   []connectionJSON `json:"connections"`
-	DefaultURL    *string          `json:"defaultUrl"`
+	ID             string           `json:"id"`
+	Name           string           `json:"name"`
+	Owned          bool             `json:"owned"`
+	MediaSourceID  *int64           `json:"mediaSourceId"`
+	MediaSourceURL *string          `json:"mediaSourceUrl"`
+	Connections    []connectionJSON `json:"connections"`
+	DefaultURL     *string          `json:"defaultUrl"`
 }
 
 func (pa *plexAccount) registerDiscovery(mux *http.ServeMux, a *auth) {
@@ -55,7 +56,11 @@ func (pa *plexAccount) listDiscoveredServers(w http.ResponseWriter, r *http.Requ
 	out := make([]discoveredServerJSON, len(servers))
 	var wg sync.WaitGroup
 	for i, srv := range servers {
-		out[i] = discoveredServerJSON{ID: srv.ID, Name: srv.Name, Owned: srv.Owned, MediaSourceID: srv.MediaSourceID(sourceIDs)}
+		out[i] = discoveredServerJSON{ID: srv.ID, Name: srv.Name, Owned: srv.Owned, MediaSourceURL: srv.SavedURL(sourceIDs)}
+		if out[i].MediaSourceURL != nil {
+			id := sourceIDs[*out[i].MediaSourceURL]
+			out[i].MediaSourceID = &id
+		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
