@@ -67,11 +67,11 @@ func (c *Client) saveChunk(ctx context.Context, token string, chunk []SaveEntry)
 	}
 	q := "mutation (" + strings.Join(decl, ", ") + ") { " + strings.Join(fields, " ") + " }"
 	env, err := c.send(ctx, interactive, token, q, vars)
-	var limited *rateLimitedError
+	var limited *RateLimitedError
 	switch {
 	case err == nil:
 	case errors.As(err, &limited):
-		return nil, &ThrottledError{Until: c.now().Add(limited.retryAfter)}
+		return nil, &ThrottledError{Until: c.now().Add(limited.RetryAfter)}
 	case errors.Is(err, ErrUnauthorised), errors.Is(err, errNotSent), IsThrottled(err):
 		return nil, err
 	default:

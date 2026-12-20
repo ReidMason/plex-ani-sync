@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
-	"net/http"
 	"reflect"
 	"time"
 
@@ -39,12 +38,11 @@ type linkRow struct {
 }
 
 type datasetSync struct {
-	pool          *pgxpool.Pool
-	queries       *dbgen.Queries
-	fribbURL      string
-	animeListsURL string
-	custom        []mappings.Mapping
-	logger        *slog.Logger
+	pool    *pgxpool.Pool
+	queries *dbgen.Queries
+	source  mappings.DatasetSource
+	custom  []mappings.Mapping
+	logger  *slog.Logger
 }
 
 func (d datasetSync) loadAtStartup(ctx context.Context) error {
@@ -89,11 +87,11 @@ func (d datasetSync) customChanged(ctx context.Context) (bool, error) {
 func (d datasetSync) refresh(ctx context.Context) error {
 	fetchCtx, cancel := context.WithTimeout(ctx, datasetFetchWindow)
 	defer cancel()
-	data, err := mappings.FetchFribb(fetchCtx, http.DefaultClient, d.fribbURL)
+	data, err := d.source.Fribb(fetchCtx)
 	if err != nil {
 		return err
 	}
-	lists, err := mappings.FetchAnimeLists(fetchCtx, http.DefaultClient, d.animeListsURL)
+	lists, err := d.source.AnimeLists(fetchCtx)
 	if err != nil {
 		return err
 	}

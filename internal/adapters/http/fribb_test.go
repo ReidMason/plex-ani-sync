@@ -1,7 +1,8 @@
-package mappings_test
+package httpadapter_test
 
 import (
 	"context"
+	httpadapter "github.com/ReidMason/plex-ani-sync/internal/adapters/http"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -26,7 +27,7 @@ func TestFetchFribbParsesRowsRecordedFromTheRealDataset(t *testing.T) {
 	t.Parallel()
 	srv := serveFile(t, "testdata/fribb-sample.json")
 
-	got, err := mappings.FetchFribb(context.Background(), srv.Client(), srv.URL)
+	got, err := httpadapter.NewDatasets(srv.URL, "").Fribb(context.Background())
 
 	wantRows := []mappings.Row{
 		{AniDBID: 1, AniListID: 290, TVDBID: 72025, Season: 1},

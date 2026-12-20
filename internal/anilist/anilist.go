@@ -1,14 +1,11 @@
 package anilist
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
-	"strconv"
 	"sync"
 	"time"
 )
@@ -16,11 +13,14 @@ import (
 const (
 	MaxBatch = 50
 
-	defaultRetryAfter = time.Minute
-	initialBackoff    = 30 * time.Second
-	maxBackoff        = 15 * time.Minute
-	userListQuery     = `query ($name: String) { MediaListCollection(userName: $name, type: ANIME) { lists { entries { status progress media { id episodes } } } } }`
-	query             = `query ($ids: [Int], $perPage: Int) { Page(perPage: $perPage) { media(id_in: $ids, type: ANIME) { id episodes title { romaji english } } } }`
+	statusUnauthorized = 401
+	statusForbidden    = 403
+	statusNotFound     = 404
+
+	initialBackoff = 30 * time.Second
+	maxBackoff     = 15 * time.Minute
+	userListQuery  = `query ($name: String) { MediaListCollection(userName: $name, type: ANIME) { lists { entries { status progress media { id episodes } } } } }`
+	query          = `query ($ids: [Int], $perPage: Int) { Page(perPage: $perPage) { media(id_in: $ids, type: ANIME) { id episodes title { romaji english } } } }`
 )
 
 type Media struct {
@@ -53,9 +53,19 @@ func (e *ThrottledError) Error() string {
 	return "anilist: requests paused until " + e.Until.Format(time.RFC3339)
 }
 
+// Transport sends one GraphQL request to AniList, authorised with token when it is not empty.
+// It returns *RateLimitedError on a 429 and ErrUnauthorised on a 401; GraphQL errors stay in the Envelope.
+type Transport interface {
+	Do(ctx context.Context, token, query string, vars map[string]any) (*Envelope, error)
+}
+
+// RateLimitedError means AniList answered 429 and asked for RetryAfter before the next request.
+type RateLimitedError struct{ RetryAfter time.Duration }
+
+func (e *RateLimitedError) Error() string { return "anilist: unexpected status 429" }
+
 type Options struct {
-	URL  string
-	HTTP *http.Client
+	Transport Transport
 	// Now defaults to time.Now.
 	Now  func() time.Time
 	Wait func(ctx context.Context, d time.Duration) error
@@ -67,12 +77,11 @@ type Options struct {
 
 // Client shares one dispatcher across every request, so a 429 holds back all callers.
 type Client struct {
-	url     string
-	http    *http.Client
-	now     func() time.Time
-	wait    func(ctx context.Context, d time.Duration) error
-	spacing time.Duration
-	logger  *slog.Logger
+	transport Transport
+	now       func() time.Time
+	wait      func(ctx context.Context, d time.Duration) error
+	spacing   time.Duration
+	logger    *slog.Logger
 
 	mu          sync.Mutex
 	nextSlot    time.Time
@@ -82,7 +91,7 @@ type Client struct {
 }
 
 func New(o Options) *Client {
-	c := &Client{url: o.URL, http: o.HTTP, now: o.Now, wait: o.Wait, logger: o.Logger}
+	c := &Client{transport: o.Transport, now: o.Now, wait: o.Wait, logger: o.Logger}
 	if c.logger == nil {
 		c.logger = slog.New(slog.DiscardHandler)
 	}
@@ -118,16 +127,6 @@ func (c *Client) recordSuccess() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.failures = 0
-}
-
-func parseRetryAfter(h string, now time.Time) time.Duration {
-	if secs, err := strconv.Atoi(h); err == nil && secs >= 0 {
-		return time.Duration(secs) * time.Second
-	}
-	if at, err := http.ParseTime(h); err == nil {
-		return max(at.Sub(now), 0)
-	}
-	return defaultRetryAfter
 }
 
 // Fetch looks up Entries by AniList ID; IDs AniList doesn't know are absent from the result.
@@ -181,9 +180,9 @@ func (c *Client) UserList(ctx context.Context, username string) ([]ListEntry, er
 	}
 	for _, e := range env.Errors {
 		switch e.Status {
-		case http.StatusNotFound:
+		case statusNotFound:
 			return nil, ErrUserNotFound
-		case http.StatusForbidden:
+		case statusForbidden:
 			return nil, ErrPrivateList
 		}
 	}
@@ -216,11 +215,8 @@ func (c *Client) UserList(ctx context.Context, username string) ([]ListEntry, er
 	return out, nil
 }
 
-type rateLimitedError struct{ retryAfter time.Duration }
-
-func (e *rateLimitedError) Error() string { return "anilist: unexpected status 429" }
-
-type envelope struct {
+// Envelope is a GraphQL response body.
+type Envelope struct {
 	Data   json.RawMessage `json:"data"`
 	Errors []struct {
 		Message string `json:"message"`
@@ -230,57 +226,21 @@ type envelope struct {
 }
 
 // GraphQL errors come back in the envelope, not as an error.
-func (c *Client) send(ctx context.Context, l lane, token, q string, vars map[string]any) (*envelope, error) {
+func (c *Client) send(ctx context.Context, l lane, token, q string, vars map[string]any) (*Envelope, error) {
 	if err := c.acquire(ctx, l); err != nil {
 		return nil, err
 	}
-	env, err := c.post(ctx, token, q, vars)
-	var limited *rateLimitedError
+	env, err := c.transport.Do(ctx, token, q, vars)
+	var limited *RateLimitedError
 	switch {
 	case err == nil, errors.Is(err, ErrUnauthorised): // a rejected token means AniList answered, so it is not an outage
 		c.recordSuccess()
 	case errors.As(err, &limited):
-		c.pauseFor(limited.retryAfter)
+		c.pauseFor(limited.RetryAfter)
 		err = fmt.Errorf("%w: %w", ErrUnavailable, err)
 	case ctx.Err() == nil:
 		c.recordFailure()
 		err = fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	return env, err
-}
-
-func (c *Client) post(ctx context.Context, token, q string, vars map[string]any) (*envelope, error) {
-	payload, err := json.Marshal(map[string]any{"query": q, "variables": vars})
-	if err != nil {
-		return nil, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url, bytes.NewReader(payload))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusTooManyRequests {
-		return nil, &rateLimitedError{retryAfter: parseRetryAfter(resp.Header.Get("Retry-After"), c.now())}
-	}
-	if resp.StatusCode == http.StatusUnauthorized {
-		return nil, ErrUnauthorised
-	}
-	var env envelope
-	decodeErr := json.NewDecoder(resp.Body).Decode(&env)
-	if resp.StatusCode != http.StatusOK && (decodeErr != nil || len(env.Errors) == 0) {
-		return nil, fmt.Errorf("anilist: unexpected status %d", resp.StatusCode)
-	}
-	if decodeErr != nil {
-		return nil, fmt.Errorf("anilist: %w", decodeErr)
-	}
-	return &env, nil
 }

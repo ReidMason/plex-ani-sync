@@ -1,13 +1,13 @@
-package plex_test
+package httpadapter_test
 
 import (
 	"context"
 	"errors"
+	httpadapter "github.com/ReidMason/plex-ani-sync/internal/adapters/http"
 	"testing"
 	"time"
 
 	"github.com/ReidMason/plex-ani-sync/internal/media"
-	"github.com/ReidMason/plex-ani-sync/internal/plex"
 	"github.com/ReidMason/plex-ani-sync/internal/plexservertest"
 )
 
@@ -18,7 +18,7 @@ func TestSourceLibrariesReturnsOnlyShowLibraries(t *testing.T) {
 	srv.AddLibrary("1", "movie", "Movies")
 	srv.AddLibrary("2", "show", "Anime")
 
-	got, err := plex.NewServerClient().Source("client-1").Libraries(context.Background(), media.Connection{URL: srv.URL, Token: "tok"})
+	got, err := httpadapter.NewPlexServer().Source("client-1").Libraries(context.Background(), media.Connection{URL: srv.URL, Token: "tok"})
 
 	if err != nil || len(got) != 1 || got[0] != (media.Library{Key: "2", Title: "Anime"}) {
 		t.Errorf("got %+v, %v", got, err)
@@ -36,7 +36,7 @@ func TestSourceShowsGroupsEpisodesIntoSeasonsAcrossPages(t *testing.T) {
 	srv.AddEpisode("2", plexservertest.Episode{Show: "Frieren", Season: 1, Number: 1, Title: "a", ViewCount: 1, LastViewedAt: 1700000000})
 	srv.AddEpisode("2", plexservertest.Episode{Show: "Frieren", Season: 0, Number: 1, Title: "special"})
 
-	got, err := plex.NewServerClient().Source("client-1").Shows(context.Background(), media.Connection{URL: srv.URL, Token: "tok"}, "2")
+	got, err := httpadapter.NewPlexServer().Source("client-1").Shows(context.Background(), media.Connection{URL: srv.URL, Token: "tok"}, "2")
 
 	if err != nil || len(got) != 2 {
 		t.Fatalf("got %d shows, %v", len(got), err)
@@ -60,7 +60,7 @@ func TestSourceShowsGroupsEpisodesIntoSeasonsAcrossPages(t *testing.T) {
 func TestSourceReportsAccessAndReachabilityFailures(t *testing.T) {
 	t.Parallel()
 	srv := plexservertest.New(t)
-	src := plex.NewServerClient().Source("client-1")
+	src := httpadapter.NewPlexServer().Source("client-1")
 
 	_, err := src.Shows(context.Background(), media.Connection{URL: srv.URL, Token: "bad"}, "2")
 	if !errors.Is(err, media.ErrNoAccess) {

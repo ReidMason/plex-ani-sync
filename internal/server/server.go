@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/oauth2"
 
+	httpadapter "github.com/ReidMason/plex-ani-sync/internal/adapters/http"
 	"github.com/ReidMason/plex-ani-sync/internal/anilist"
 	"github.com/ReidMason/plex-ani-sync/internal/cache"
 	"github.com/ReidMason/plex-ani-sync/internal/config"
@@ -26,11 +27,8 @@ import (
 	"github.com/ReidMason/plex-ani-sync/internal/db/dbgen"
 	"github.com/ReidMason/plex-ani-sync/internal/mappings"
 	"github.com/ReidMason/plex-ani-sync/internal/media"
-	"github.com/ReidMason/plex-ani-sync/internal/plex"
 	"github.com/ReidMason/plex-ani-sync/internal/secretbox"
 )
-
-const aniListHTTPTimeout = 15 * time.Second
 
 type Config struct {
 	// Version is shown to signed-in users; it defaults to "dev".
@@ -128,7 +126,7 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 			return fail(err)
 		}
 	}
-	datasets := datasetSync{pool: pool, queries: queries, fribbURL: cfg.ExternalURLs.Fribb, animeListsURL: cfg.ExternalURLs.AnimeLists, custom: custom, logger: cfg.Logger}
+	datasets := datasetSync{pool: pool, queries: queries, source: httpadapter.NewDatasets(cfg.ExternalURLs.Fribb, cfg.ExternalURLs.AnimeLists), custom: custom, logger: cfg.Logger}
 	if err := datasets.loadAtStartup(ctx); err != nil {
 		return fail(fmt.Errorf("load mapping dataset: %w", err))
 	}
@@ -143,7 +141,7 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 	caches := newCaches(cfg)
 	trackers := &trackers{aniListClient: stack.client, box: box, queries: queries, logger: cfg.Logger, now: cfg.Clock.Now}
 	if cfg.Env.AniListAuthorisationAvailable() {
-		trackers.aniListOAuth = &anilist.OAuth{BaseURL: cfg.ExternalURLs.AniListOAuth, ClientID: cfg.Env.AniListClientID, ClientSecret: cfg.Env.AniListClientSecret, RedirectURI: cfg.Env.AniListRedirectURI(), HTTP: stack.http}
+		trackers.aniListOAuth = &anilist.OAuth{BaseURL: cfg.ExternalURLs.AniListOAuth, ClientID: cfg.Env.AniListClientID, RedirectURI: cfg.Env.AniListRedirectURI(), Exchanger: httpadapter.NewAniListOAuth(cfg.ExternalURLs.AniListOAuth, cfg.Env.AniListClientID, cfg.Env.AniListClientSecret, cfg.Env.AniListRedirectURI())}
 		stateKey := hmac.New(sha256.New, cfg.Env.EncryptionKey)
 		stateKey.Write([]byte("plex-ani-sync/anilist-oauth-state"))
 		trackers.stateKey = stateKey.Sum(nil)
@@ -203,15 +201,13 @@ func newAuth(ctx context.Context, cfg Config, queries *dbgen.Queries) (*auth, er
 }
 
 type aniListStack struct {
-	http     *http.Client
 	client   *anilist.Client
 	metadata *aniListCache
 }
 
 func newAniListStack(ctx context.Context, cfg Config, queries *dbgen.Queries, stops *stopFuncs) aniListStack {
 	clock := cfg.Clock
-	httpClient := &http.Client{Timeout: aniListHTTPTimeout}
-	client := anilist.New(anilist.Options{URL: cfg.ExternalURLs.AniList, HTTP: httpClient, Now: clock.Now, Wait: clock.Wait, RequestsPerMinute: cfg.Env.AniListRequestsPerMinute, Logger: cfg.Logger})
+	client := anilist.New(anilist.Options{Transport: httpadapter.NewAniList(cfg.ExternalURLs.AniList, clock.Now), Now: clock.Now, Wait: clock.Wait, RequestsPerMinute: cfg.Env.AniListRequestsPerMinute, Logger: cfg.Logger})
 	metadata := newAniListCache(client, queries, clock, defaultAniListMetadataTTL, cfg.AniListPollInterval, cfg.Logger)
 	workerCtx, stop := context.WithCancel(ctx)
 	done := make(chan struct{})
@@ -223,7 +219,7 @@ func newAniListStack(ctx context.Context, cfg Config, queries *dbgen.Queries, st
 		stop()
 		<-done
 	})
-	return aniListStack{http: httpClient, client: client, metadata: metadata}
+	return aniListStack{client: client, metadata: metadata}
 }
 
 type caches struct {
@@ -249,11 +245,11 @@ func newPlexAccount(ctx context.Context, cfg Config, box *secretbox.Box, queries
 	if err != nil {
 		return nil, fmt.Errorf("load plex client identifier: %w", err)
 	}
-	serverClient := plex.NewServerClient()
+	serverClient := httpadapter.NewPlexServer()
 	return &plexAccount{
 		version:   cfg.Version,
 		usernames: newUsernameCache(cfg.Clock.Now, cfg.UsernameTTL),
-		client:    plex.NewHTTPClient(cfg.ExternalURLs.PlexTV),
+		client:    httpadapter.NewPlexTV(cfg.ExternalURLs.PlexTV),
 		server:    serverClient,
 		sources:   map[mediaKind]media.Source{mediaKindPlex: serverClient.Source(clientID)},
 		clientID:  clientID,
