@@ -14,8 +14,8 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 
+	"github.com/ReidMason/plex-ani-sync/internal/adapters/http/loopbacktest"
 	"github.com/ReidMason/plex-ani-sync/internal/adapters/postgres"
-	"github.com/ReidMason/plex-ani-sync/internal/loopbacktest"
 	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
 

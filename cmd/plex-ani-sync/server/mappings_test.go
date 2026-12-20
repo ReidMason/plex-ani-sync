@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ReidMason/plex-ani-sync/internal/anilisttest"
-	"github.com/ReidMason/plex-ani-sync/internal/datasettest"
+	"github.com/ReidMason/plex-ani-sync/internal/adapters/http/anilisttest"
+	"github.com/ReidMason/plex-ani-sync/internal/adapters/http/datasettest"
+	"github.com/ReidMason/plex-ani-sync/internal/adapters/http/plexservertest"
 	"github.com/ReidMason/plex-ani-sync/internal/mappings"
-	"github.com/ReidMason/plex-ani-sync/internal/plexservertest"
 	"github.com/jackc/pgx/v5"
 )
 

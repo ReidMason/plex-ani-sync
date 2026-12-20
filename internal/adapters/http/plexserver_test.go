@@ -6,8 +6,8 @@ import (
 	httpadapter "github.com/ReidMason/plex-ani-sync/internal/adapters/http"
 	"testing"
 
+	"github.com/ReidMason/plex-ani-sync/internal/adapters/http/plexservertest"
 	"github.com/ReidMason/plex-ani-sync/internal/plex"
-	"github.com/ReidMason/plex-ani-sync/internal/plexservertest"
 )
 
 func TestServerClientCheckAccessOutcomes(t *testing.T) {

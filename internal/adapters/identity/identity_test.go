@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"github.com/ReidMason/plex-ani-sync/internal/adapters/identity"
+	"github.com/ReidMason/plex-ani-sync/internal/adapters/identity/oidctest"
 	coreidentity "github.com/ReidMason/plex-ani-sync/internal/identity"
-	"github.com/ReidMason/plex-ani-sync/internal/oidctest"
 )
 
 func newProvider(t *testing.T, fake *oidctest.Provider) coreidentity.Provider {
