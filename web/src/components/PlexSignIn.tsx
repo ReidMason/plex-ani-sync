@@ -2,7 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
 import { createPin, pollPin } from "@/api";
-import { Button } from "@reidmason/ui";
+import { Alert, Button } from "@reidmason/ui";
 
 const pollIntervalMs = 2000;
 
@@ -37,7 +37,7 @@ export function PlexSignIn({ onLinked }: { onLinked: () => void }) {
       <Button disabled={signIn.isPending} onClick={() => signIn.mutate()}>
         {signIn.isPending ? "Waiting for Plex" : "Sign in to Plex"}
       </Button>
-      {signIn.isError && <p className="text-sm text-destructive">Plex sign-in failed, try again</p>}
+      {signIn.isError && <Alert variant="destructive">Plex sign-in failed, try again</Alert>}
     </div>
   );
 }

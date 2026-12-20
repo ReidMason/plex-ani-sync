@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { type MaintenanceAction, runMaintenance } from "@/api";
-import { Button, ConfirmDialog, DialogTrigger } from "@reidmason/ui";
+import { Alert, Button, ConfirmDialog, DialogTrigger } from "@reidmason/ui";
 
 const actions: { action: MaintenanceAction; title: string; description: string; label: string; done: string }[] = [
   {
@@ -46,7 +46,7 @@ function MaintenanceRow({ action, title, description, label, done }: (typeof act
       <div>
         <h3 className="text-sm font-medium">{title}</h3>
         <p className="text-sm text-muted-foreground">{description}</p>
-        {run.isError && <p className="text-sm text-destructive">{run.error.message}</p>}
+        {run.isError && <Alert variant="destructive">{run.error.message}</Alert>}
         {run.isSuccess && <p className="text-sm text-muted-foreground">{done}</p>}
       </div>
       <ConfirmDialog

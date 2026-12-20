@@ -1,7 +1,7 @@
 import { useAuditRecords } from "@/api";
 import { describeChanges } from "@/pages/auditChanges";
 import { PageHeader } from "@/components/PageHeader";
-import { Card } from "@reidmason/ui";
+import { Alert, Card } from "@reidmason/ui";
 
 const outcomeLabels = { succeeded: "Succeeded", failed: "Failed", not_attempted: "Not attempted" };
 
@@ -11,7 +11,7 @@ export function AuditLog() {
   return (
     <>
       <PageHeader title="Audit log" description="Every change written, or attempted, on your AniList list." />
-      {records.isError && <p className="text-destructive">Could not load the audit log</p>}
+      {records.isError && <Alert variant="destructive">Could not load the audit log</Alert>}
       {records.isSuccess && records.data.length === 0 && <p className="text-muted-foreground">Nothing has been synced yet.</p>}
       {records.isSuccess && records.data.length > 0 && (
         <Card className="gap-0 py-0">

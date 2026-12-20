@@ -6,7 +6,7 @@ import { LibraryPicker } from "@/components/LibraryPicker";
 import { PageHeader } from "@/components/PageHeader";
 import { ReSignInBanner } from "@/components/ReSignInBanner";
 import { ServerRow } from "@/components/ServerRow";
-import { Button, Card } from "@reidmason/ui";
+import { Alert, Button, Card } from "@reidmason/ui";
 import { refreshAll } from "@/refresh";
 
 export function MediaSources({ me, sources }: { me: Me; sources: MediaSource[] }) {
@@ -35,7 +35,7 @@ export function MediaSources({ me, sources }: { me: Me; sources: MediaSource[] }
           ))}
         </ul>
       </Card>
-      {remove.isError && <p className="mt-2 text-sm text-destructive">{remove.error.message}</p>}
+      {remove.isError && <Alert variant="destructive" className="mt-2">{remove.error.message}</Alert>}
       <Card className="mt-6 p-5">
         <AddServer onAdded={onChanged} />
       </Card>

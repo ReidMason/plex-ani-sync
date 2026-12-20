@@ -12,7 +12,7 @@ import {
   useStoredSyncPlan,
 } from "@/api";
 import { PageHeader } from "@/components/PageHeader";
-import { Button, Card, Input } from "@reidmason/ui";
+import { Alert, Button, Card, Input } from "@reidmason/ui";
 
 type Change = SyncPlan["changes"][number];
 
@@ -213,7 +213,7 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
             .
           </p>
         )}
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        {error && <Alert variant="destructive">{error}</Alert>}
         {changes.length === 0 ? (
           <p className="text-muted-foreground">
             {filtered ? "No changes match your search or filters." : "Nothing to change. AniList already matches Plex."}
@@ -255,7 +255,7 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
                         </span>
                         <State state={c.proposed} proposed />
                       </p>
-                      {outcome?.result === "failed" && <p className="text-sm text-destructive">Failed: {outcome.reason}</p>}
+                      {outcome?.result === "failed" && <Alert variant="destructive">Failed: {outcome.reason}</Alert>}
                       {outcome?.result === "not_attempted" && (
                         <p className="text-sm text-muted-foreground">
                           Not sent because AniList is busy.{" "}
@@ -281,7 +281,7 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
               {skipped.map((s, i) => (
                 <li key={`${s.title}-${i}`} className="flex flex-col gap-1 px-4 py-3">
                   <p className="font-medium">{s.title}</p>
-                  <p className="text-sm text-destructive">{s.reason}</p>
+                  <Alert variant="destructive">{s.reason}</Alert>
                 </li>
               ))}
             </ul>
@@ -353,7 +353,7 @@ export function Sync() {
           {stored.data.failed.length > 0 && ` Failed: ${stored.data.failed.map((f) => f.title).join(", ")}.`}
         </p>
       )}
-      {sync.isError && <p className="text-destructive">{sync.error.message}</p>}
+      {sync.isError && <Alert variant="destructive">{sync.error.message}</Alert>}
       {stored.data && (
         <Plan
           key={stored.data.computedAt}

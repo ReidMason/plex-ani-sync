@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { type DiscoveredServer, type ServerConnection, addMediaSource, removeMediaSource, useDiscoveredServers } from "@/api";
-import { Button, Input } from "@reidmason/ui";
+import { Alert, Button, Input } from "@reidmason/ui";
 import { cn } from "@/lib/utils";
 
 export function AddServer({ onAdded }: { onAdded: () => void }) {
@@ -44,7 +44,7 @@ export function AddServer({ onAdded }: { onAdded: () => void }) {
           onRemove={(id) => remove.mutate(id)}
         />
       )}
-      {remove.isError && <p className="text-sm text-destructive">{remove.error.message}</p>}
+      {remove.isError && <Alert variant="destructive">{remove.error.message}</Alert>}
       {hasDiscovery && !manualOpen ? (
         <button
           type="button"
@@ -75,7 +75,7 @@ export function AddServer({ onAdded }: { onAdded: () => void }) {
               {add.isPending ? "Checking server" : "Add server"}
             </Button>
           </div>
-          {add.isError && <p className="text-sm text-destructive">{add.error.message}</p>}
+          {add.isError && <Alert variant="destructive">{add.error.message}</Alert>}
         </form>
       )}
     </div>

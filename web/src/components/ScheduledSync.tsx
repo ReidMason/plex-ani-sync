@@ -1,3 +1,4 @@
+import { Alert } from "@reidmason/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { type ScheduleMode, saveSchedule, useSchedule } from "@/api";
@@ -54,7 +55,7 @@ export function ScheduledSync() {
         ))}
       </div>
       <p className="text-xs text-muted-foreground">Apply needs AniList to be authorised, otherwise it behaves as a dry run.</p>
-      {save.error && <p className="text-sm text-destructive">{save.error.message}</p>}
+      {save.error && <Alert variant="destructive">{save.error.message}</Alert>}
     </div>
   );
 }

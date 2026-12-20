@@ -3,7 +3,7 @@ import { Fragment } from "react";
 
 import { type AnimeShow, useAnime } from "@/api";
 import { PageHeader } from "@/components/PageHeader";
-import { Card } from "@reidmason/ui";
+import { Alert, Card } from "@reidmason/ui";
 
 const statusLabels: Record<AnimeShow["status"], string> = {
   mapped: "Mapped",
@@ -161,7 +161,7 @@ export function Anime() {
     <>
       <PageHeader title="Mappings" description="Shows in your anime libraries and how they map to AniList." />
       {anime.isPending && <p className="text-muted-foreground">Loading from Plex</p>}
-      {anime.isError && <p className="text-destructive">{anime.error.message}</p>}
+      {anime.isError && <Alert variant="destructive">{anime.error.message}</Alert>}
       {anime.isSuccess && anime.data.length === 0 && (
         <p className="text-muted-foreground">
           No anime yet. Pick libraries on the{" "}

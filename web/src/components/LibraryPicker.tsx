@@ -1,3 +1,4 @@
+import { Alert } from "@reidmason/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { setAnimeLibraries, useLibraries } from "@/api";
@@ -14,7 +15,7 @@ export function LibraryPicker({ mediaSourceId }: { mediaSourceId: number }) {
   });
 
   if (libraries.isPending) return <p className="text-sm text-muted-foreground">Loading libraries</p>;
-  if (libraries.isError) return <p className="text-sm text-destructive">{libraries.error.message}</p>;
+  if (libraries.isError) return <Alert variant="destructive">{libraries.error.message}</Alert>;
   if (libraries.data.length === 0) return <p className="text-sm text-muted-foreground">No show libraries on this server.</p>;
 
   const toggle = (key: string, checked: boolean) => {
@@ -31,7 +32,7 @@ export function LibraryPicker({ mediaSourceId }: { mediaSourceId: number }) {
           {l.title}
         </label>
       ))}
-      {save.isError && <p className="text-sm text-destructive">{save.error.message}</p>}
+      {save.isError && <Alert variant="destructive">{save.error.message}</Alert>}
     </fieldset>
   );
 }
