@@ -27,13 +27,11 @@
   --ring: oklch(0.74 0.15 240);
   --card: oklch(0.25 0.008 250);
   --card-foreground: oklch(0.97 0.003 250);
-  --scrim: oklch(0 0 0 / 0.55);
 }
 
 @theme inline {
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
-  --color-scrim: var(--scrim);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
 }
