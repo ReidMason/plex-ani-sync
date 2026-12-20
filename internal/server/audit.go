@@ -5,10 +5,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgtype"
-
 	"github.com/ReidMason/plex-ani-sync/internal/anilist"
-	"github.com/ReidMason/plex-ani-sync/internal/db/dbgen"
+	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
 
 type auditOutcome string
@@ -52,27 +50,23 @@ func (sy *syncer) recordAudit(ctx context.Context, userID int64, trigger syncTri
 }
 
 func (sy *syncer) insertAuditRecords(ctx context.Context, userID int64, trigger syncTrigger, changes []auditChange) error {
-	tx, err := sy.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	q := sy.queries.WithTx(tx)
-	now := pgtype.Timestamptz{Time: sy.now(), Valid: true}
-	for _, c := range changes {
-		params := dbgen.InsertAuditRecordParams{
-			UserID: userID, CreatedAt: now, Trigger: string(trigger), AnilistID: c.AniListID,
-			AfterStatus: c.After.Status, AfterProgress: int32(c.After.Progress), Outcome: string(c.Outcome),
+	now := sy.now()
+	return sy.db.InTx(ctx, func(tx store.Store) error {
+		for _, c := range changes {
+			record := store.AuditRecord{
+				UserID: userID, CreatedAt: now, Trigger: string(trigger), AniListID: c.AniListID,
+				AfterStatus: c.After.Status, AfterProgress: c.After.Progress, Outcome: string(c.Outcome),
+			}
+			if c.Before != nil {
+				record.BeforeStatus = &c.Before.Status
+				record.BeforeProgress = &c.Before.Progress
+			}
+			if err := tx.InsertAuditRecord(ctx, record); err != nil {
+				return err
+			}
 		}
-		if c.Before != nil {
-			params.BeforeStatus = pgtype.Text{String: c.Before.Status, Valid: true}
-			params.BeforeProgress = pgtype.Int4{Int32: int32(c.Before.Progress), Valid: true}
-		}
-		if err := q.InsertAuditRecord(ctx, params); err != nil {
-			return err
-		}
-	}
-	return tx.Commit(ctx)
+		return nil
+	})
 }
 
 func auditStatesBefore(list []anilist.ListEntry) map[int64]auditState {
@@ -87,26 +81,26 @@ func (sy *syncer) registerAudit(mux *http.ServeMux, a *auth) {
 	mux.HandleFunc("GET /api/audit-records", a.authenticated(sy.listAuditRecords))
 }
 
-func (sy *syncer) listAuditRecords(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
-	rows, err := sy.queries.ListAuditRecords(r.Context(), s.UserID)
+func (sy *syncer) listAuditRecords(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
+	rows, err := sy.db.ListAuditRecords(r.Context(), s.UserID)
 	if err != nil {
 		internalError(w, sy.logger, err)
 		return
 	}
 	ids := make([]int, len(rows))
 	for i, row := range rows {
-		ids[i] = int(row.AnilistID)
+		ids[i] = int(row.AniListID)
 	}
 	titles, _, _ := sy.aniListMetadata.cachedMedia(r.Context(), ids)
 	out := make([]auditRecordJSON, len(rows))
 	for i, row := range rows {
 		out[i] = auditRecordJSON{
-			ID: row.ID, AniListID: row.AnilistID, Title: mediaTitle(titles[int(row.AnilistID)]), Trigger: row.Trigger,
-			CreatedAt: row.CreatedAt.Time.UTC(),
-			After:     auditState{Status: row.AfterStatus, Progress: int(row.AfterProgress)}, Outcome: auditOutcome(row.Outcome),
+			ID: row.ID, AniListID: row.AniListID, Title: mediaTitle(titles[int(row.AniListID)]), Trigger: row.Trigger,
+			CreatedAt: row.CreatedAt.UTC(),
+			After:     auditState{Status: row.AfterStatus, Progress: row.AfterProgress}, Outcome: auditOutcome(row.Outcome),
 		}
-		if row.BeforeStatus.Valid {
-			out[i].Before = &auditState{Status: row.BeforeStatus.String, Progress: int(row.BeforeProgress.Int32)}
+		if row.BeforeStatus != nil && row.BeforeProgress != nil {
+			out[i].Before = &auditState{Status: *row.BeforeStatus, Progress: *row.BeforeProgress}
 		}
 	}
 	writeJSON(w, out)

@@ -9,11 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/ReidMason/plex-ani-sync/internal/anilist"
-	"github.com/ReidMason/plex-ani-sync/internal/db/dbgen"
 	"github.com/ReidMason/plex-ani-sync/internal/secretbox"
+	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
 
 const trackerKindAniList = "anilist"
@@ -23,7 +21,7 @@ type trackers struct {
 	stateKey      []byte
 	aniListClient *anilist.Client
 	box           *secretbox.Box
-	queries       *dbgen.Queries
+	db            store.Store
 	logger        *slog.Logger
 	now           func() time.Time
 }
@@ -36,8 +34,8 @@ func (t *trackers) register(mux *http.ServeMux, a *auth) {
 }
 
 func (t *trackers) aniListUsername(ctx context.Context, userID int64) (*string, error) {
-	name, err := t.queries.GetTrackerUsername(ctx, dbgen.GetTrackerUsernameParams{UserID: userID, Kind: trackerKindAniList})
-	if errors.Is(err, pgx.ErrNoRows) {
+	name, err := t.db.TrackerUsername(ctx, userID, trackerKindAniList)
+	if errors.Is(err, store.ErrNotFound) {
 		return nil, nil
 	}
 	if err != nil {
@@ -46,9 +44,9 @@ func (t *trackers) aniListUsername(ctx context.Context, userID int64) (*string, 
 	return &name, nil
 }
 
-func (t *trackers) getAniListTracker(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
-	row, err := t.queries.GetTrackerStatus(r.Context(), dbgen.GetTrackerStatusParams{UserID: s.UserID, Kind: trackerKindAniList})
-	if errors.Is(err, pgx.ErrNoRows) {
+func (t *trackers) getAniListTracker(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
+	row, err := t.db.TrackerStatus(r.Context(), s.UserID, trackerKindAniList)
+	if errors.Is(err, store.ErrNotFound) {
 		writeJSON(w, t.trackerStatus(nil, false, nil))
 		return
 	}
@@ -84,7 +82,7 @@ type trackerStatus struct {
 	PreviousUsername       *string `json:"previousUsername"`
 }
 
-func (t *trackers) linkAniListTracker(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
+func (t *trackers) linkAniListTracker(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
 	var body struct {
 		Username string `json:"username"`
 	}
@@ -100,11 +98,11 @@ func (t *trackers) linkAniListTracker(w http.ResponseWriter, r *http.Request, s 
 		t.writeAniListError(w, err)
 		return
 	}
-	if err := t.queries.UpsertTracker(r.Context(), dbgen.UpsertTrackerParams{UserID: s.UserID, Kind: trackerKindAniList, Username: username}); err != nil {
+	if err := t.db.UpsertTracker(r.Context(), s.UserID, trackerKindAniList, username); err != nil {
 		internalError(w, t.logger, err)
 		return
 	}
-	status, err := t.queries.GetTrackerStatus(r.Context(), dbgen.GetTrackerStatusParams{UserID: s.UserID, Kind: trackerKindAniList})
+	status, err := t.db.TrackerStatus(r.Context(), s.UserID, trackerKindAniList)
 	if err != nil {
 		internalError(w, t.logger, err)
 		return
@@ -113,8 +111,8 @@ func (t *trackers) linkAniListTracker(w http.ResponseWriter, r *http.Request, s 
 	writeJSON(w, t.trackerStatus(&username, status.Authorised, nil))
 }
 
-func (t *trackers) unlinkAniListTracker(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
-	if err := t.queries.DeleteTracker(r.Context(), dbgen.DeleteTrackerParams{UserID: s.UserID, Kind: trackerKindAniList}); err != nil {
+func (t *trackers) unlinkAniListTracker(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
+	if err := t.db.DeleteTracker(r.Context(), s.UserID, trackerKindAniList); err != nil {
 		internalError(w, t.logger, err)
 		return
 	}
@@ -140,8 +138,8 @@ func (t *trackers) writeAniListError(w http.ResponseWriter, err error) {
 var errNotAuthorised = errors.New("tracker not authorised")
 
 func (t *trackers) trackerToken(ctx context.Context, userID int64) (string, error) {
-	sealed, err := t.queries.GetTrackerToken(ctx, dbgen.GetTrackerTokenParams{UserID: userID, Kind: trackerKindAniList})
-	if errors.Is(err, pgx.ErrNoRows) {
+	sealed, err := t.db.TrackerToken(ctx, userID, trackerKindAniList)
+	if errors.Is(err, store.ErrNotFound) {
 		return "", errNotAuthorised
 	}
 	if err != nil {

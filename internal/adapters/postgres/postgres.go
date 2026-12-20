@@ -1,4 +1,5 @@
-package db
+// Package postgres implements store.Store on Postgres, owning the pool, migrations and generated queries.
+package postgres
 
 import (
 	"context"
@@ -9,13 +10,22 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
+
+	"github.com/ReidMason/plex-ani-sync/internal/adapters/postgres/internal/dbgen"
 )
 
 //go:embed migrations/*.sql
 var migrations embed.FS
 
+// Store is the Postgres-backed store.Store.
+type Store struct {
+	pool *pgxpool.Pool
+	q    *dbgen.Queries
+	tx   bool
+}
+
 // Open connects to Postgres, verifies the connection and applies pending migrations.
-func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
+func Open(ctx context.Context, url string) (*Store, error) {
 	pool, err := pgxpool.New(ctx, url)
 	if err != nil {
 		return nil, fmt.Errorf("connect to database: %w", err)
@@ -28,8 +38,11 @@ func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 		pool.Close()
 		return nil, err
 	}
-	return pool, nil
+	return &Store{pool: pool, q: dbgen.New(pool)}, nil
 }
+
+// Close releases the connection pool.
+func (s *Store) Close() { s.pool.Close() }
 
 func migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	sqlDB := stdlib.OpenDBFromPool(pool)

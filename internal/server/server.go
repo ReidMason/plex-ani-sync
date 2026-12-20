@@ -15,18 +15,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	httpadapter "github.com/ReidMason/plex-ani-sync/internal/adapters/http"
 	"github.com/ReidMason/plex-ani-sync/internal/adapters/identity"
+	"github.com/ReidMason/plex-ani-sync/internal/adapters/postgres"
 	"github.com/ReidMason/plex-ani-sync/internal/anilist"
 	"github.com/ReidMason/plex-ani-sync/internal/cache"
 	"github.com/ReidMason/plex-ani-sync/internal/config"
-	"github.com/ReidMason/plex-ani-sync/internal/db"
-	"github.com/ReidMason/plex-ani-sync/internal/db/dbgen"
 	"github.com/ReidMason/plex-ani-sync/internal/mappings"
 	"github.com/ReidMason/plex-ani-sync/internal/media"
 	"github.com/ReidMason/plex-ani-sync/internal/secretbox"
+	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
 
 type Config struct {
@@ -100,18 +98,17 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("invalid schedule timezone %q: %w", cfg.Env.ScheduleTimezone, err)
 	}
-	pool, err := db.Open(ctx, cfg.Env.DatabaseURL)
+	db, err := postgres.Open(ctx, cfg.Env.DatabaseURL)
 	if err != nil {
 		return nil, nil, err
 	}
 	var stops stopFuncs
-	stops.add(pool.Close)
+	stops.add(db.Close)
 	fail := func(err error) (http.Handler, func(), error) {
 		stops.runReversed()
 		return nil, nil, err
 	}
-	queries := dbgen.New(pool)
-	a, err := newAuth(ctx, cfg, queries)
+	a, err := newAuth(ctx, cfg, db)
 	if err != nil {
 		return fail(err)
 	}
@@ -125,20 +122,20 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 			return fail(err)
 		}
 	}
-	datasets := datasetSync{pool: pool, queries: queries, source: httpadapter.NewDatasets(cfg.ExternalURLs.Fribb, cfg.ExternalURLs.AnimeLists), custom: custom, logger: cfg.Logger}
+	datasets := datasetSync{db: db, source: httpadapter.NewDatasets(cfg.ExternalURLs.Fribb, cfg.ExternalURLs.AnimeLists), custom: custom, logger: cfg.Logger}
 	if err := datasets.loadAtStartup(ctx); err != nil {
 		return fail(fmt.Errorf("load mapping dataset: %w", err))
 	}
 	refreshCtx, cancelRefresh := context.WithCancel(ctx)
 	stops.add(cancelRefresh)
 	stops.add(cfg.Clock.Every(cfg.DatasetRefreshInterval, func() { datasets.refreshOnTick(refreshCtx) }))
-	stack := newAniListStack(ctx, cfg, queries, &stops)
-	plexAccount, err := newPlexAccount(ctx, cfg, box, queries, pool)
+	stack := newAniListStack(ctx, cfg, db, &stops)
+	plexAccount, err := newPlexAccount(ctx, cfg, box, db)
 	if err != nil {
 		return fail(err)
 	}
 	caches := newCaches(cfg)
-	trackers := &trackers{aniListClient: stack.client, box: box, queries: queries, logger: cfg.Logger, now: cfg.Clock.Now}
+	trackers := &trackers{aniListClient: stack.client, box: box, db: db, logger: cfg.Logger, now: cfg.Clock.Now}
 	if cfg.Env.AniListAuthorisationAvailable() {
 		trackers.aniListOAuth = &anilist.OAuth{BaseURL: cfg.ExternalURLs.AniListOAuth, ClientID: cfg.Env.AniListClientID, RedirectURI: cfg.Env.AniListRedirectURI(), Exchanger: httpadapter.NewAniListOAuth(cfg.ExternalURLs.AniListOAuth, cfg.Env.AniListClientID, cfg.Env.AniListClientSecret, cfg.Env.AniListRedirectURI())}
 		stateKey := hmac.New(sha256.New, cfg.Env.EncryptionKey)
@@ -148,8 +145,8 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 	coordinator := newRunCoordinator()
 	activity := newActivityPublisher(cfg.Clock.Now)
 	runCtx, stopRuns := context.WithCancel(ctx)
-	syncer := &syncer{pool: pool, plex: plexAccount, trackers: trackers, aniListMetadata: stack.metadata, aniListClient: stack.client, lists: caches.lists, shows: caches.shows, store: caches.store, datasets: datasets, coordinator: coordinator, activity: activity, runCtx: runCtx, queries: queries, logger: cfg.Logger, now: cfg.Clock.Now}
-	schedule := &schedule{sync: syncer, trackers: trackers, scheduler: &scheduler{loc: scheduleLoc}, coordinator: coordinator, activity: activity, lists: caches.lists, queries: queries, logger: cfg.Logger, now: cfg.Clock.Now}
+	syncer := &syncer{plex: plexAccount, trackers: trackers, aniListMetadata: stack.metadata, aniListClient: stack.client, lists: caches.lists, shows: caches.shows, store: caches.store, datasets: datasets, coordinator: coordinator, activity: activity, runCtx: runCtx, db: db, logger: cfg.Logger, now: cfg.Clock.Now}
+	schedule := &schedule{sync: syncer, trackers: trackers, scheduler: &scheduler{loc: scheduleLoc}, coordinator: coordinator, activity: activity, lists: caches.lists, db: db, logger: cfg.Logger, now: cfg.Clock.Now}
 	startBackground(runCtx, stopRuns, cfg.Clock, schedule, &stops)
 	mux := http.NewServeMux()
 	a.register(mux)
@@ -158,7 +155,7 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 	syncer.register(mux, a)
 	schedule.register(mux, a)
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
-		if _, err := queries.Ping(r.Context()); err != nil {
+		if err := db.Ping(r.Context()); err != nil {
 			cfg.Logger.Error("health check failed", "error", err)
 			writeError(w, http.StatusServiceUnavailable, codeDatabaseUnavailable)
 			return
@@ -176,7 +173,7 @@ func startBackground(runCtx context.Context, stopRuns func(), clock Clock, sched
 	schedule.runDueSyncs(runCtx)
 }
 
-func newAuth(ctx context.Context, cfg Config, queries *dbgen.Queries) (*auth, error) {
+func newAuth(ctx context.Context, cfg Config, db store.Store) (*auth, error) {
 	provider, err := identity.New(ctx, identity.Config{
 		IssuerURL:    cfg.Env.OIDCIssuerURL,
 		ClientID:     cfg.Env.OIDCClientID,
@@ -188,7 +185,7 @@ func newAuth(ctx context.Context, cfg Config, queries *dbgen.Queries) (*auth, er
 	}
 	return &auth{
 		identity: provider,
-		queries:  queries,
+		db:       db,
 		now:      cfg.Clock.Now,
 		logger:   cfg.Logger,
 	}, nil
@@ -199,10 +196,10 @@ type aniListStack struct {
 	metadata *aniListCache
 }
 
-func newAniListStack(ctx context.Context, cfg Config, queries *dbgen.Queries, stops *stopFuncs) aniListStack {
+func newAniListStack(ctx context.Context, cfg Config, db store.Store, stops *stopFuncs) aniListStack {
 	clock := cfg.Clock
 	client := anilist.New(anilist.Options{Transport: httpadapter.NewAniList(cfg.ExternalURLs.AniList, clock.Now), Now: clock.Now, Wait: clock.Wait, RequestsPerMinute: cfg.Env.AniListRequestsPerMinute, Logger: cfg.Logger})
-	metadata := newAniListCache(client, queries, clock, defaultAniListMetadataTTL, cfg.AniListPollInterval, cfg.Logger)
+	metadata := newAniListCache(client, db, clock, defaultAniListMetadataTTL, cfg.AniListPollInterval, cfg.Logger)
 	workerCtx, stop := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
@@ -234,8 +231,8 @@ func newCaches(cfg Config) caches {
 	}
 }
 
-func newPlexAccount(ctx context.Context, cfg Config, box *secretbox.Box, queries *dbgen.Queries, pool *pgxpool.Pool) (*plexAccount, error) {
-	clientID, err := loadClientIdentifier(ctx, queries)
+func newPlexAccount(ctx context.Context, cfg Config, box *secretbox.Box, db store.Store) (*plexAccount, error) {
+	clientID, err := loadClientIdentifier(ctx, db)
 	if err != nil {
 		return nil, fmt.Errorf("load plex client identifier: %w", err)
 	}
@@ -248,8 +245,7 @@ func newPlexAccount(ctx context.Context, cfg Config, box *secretbox.Box, queries
 		sources:   map[mediaKind]media.Source{mediaKindPlex: serverClient.Source(clientID)},
 		clientID:  clientID,
 		box:       box,
-		queries:   queries,
-		pool:      pool,
+		db:        db,
 		logger:    cfg.Logger,
 	}, nil
 }

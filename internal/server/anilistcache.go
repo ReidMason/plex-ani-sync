@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"maps"
@@ -10,10 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgtype"
-
 	"github.com/ReidMason/plex-ani-sync/internal/anilist"
-	"github.com/ReidMason/plex-ani-sync/internal/db/dbgen"
+	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
 
 const (
@@ -23,7 +20,7 @@ const (
 
 type aniListCache struct {
 	client    *anilist.Client
-	queries   *dbgen.Queries
+	db        store.Store
 	clock     Clock
 	ttl       time.Duration
 	pollEvery time.Duration
@@ -36,16 +33,8 @@ type aniListCache struct {
 	draining sync.Mutex
 }
 
-func newAniListCache(client *anilist.Client, queries *dbgen.Queries, clock Clock, ttl, pollEvery time.Duration, logger *slog.Logger) *aniListCache {
-	return &aniListCache{client: client, queries: queries, clock: clock, ttl: ttl, pollEvery: pollEvery, logger: logger, pending: map[int]struct{}{}, kick: make(chan struct{}, 1)}
-}
-
-type cachedMedia struct {
-	AniListID    int    `json:"anilist_id"`
-	Episodes     *int   `json:"episodes"`
-	TitleRomaji  string `json:"title_romaji"`
-	TitleEnglish string `json:"title_english"`
-	Missing      bool   `json:"missing"`
+func newAniListCache(client *anilist.Client, db store.Store, clock Clock, ttl, pollEvery time.Duration, logger *slog.Logger) *aniListCache {
+	return &aniListCache{client: client, db: db, clock: clock, ttl: ttl, pollEvery: pollEvery, logger: logger, pending: map[int]struct{}{}, kick: make(chan struct{}, 1)}
 }
 
 type mediaLookup struct {
@@ -117,19 +106,19 @@ func (c *aniListCache) cachedMedia(ctx context.Context, ids []int) (media map[in
 	for i, id := range ids {
 		wanted[i] = int64(id)
 	}
-	rows, err := c.queries.ListAniListMedia(ctx, wanted)
+	rows, err := c.db.ListAniListMedia(ctx, wanted)
 	if err != nil {
 		c.logger.Warn("could not read anilist cache", "error", err)
 		return media, fresh, err
 	}
 	now := c.clock.Now()
 	for _, row := range rows {
-		id := int(row.AnilistID)
-		fresh[id] = now.Sub(row.FetchedAt.Time) < c.ttl
+		id := row.AniListID
+		fresh[id] = now.Sub(row.FetchedAt) < c.ttl
 		if row.Missing {
 			continue
 		}
-		media[id] = anilist.Media{ID: id, Episodes: optionalInt(row.Episodes), TitleRomaji: row.TitleRomaji, TitleEnglish: row.TitleEnglish}
+		media[id] = anilist.Media{ID: id, Episodes: row.Episodes, TitleRomaji: row.TitleRomaji, TitleEnglish: row.TitleEnglish}
 	}
 	return media, fresh, nil
 }
@@ -207,25 +196,21 @@ func (c *aniListCache) drain(ctx context.Context) {
 
 // store caches what AniList returned and remembers requested IDs it didn't know as missing; it reports whether the write succeeded.
 func (c *aniListCache) store(ctx context.Context, requested []int, media []anilist.Media, now time.Time) bool {
-	rows := make([]cachedMedia, 0, len(requested))
+	rows := make([]store.AniListMedia, 0, len(requested))
 	returned := map[int]bool{}
 	for _, m := range media {
 		returned[m.ID] = true
-		rows = append(rows, cachedMedia{AniListID: m.ID, Episodes: m.Episodes, TitleRomaji: m.TitleRomaji, TitleEnglish: m.TitleEnglish})
+		rows = append(rows, store.AniListMedia{AniListID: m.ID, Episodes: m.Episodes, TitleRomaji: m.TitleRomaji, TitleEnglish: m.TitleEnglish})
 	}
 	for _, id := range requested {
 		if !returned[id] {
-			rows = append(rows, cachedMedia{AniListID: id, Missing: true})
+			rows = append(rows, store.AniListMedia{AniListID: id, Missing: true})
 		}
 	}
 	if len(rows) == 0 {
 		return true
 	}
-	payload, err := json.Marshal(rows)
-	if err == nil {
-		err = c.queries.UpsertAniListMedia(ctx, dbgen.UpsertAniListMediaParams{FetchedAt: pgtype.Timestamptz{Time: now, Valid: true}, Rows: payload})
-	}
-	if err != nil {
+	if err := c.db.UpsertAniListMedia(ctx, now, rows); err != nil {
 		c.logger.Warn("could not cache anilist metadata", "error", err)
 		return false
 	}

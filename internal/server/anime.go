@@ -7,11 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgtype"
 	"golang.org/x/sync/errgroup"
 
-	"github.com/ReidMason/plex-ani-sync/internal/db/dbgen"
 	"github.com/ReidMason/plex-ani-sync/internal/media"
+	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
 
 const specialsSeason = 0
@@ -94,7 +93,7 @@ func (sy *syncer) registerAnime(mux *http.ServeMux, a *auth) {
 	mux.HandleFunc("GET /api/anime", a.authenticated(sy.anime))
 }
 
-func (sy *syncer) anime(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
+func (sy *syncer) anime(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
 	shows, _, err := sy.userShows(r.Context(), s.UserID)
 	if err != nil {
 		sy.plex.writeMediaError(w, err)
@@ -104,7 +103,7 @@ func (sy *syncer) anime(w http.ResponseWriter, r *http.Request, s dbgen.GetSessi
 }
 
 func (sy *syncer) userShows(ctx context.Context, userID int64) ([]show, mediaLookup, error) {
-	rows, err := sy.queries.ListAnimeLibrariesForUser(ctx, userID)
+	rows, err := sy.db.ListAnimeLibrariesForUser(ctx, userID)
 	if err != nil {
 		return nil, mediaLookup{}, err
 	}
@@ -147,11 +146,11 @@ type selection struct {
 	keys     []string
 }
 
-func groupSelections(rows []dbgen.ListAnimeLibrariesForUserRow) []selection {
+func groupSelections(rows []store.AnimeLibrary) []selection {
 	var out []selection
 	for _, row := range rows {
 		if n := len(out); n == 0 || out[n-1].sourceID != row.MediaSourceID {
-			out = append(out, selection{sourceID: row.MediaSourceID, url: row.Url, kind: row.Kind})
+			out = append(out, selection{sourceID: row.MediaSourceID, url: row.URL, kind: row.Kind})
 		}
 		last := &out[len(out)-1]
 		last.keys = append(last.keys, row.LibraryKey)
@@ -201,25 +200,25 @@ func (sy *syncer) attachMappings(ctx context.Context, shows []show) (mediaLookup
 		}
 		return emptyLookup(), nil
 	}
-	rows, err := sy.queries.ListMappingsForShows(ctx, ids)
+	rows, err := sy.db.ListMappingsForShows(ctx, ids)
 	if err != nil {
 		return mediaLookup{}, err
 	}
 	lookup := sy.aniListMetadata.mediaFor(ctx, entryIDs(rows))
 	entries := lookup.media
-	rowsByShow := map[int64][]dbgen.ListMappingsForShowsRow{}
+	rowsByShow := map[int64][]store.Mapping{}
 	for _, row := range rows {
-		rowsByShow[row.TvdbID] = append(rowsByShow[row.TvdbID], row)
+		rowsByShow[row.TVDBID] = append(rowsByShow[row.TVDBID], row)
 	}
 	for i := range shows {
 		s := &shows[i]
 		for _, row := range rowsByShow[s.tvdbID] {
-			if !s.hasSeason(int(row.TvdbSeason)) {
+			if !s.hasSeason(row.TVDBSeason) {
 				continue
 			}
 			s.mappings = append(s.mappings, mapping{
-				season: int(row.TvdbSeason), firstEpisode: int(row.FirstEpisode), lastEpisode: optionalInt(row.LastEpisode),
-				anilistID: row.AnilistID, entryFirstEpisode: int(row.EntryFirstEpisode), entryLastEpisode: optionalInt(row.EntryLastEpisode),
+				season: row.TVDBSeason, firstEpisode: row.FirstEpisode, lastEpisode: row.LastEpisode,
+				anilistID: row.AniListID, entryFirstEpisode: row.EntryFirstEpisode, entryLastEpisode: row.EntryLastEpisode,
 			})
 		}
 		if len(s.mappings) > 0 {
@@ -244,18 +243,10 @@ func (sy *syncer) attachMappings(ctx context.Context, shows []show) (mediaLookup
 	return lookup, nil
 }
 
-func optionalInt(v pgtype.Int4) *int {
-	if !v.Valid {
-		return nil
-	}
-	n := int(v.Int32)
-	return &n
-}
-
-func entryIDs(rows []dbgen.ListMappingsForShowsRow) []int {
+func entryIDs(rows []store.Mapping) []int {
 	var ids []int
 	for _, r := range rows {
-		ids = append(ids, int(r.AnilistID))
+		ids = append(ids, int(r.AniListID))
 	}
 	slices.Sort(ids)
 	return slices.Compact(ids)
@@ -271,13 +262,13 @@ func (sy *syncer) resolveTVDBIDs(ctx context.Context, shows []show) error {
 	if len(tmdbIDs) == 0 {
 		return nil
 	}
-	links, err := sy.queries.ListTVDBIDsForTMDB(ctx, tmdbIDs)
+	links, err := sy.db.ListTVDBIDsForTMDB(ctx, tmdbIDs)
 	if err != nil {
 		return err
 	}
 	tvdbOf := map[int64]int64{}
 	for _, l := range links {
-		tvdbOf[l.TmdbID] = l.TvdbID
+		tvdbOf[l.TMDBID] = l.TVDBID
 	}
 	for i := range shows {
 		if shows[i].tvdbID == 0 {

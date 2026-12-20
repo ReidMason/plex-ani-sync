@@ -11,12 +11,8 @@ import (
 
 	"github.com/ReidMason/plex-ani-sync/internal/cache"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/ReidMason/plex-ani-sync/internal/anilist"
-	"github.com/ReidMason/plex-ani-sync/internal/db/dbgen"
+	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
 
 type skippedJSON struct {
@@ -44,7 +40,6 @@ type storedPlanJSON struct {
 type mediaError struct{ error }
 
 type syncer struct {
-	pool            *pgxpool.Pool
 	plex            *plexAccount
 	trackers        *trackers
 	aniListMetadata *aniListCache
@@ -56,7 +51,7 @@ type syncer struct {
 	coordinator     *runCoordinator
 	activity        *activityPublisher
 	runCtx          context.Context
-	queries         *dbgen.Queries
+	db              store.Store
 	logger          *slog.Logger
 	now             func() time.Time
 }
@@ -71,7 +66,7 @@ func (sy *syncer) register(mux *http.ServeMux, a *auth) {
 	mux.HandleFunc("GET /api/sync/plan", a.authenticated(sy.storedPlan))
 }
 
-func (sy *syncer) syncNow(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
+func (sy *syncer) syncNow(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
 	username, err := sy.trackers.aniListUsername(r.Context(), s.UserID)
 	if err != nil {
 		internalError(w, sy.logger, err)
@@ -98,9 +93,9 @@ func (sy *syncer) syncNow(w http.ResponseWriter, r *http.Request, s dbgen.GetSes
 	}
 }
 
-func (sy *syncer) storedPlan(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
-	row, err := sy.queries.GetSyncPlan(r.Context(), s.UserID)
-	if errors.Is(err, pgx.ErrNoRows) {
+func (sy *syncer) storedPlan(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
+	row, err := sy.db.SyncPlan(r.Context(), s.UserID)
+	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, codeNoPlan)
 		return
 	}
@@ -109,8 +104,8 @@ func (sy *syncer) storedPlan(w http.ResponseWriter, r *http.Request, s dbgen.Get
 		return
 	}
 	out := storedPlanJSON{
-		ComputedAt: row.ComputedAt.Time, Trigger: syncTrigger(row.Trigger), Outcome: row.Outcome,
-		Mode: syncMode(row.Mode), Written: int(row.Written), Notice: row.Notice.String,
+		ComputedAt: row.ComputedAt, Trigger: syncTrigger(row.Trigger), Outcome: row.Outcome,
+		Mode: syncMode(row.Mode), Written: row.Written, Notice: row.Notice,
 	}
 	err = json.Unmarshal(row.Plan, &out.syncPlanJSON)
 	if err == nil {
@@ -204,8 +199,8 @@ func (sy *syncer) storePlan(ctx context.Context, userID int64, plan syncPlanJSON
 	if err != nil {
 		return err
 	}
-	return sy.queries.UpsertSyncPlan(ctx, dbgen.UpsertSyncPlanParams{
-		UserID: userID, Plan: raw, ComputedAt: pgtype.Timestamptz{Time: sy.now(), Valid: true}, Trigger: string(trigger), Outcome: string(outcomeSucceeded), Mode: string(mode),
+	return sy.db.UpsertSyncPlan(ctx, store.NewSyncPlan{
+		UserID: userID, Plan: raw, ComputedAt: sy.now(), Trigger: string(trigger), Outcome: string(outcomeSucceeded), Mode: string(mode),
 	})
 }
 

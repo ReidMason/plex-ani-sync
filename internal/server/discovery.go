@@ -6,8 +6,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ReidMason/plex-ani-sync/internal/db/dbgen"
 	"github.com/ReidMason/plex-ani-sync/internal/plex"
+	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
 
 const probeTimeout = 2 * time.Second
@@ -32,7 +32,7 @@ func (pa *plexAccount) registerDiscovery(mux *http.ServeMux, a *auth) {
 	mux.HandleFunc("GET /api/plex/servers", a.authenticated(pa.listDiscoveredServers))
 }
 
-func (pa *plexAccount) listDiscoveredServers(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
+func (pa *plexAccount) listDiscoveredServers(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
 	token, err := pa.accountToken(r.Context(), s.UserID)
 	if err != nil {
 		pa.writeMediaError(w, err)
@@ -43,14 +43,14 @@ func (pa *plexAccount) listDiscoveredServers(w http.ResponseWriter, r *http.Requ
 		pa.upstreamError(w, err)
 		return
 	}
-	sources, err := pa.queries.ListMediaSources(r.Context(), s.UserID)
+	sources, err := pa.db.ListMediaSources(r.Context(), s.UserID)
 	if err != nil {
 		internalError(w, pa.logger, err)
 		return
 	}
 	sourceIDs := make(map[string]int64, len(sources))
 	for _, src := range sources {
-		sourceIDs[src.Url] = src.ID
+		sourceIDs[src.URL] = src.ID
 	}
 
 	out := make([]discoveredServerJSON, len(servers))

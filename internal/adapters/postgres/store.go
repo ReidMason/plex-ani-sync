@@ -1,0 +1,385 @@
+package postgres
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/ReidMason/plex-ani-sync/internal/adapters/postgres/internal/dbgen"
+	"github.com/ReidMason/plex-ani-sync/internal/store"
+)
+
+var _ store.Store = (*Store)(nil)
+
+func found[T any](v T, err error) (T, error) {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return v, store.ErrNotFound
+	}
+	return v, err
+}
+
+func ts(t time.Time) pgtype.Timestamptz { return pgtype.Timestamptz{Time: t, Valid: true} }
+
+func timePtr(v pgtype.Timestamptz) *time.Time {
+	if !v.Valid {
+		return nil
+	}
+	return &v.Time
+}
+
+func intPtr(v pgtype.Int4) *int {
+	if !v.Valid {
+		return nil
+	}
+	n := int(v.Int32)
+	return &n
+}
+
+func int4(p *int) pgtype.Int4 {
+	if p == nil {
+		return pgtype.Int4{}
+	}
+	return pgtype.Int4{Int32: int32(*p), Valid: true}
+}
+
+func (s *Store) Ping(ctx context.Context) error {
+	_, err := s.q.Ping(ctx)
+	return err
+}
+
+func (s *Store) InTx(ctx context.Context, fn func(store.Store) error) error {
+	if s.tx {
+		return fn(s)
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := fn(&Store{pool: s.pool, q: s.q.WithTx(tx), tx: true}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *Store) UpsertUser(ctx context.Context, issuer, subject string) (int64, error) {
+	return s.q.UpsertUser(ctx, dbgen.UpsertUserParams{OidcIssuer: issuer, OidcSubject: subject})
+}
+
+func (s *Store) CreateSession(ctx context.Context, n store.NewSession) error {
+	return s.q.CreateSession(ctx, dbgen.CreateSessionParams{IDHash: n.IDHash, UserID: n.UserID, DisplayName: n.DisplayName, ExpiresAt: ts(n.ExpiresAt)})
+}
+
+func (s *Store) RevokeSession(ctx context.Context, idHash []byte) error {
+	return s.q.RevokeSession(ctx, idHash)
+}
+
+func (s *Store) SessionUser(ctx context.Context, idHash []byte, now time.Time) (store.SessionUser, error) {
+	row, err := s.q.GetSessionUser(ctx, dbgen.GetSessionUserParams{IDHash: idHash, Now: ts(now)})
+	return found(store.SessionUser{UserID: row.UserID, DisplayName: row.DisplayName}, err)
+}
+
+func (s *Store) ListAniListMedia(ctx context.Context, ids []int64) ([]store.AniListMedia, error) {
+	rows, err := s.q.ListAniListMedia(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.AniListMedia, len(rows))
+	for i, r := range rows {
+		out[i] = store.AniListMedia{AniListID: int(r.AnilistID), Episodes: intPtr(r.Episodes), TitleRomaji: r.TitleRomaji, TitleEnglish: r.TitleEnglish, Missing: r.Missing, FetchedAt: r.FetchedAt.Time}
+	}
+	return out, nil
+}
+
+func (s *Store) UpsertAniListMedia(ctx context.Context, fetchedAt time.Time, media []store.AniListMedia) error {
+	type row struct {
+		AniListID    int    `json:"anilist_id"`
+		Episodes     *int   `json:"episodes"`
+		TitleRomaji  string `json:"title_romaji"`
+		TitleEnglish string `json:"title_english"`
+		Missing      bool   `json:"missing"`
+	}
+	rows := make([]row, len(media))
+	for i, m := range media {
+		rows[i] = row{AniListID: m.AniListID, Episodes: m.Episodes, TitleRomaji: m.TitleRomaji, TitleEnglish: m.TitleEnglish, Missing: m.Missing}
+	}
+	payload, err := json.Marshal(rows)
+	if err != nil {
+		return err
+	}
+	return s.q.UpsertAniListMedia(ctx, dbgen.UpsertAniListMediaParams{FetchedAt: ts(fetchedAt), Rows: payload})
+}
+
+func (s *Store) DeleteAniListMedia(ctx context.Context) error { return s.q.DeleteAniListMedia(ctx) }
+
+func (s *Store) InsertAuditRecord(ctx context.Context, r store.AuditRecord) error {
+	p := dbgen.InsertAuditRecordParams{
+		UserID: r.UserID, CreatedAt: ts(r.CreatedAt), Trigger: r.Trigger, AnilistID: r.AniListID,
+		BeforeProgress: int4(r.BeforeProgress), AfterStatus: r.AfterStatus, AfterProgress: int32(r.AfterProgress), Outcome: r.Outcome,
+	}
+	if r.BeforeStatus != nil {
+		p.BeforeStatus = pgtype.Text{String: *r.BeforeStatus, Valid: true}
+	}
+	return s.q.InsertAuditRecord(ctx, p)
+}
+
+func (s *Store) ListAuditRecords(ctx context.Context, userID int64) ([]store.AuditRecord, error) {
+	rows, err := s.q.ListAuditRecords(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.AuditRecord, len(rows))
+	for i, r := range rows {
+		out[i] = store.AuditRecord{
+			ID: r.ID, UserID: userID, CreatedAt: r.CreatedAt.Time, Trigger: r.Trigger, AniListID: r.AnilistID,
+			BeforeProgress: intPtr(r.BeforeProgress), AfterStatus: r.AfterStatus, AfterProgress: int(r.AfterProgress), Outcome: r.Outcome,
+		}
+		if r.BeforeStatus.Valid {
+			out[i].BeforeStatus = &r.BeforeStatus.String
+		}
+	}
+	return out, nil
+}
+
+func (s *Store) CountMappings(ctx context.Context) (int64, error) { return s.q.CountMappings(ctx) }
+
+func (s *Store) DeleteDatasetMappings(ctx context.Context) error {
+	return s.q.DeleteDatasetMappings(ctx)
+}
+
+func (s *Store) DeleteCustomMappings(ctx context.Context) error { return s.q.DeleteCustomMappings(ctx) }
+
+func (s *Store) InsertMappings(ctx context.Context, origin string, rows []store.Mapping) error {
+	type row struct {
+		TVDBID            int64 `json:"tvdb_id"`
+		TVDBSeason        int   `json:"tvdb_season"`
+		FirstEpisode      int   `json:"first_episode"`
+		LastEpisode       *int  `json:"last_episode"`
+		AniListID         int64 `json:"anilist_id"`
+		EntryFirstEpisode int   `json:"entry_first_episode"`
+		EntryLastEpisode  *int  `json:"entry_last_episode"`
+		AniDBID           int   `json:"anidb_id"`
+	}
+	payload := make([]row, len(rows))
+	for i, m := range rows {
+		payload[i] = row(m)
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	return s.q.InsertMappings(ctx, dbgen.InsertMappingsParams{Origin: origin, Rows: raw})
+}
+
+func mapping(tvdbID int64, season, first int32, last pgtype.Int4, anilistID int64, entryFirst int32, entryLast pgtype.Int4) store.Mapping {
+	return store.Mapping{
+		TVDBID: tvdbID, TVDBSeason: int(season), FirstEpisode: int(first), LastEpisode: intPtr(last),
+		AniListID: anilistID, EntryFirstEpisode: int(entryFirst), EntryLastEpisode: intPtr(entryLast),
+	}
+}
+
+func (s *Store) ListMappingsForShows(ctx context.Context, tvdbIDs []int64) ([]store.Mapping, error) {
+	rows, err := s.q.ListMappingsForShows(ctx, tvdbIDs)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.Mapping, len(rows))
+	for i, r := range rows {
+		out[i] = mapping(r.TvdbID, r.TvdbSeason, r.FirstEpisode, r.LastEpisode, r.AnilistID, r.EntryFirstEpisode, r.EntryLastEpisode)
+	}
+	return out, nil
+}
+
+func (s *Store) ListCustomMappings(ctx context.Context) ([]store.Mapping, error) {
+	rows, err := s.q.ListCustomMappings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.Mapping, len(rows))
+	for i, r := range rows {
+		out[i] = mapping(r.TvdbID, r.TvdbSeason, r.FirstEpisode, r.LastEpisode, r.AnilistID, r.EntryFirstEpisode, r.EntryLastEpisode)
+	}
+	return out, nil
+}
+
+func (s *Store) DeleteTMDBLinks(ctx context.Context) error { return s.q.DeleteTMDBLinks(ctx) }
+
+func (s *Store) InsertTMDBLinks(ctx context.Context, links []store.TMDBLink) error {
+	type row struct {
+		TMDBID int64 `json:"tmdb_id"`
+		TVDBID int64 `json:"tvdb_id"`
+	}
+	payload := make([]row, len(links))
+	for i, l := range links {
+		payload[i] = row(l)
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	return s.q.InsertTMDBLinks(ctx, raw)
+}
+
+func (s *Store) ListTVDBIDsForTMDB(ctx context.Context, tmdbIDs []int64) ([]store.TMDBLink, error) {
+	rows, err := s.q.ListTVDBIDsForTMDB(ctx, tmdbIDs)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.TMDBLink, len(rows))
+	for i, r := range rows {
+		out[i] = store.TMDBLink{TMDBID: r.TmdbID, TVDBID: r.TvdbID}
+	}
+	return out, nil
+}
+
+func (s *Store) InsertSettingIfMissing(ctx context.Context, key, value string) error {
+	return s.q.InsertSettingIfMissing(ctx, dbgen.InsertSettingIfMissingParams{Key: key, Value: value})
+}
+
+func (s *Store) Setting(ctx context.Context, key string) (string, error) {
+	return found(s.q.GetSetting(ctx, key))
+}
+
+func (s *Store) UpsertPlexAccount(ctx context.Context, userID int64, tokenEncrypted []byte) error {
+	return s.q.UpsertPlexAccount(ctx, dbgen.UpsertPlexAccountParams{UserID: userID, TokenEncrypted: tokenEncrypted})
+}
+
+func (s *Store) PlexAccountToken(ctx context.Context, userID int64) ([]byte, error) {
+	return found(s.q.GetPlexAccount(ctx, userID))
+}
+
+func (s *Store) InsertMediaSource(ctx context.Context, userID int64, url, kind string) (store.MediaSource, error) {
+	r, err := s.q.InsertMediaSource(ctx, dbgen.InsertMediaSourceParams{UserID: userID, Url: url, Kind: kind})
+	return found(store.MediaSource{ID: r.ID, URL: r.Url, Kind: r.Kind}, err)
+}
+
+func (s *Store) ListMediaSources(ctx context.Context, userID int64) ([]store.MediaSource, error) {
+	rows, err := s.q.ListMediaSources(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.MediaSource, len(rows))
+	for i, r := range rows {
+		out[i] = store.MediaSource{ID: r.ID, URL: r.Url, Kind: r.Kind}
+	}
+	return out, nil
+}
+
+func (s *Store) DeleteMediaSource(ctx context.Context, id, userID int64) (bool, error) {
+	n, err := s.q.DeleteMediaSource(ctx, dbgen.DeleteMediaSourceParams{ID: id, UserID: userID})
+	return n > 0, err
+}
+
+func (s *Store) MediaSource(ctx context.Context, id, userID int64) (store.MediaSource, error) {
+	r, err := s.q.GetMediaSource(ctx, dbgen.GetMediaSourceParams{ID: id, UserID: userID})
+	return found(store.MediaSource{ID: r.ID, URL: r.Url, Kind: r.Kind}, err)
+}
+
+func (s *Store) ListAnimeLibraryKeys(ctx context.Context, mediaSourceID int64) ([]string, error) {
+	return s.q.ListAnimeLibraryKeys(ctx, mediaSourceID)
+}
+
+func (s *Store) ClearAnimeLibraries(ctx context.Context, mediaSourceID int64) error {
+	return s.q.ClearAnimeLibraries(ctx, mediaSourceID)
+}
+
+func (s *Store) AddAnimeLibraries(ctx context.Context, mediaSourceID int64, keys []string) error {
+	return s.q.AddAnimeLibraries(ctx, dbgen.AddAnimeLibrariesParams{MediaSourceID: mediaSourceID, LibraryKeys: keys})
+}
+
+func (s *Store) ListAnimeLibrariesForUser(ctx context.Context, userID int64) ([]store.AnimeLibrary, error) {
+	rows, err := s.q.ListAnimeLibrariesForUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.AnimeLibrary, len(rows))
+	for i, r := range rows {
+		out[i] = store.AnimeLibrary{MediaSourceID: r.MediaSourceID, URL: r.Url, Kind: r.Kind, LibraryKey: r.LibraryKey}
+	}
+	return out, nil
+}
+
+func (s *Store) Schedule(ctx context.Context, userID int64) (store.Schedule, error) {
+	r, err := s.q.GetScheduledSync(ctx, userID)
+	return found(store.Schedule{Enabled: r.Enabled, Mode: r.Mode}, err)
+}
+
+func (s *Store) UpsertSchedule(ctx context.Context, userID int64, enabled bool, mode string, now time.Time) error {
+	return s.q.UpsertScheduledSync(ctx, dbgen.UpsertScheduledSyncParams{UserID: userID, Enabled: enabled, Mode: mode, Now: ts(now)})
+}
+
+func (s *Store) ListEnabledSchedules(ctx context.Context) ([]store.EnabledSchedule, error) {
+	rows, err := s.q.ListEnabledScheduledSyncs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.EnabledSchedule, len(rows))
+	for i, r := range rows {
+		out[i] = store.EnabledSchedule{UserID: r.UserID, Username: r.Username, Mode: r.Mode, EnabledAt: timePtr(r.EnabledAt), LastSucceededAt: timePtr(r.LastSucceededAt)}
+	}
+	return out, nil
+}
+
+func (s *Store) MarkScheduleSucceeded(ctx context.Context, userID int64, at time.Time) error {
+	return s.q.MarkScheduledSyncSucceeded(ctx, dbgen.MarkScheduledSyncSucceededParams{UserID: userID, LastSucceededAt: ts(at)})
+}
+
+func (s *Store) UpsertSyncPlan(ctx context.Context, p store.NewSyncPlan) error {
+	return s.q.UpsertSyncPlan(ctx, dbgen.UpsertSyncPlanParams{UserID: p.UserID, Plan: p.Plan, ComputedAt: ts(p.ComputedAt), Trigger: p.Trigger, Outcome: p.Outcome, Mode: p.Mode})
+}
+
+func (s *Store) SyncPlan(ctx context.Context, userID int64) (store.SyncPlan, error) {
+	r, err := s.q.GetSyncPlan(ctx, userID)
+	return found(store.SyncPlan{
+		Plan: r.Plan, ComputedAt: r.ComputedAt.Time, Trigger: r.Trigger, Outcome: r.Outcome, Mode: r.Mode,
+		Written: int(r.Written), Failed: r.Failed, Notice: r.Notice.String,
+	}, err)
+}
+
+func (s *Store) RecordFailedSyncPlan(ctx context.Context, userID int64, computedAt time.Time, trigger string) error {
+	return s.q.RecordFailedSyncPlan(ctx, dbgen.RecordFailedSyncPlanParams{UserID: userID, ComputedAt: ts(computedAt), Trigger: trigger})
+}
+
+func (s *Store) RecordSyncPlanApplied(ctx context.Context, p store.AppliedSyncPlan) error {
+	return s.q.RecordSyncPlanApplied(ctx, dbgen.RecordSyncPlanAppliedParams{
+		UserID: p.UserID, Mode: p.Mode, Written: int32(p.Written), Failed: p.Failed,
+		Notice: pgtype.Text{String: p.Notice, Valid: p.Notice != ""}, Outcome: p.Outcome, Plan: p.Plan,
+	})
+}
+
+func (s *Store) RecordManualApply(ctx context.Context, a store.ManualApply) error {
+	return s.q.RecordManualApply(ctx, dbgen.RecordManualApplyParams{UserID: a.UserID, Plan: a.Plan, Written: int32(a.Written), Failed: a.Failed})
+}
+
+func (s *Store) DeleteSyncPlan(ctx context.Context, userID int64) error {
+	return s.q.DeleteSyncPlan(ctx, userID)
+}
+
+func (s *Store) UpsertTracker(ctx context.Context, userID int64, kind, username string) error {
+	return s.q.UpsertTracker(ctx, dbgen.UpsertTrackerParams{UserID: userID, Kind: kind, Username: username})
+}
+
+func (s *Store) UpsertAuthorisedTracker(ctx context.Context, userID int64, kind, username string, tokenEncrypted []byte) error {
+	return s.q.UpsertAuthorisedTracker(ctx, dbgen.UpsertAuthorisedTrackerParams{UserID: userID, Kind: kind, Username: username, TokenEncrypted: tokenEncrypted})
+}
+
+func (s *Store) TrackerUsername(ctx context.Context, userID int64, kind string) (string, error) {
+	return found(s.q.GetTrackerUsername(ctx, dbgen.GetTrackerUsernameParams{UserID: userID, Kind: kind}))
+}
+
+func (s *Store) TrackerStatus(ctx context.Context, userID int64, kind string) (store.TrackerStatus, error) {
+	r, err := s.q.GetTrackerStatus(ctx, dbgen.GetTrackerStatusParams{UserID: userID, Kind: kind})
+	return found(store.TrackerStatus{Username: r.Username, Authorised: r.Authorised}, err)
+}
+
+func (s *Store) TrackerToken(ctx context.Context, userID int64, kind string) ([]byte, error) {
+	return found(s.q.GetTrackerToken(ctx, dbgen.GetTrackerTokenParams{UserID: userID, Kind: kind}))
+}
+
+func (s *Store) DeleteTracker(ctx context.Context, userID int64, kind string) error {
+	return s.q.DeleteTracker(ctx, dbgen.DeleteTrackerParams{UserID: userID, Kind: kind})
+}

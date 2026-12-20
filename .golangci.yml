@@ -12,4 +12,4 @@ linters:
       scope: declarations
   exclusions:
     paths:
-      - internal/db/dbgen
+      - internal/adapters/postgres/internal/dbgen

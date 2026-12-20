@@ -10,10 +10,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/ReidMason/plex-ani-sync/internal/anilist"
-	"github.com/ReidMason/plex-ani-sync/internal/db/dbgen"
+	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
 
 type applyOutcome string
@@ -47,7 +45,7 @@ func (sy *syncer) registerApply(mux *http.ServeMux, a *auth) {
 	mux.HandleFunc("POST /api/sync/apply", a.authenticated(sy.applySync))
 }
 
-func (sy *syncer) applySync(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
+func (sy *syncer) applySync(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
 	var body struct {
 		Items []applyItem `json:"items"`
 	}
@@ -134,7 +132,7 @@ func (sy *syncer) storedPlanOrEmpty(ctx context.Context, userID int64) syncPlanJ
 
 func (sy *syncer) loadStoredPlan(ctx context.Context, userID int64) (syncPlanJSON, bool) {
 	var plan syncPlanJSON
-	row, err := sy.queries.GetSyncPlan(ctx, userID)
+	row, err := sy.db.SyncPlan(ctx, userID)
 	if err != nil || json.Unmarshal(row.Plan, &plan) != nil {
 		return syncPlanJSON{}, false
 	}
@@ -287,8 +285,8 @@ func (sy *syncer) validateApplyItems(r *http.Request, list []anilist.ListEntry, 
 }
 
 func (sy *syncer) recordManualApply(ctx context.Context, userID int64, results []applyResult) {
-	row, err := sy.queries.GetSyncPlan(ctx, userID)
-	if errors.Is(err, pgx.ErrNoRows) {
+	row, err := sy.db.SyncPlan(ctx, userID)
+	if errors.Is(err, store.ErrNotFound) {
 		return
 	}
 	var plan syncPlanJSON
@@ -323,7 +321,7 @@ func (sy *syncer) recordManualApply(ctx context.Context, userID int64, results [
 	}
 	rawPlan, _ := json.Marshal(plan)
 	rawFailed, _ := json.Marshal(newFailed)
-	err = sy.queries.RecordManualApply(ctx, dbgen.RecordManualApplyParams{UserID: userID, Plan: rawPlan, Written: int32(len(synced)), Failed: rawFailed})
+	err = sy.db.RecordManualApply(ctx, store.ManualApply{UserID: userID, Plan: rawPlan, Written: len(synced), Failed: rawFailed})
 	if err != nil {
 		sy.logger.Error("record manual sync on stored plan", "error", err)
 	}

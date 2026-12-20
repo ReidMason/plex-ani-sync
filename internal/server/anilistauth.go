@@ -12,9 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
-	"github.com/ReidMason/plex-ani-sync/internal/db/dbgen"
+	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
 
 func (t *trackers) registerAniListAuthorisation(mux *http.ServeMux, a *auth) {
@@ -66,7 +64,7 @@ func returnPage(returnTo string) string {
 	return returnPages["settings"]
 }
 
-func (t *trackers) startAniListAuthorisation(w http.ResponseWriter, r *http.Request, _ dbgen.GetSessionUserRow) {
+func (t *trackers) startAniListAuthorisation(w http.ResponseWriter, r *http.Request, _ store.SessionUser) {
 	if t.aniListOAuth == nil {
 		writeError(w, http.StatusNotFound, codeNotFound)
 		return
@@ -82,7 +80,7 @@ func (t *trackers) startAniListAuthorisation(w http.ResponseWriter, r *http.Requ
 	http.Redirect(w, r, t.aniListOAuth.AuthoriseURL(state), http.StatusFound)
 }
 
-func (t *trackers) finishAniListAuthorisation(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
+func (t *trackers) finishAniListAuthorisation(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
 	if t.aniListOAuth == nil {
 		writeError(w, http.StatusNotFound, codeNotFound)
 		return
@@ -133,11 +131,11 @@ func (t *trackers) completeAniListAuthorisation(ctx context.Context, userID int6
 	if err != nil {
 		return "", err
 	}
-	previous, err := t.queries.GetTrackerUsername(ctx, dbgen.GetTrackerUsernameParams{UserID: userID, Kind: trackerKindAniList})
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	previous, err := t.db.TrackerUsername(ctx, userID, trackerKindAniList)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return "", err
 	}
-	if err := t.queries.UpsertAuthorisedTracker(ctx, dbgen.UpsertAuthorisedTrackerParams{UserID: userID, Kind: trackerKindAniList, Username: username, TokenEncrypted: sealed}); err != nil {
+	if err := t.db.UpsertAuthorisedTracker(ctx, userID, trackerKindAniList, username, sealed); err != nil {
 		return "", err
 	}
 	if previous == username {

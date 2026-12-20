@@ -11,11 +11,8 @@ import (
 	"time"
 	_ "time/tzdata" // zones must resolve in minimal container images
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
-
 	"github.com/ReidMason/plex-ani-sync/internal/anilist"
-	"github.com/ReidMason/plex-ani-sync/internal/db/dbgen"
+	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
 
 const (
@@ -52,7 +49,7 @@ type schedule struct {
 	coordinator *runCoordinator
 	activity    *activityPublisher
 	lists       *aniListListCache
-	queries     *dbgen.Queries
+	db          store.Store
 	logger      *slog.Logger
 	now         func() time.Time
 }
@@ -62,11 +59,11 @@ func (sc *schedule) register(mux *http.ServeMux, a *auth) {
 	mux.HandleFunc("PUT /api/schedule", a.authenticated(sc.putSchedule))
 }
 
-func (sc *schedule) getSchedule(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
+func (sc *schedule) getSchedule(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
 	out := scheduleJSON{Mode: scheduleModeDryRun, Timezone: sc.scheduler.loc.String()}
-	row, err := sc.queries.GetScheduledSync(r.Context(), s.UserID)
+	row, err := sc.db.Schedule(r.Context(), s.UserID)
 	switch {
-	case errors.Is(err, pgx.ErrNoRows):
+	case errors.Is(err, store.ErrNotFound):
 	case err != nil:
 		internalError(w, sc.logger, err)
 		return
@@ -90,7 +87,7 @@ func (sc *schedule) midnight(daysAhead int) time.Time {
 	return time.Date(year, month, day+daysAhead, 0, 0, 0, 0, sc.scheduler.loc)
 }
 
-func (sc *schedule) putSchedule(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
+func (sc *schedule) putSchedule(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
 	var body struct {
 		Enabled bool     `json:"enabled"`
 		Mode    syncMode `json:"mode"`
@@ -102,9 +99,7 @@ func (sc *schedule) putSchedule(w http.ResponseWriter, r *http.Request, s dbgen.
 		writeError(w, http.StatusBadRequest, codeInvalidSchedule)
 		return
 	}
-	err := sc.queries.UpsertScheduledSync(r.Context(), dbgen.UpsertScheduledSyncParams{
-		UserID: s.UserID, Enabled: body.Enabled, Mode: string(body.Mode), Now: pgtype.Timestamptz{Time: sc.now(), Valid: true},
-	})
+	err := sc.db.UpsertSchedule(r.Context(), s.UserID, body.Enabled, string(body.Mode), sc.now())
 	if err != nil {
 		internalError(w, sc.logger, err)
 		return
@@ -114,15 +109,15 @@ func (sc *schedule) putSchedule(w http.ResponseWriter, r *http.Request, s dbgen.
 }
 
 func (sc *schedule) runDueSyncs(ctx context.Context) {
-	rows, err := sc.queries.ListEnabledScheduledSyncs(ctx)
+	rows, err := sc.db.ListEnabledSchedules(ctx)
 	if err != nil {
 		sc.logger.Error("list scheduled syncs failed", "error", err)
 		return
 	}
 	midnight := sc.midnight(0)
 	for _, row := range rows {
-		enabledBefore := row.EnabledAt.Valid && row.EnabledAt.Time.Before(midnight)
-		ranSince := row.LastSucceededAt.Valid && !row.LastSucceededAt.Time.Before(midnight)
+		enabledBefore := row.EnabledAt != nil && row.EnabledAt.Before(midnight)
+		ranSince := row.LastSucceededAt != nil && !row.LastSucceededAt.Before(midnight)
 		if enabledBefore && !ranSince && ctx.Err() == nil {
 			sc.scheduler.runs.Go(func() {
 				sc.runScheduled(ctx, row.UserID, row.Username, syncMode(row.Mode))
@@ -156,10 +151,10 @@ func (sc *schedule) runScheduled(ctx context.Context, userID int64, username str
 		log.Warn("scheduled sync interrupted", "error", ctx.Err())
 		return
 	}
-	at := pgtype.Timestamptz{Time: sc.now(), Valid: true}
+	at := sc.now()
 	if err != nil {
 		sc.logger.Warn("scheduled sync failed", "user_id", userID, "mode", mode, "error", err)
-		if err := sc.queries.RecordFailedSyncPlan(ctx, dbgen.RecordFailedSyncPlanParams{UserID: userID, ComputedAt: at, Trigger: string(triggerScheduled)}); err != nil {
+		if err := sc.db.RecordFailedSyncPlan(ctx, userID, at, string(triggerScheduled)); err != nil {
 			sc.logger.Error("record failed scheduled sync", "error", err)
 		}
 		return
@@ -171,7 +166,7 @@ func (sc *schedule) runScheduled(ctx context.Context, userID int64, username str
 	if applied.retry {
 		return
 	}
-	if err := sc.queries.MarkScheduledSyncSucceeded(ctx, dbgen.MarkScheduledSyncSucceededParams{UserID: userID, LastSucceededAt: at}); err != nil {
+	if err := sc.db.MarkScheduleSucceeded(ctx, userID, at); err != nil {
 		sc.logger.Error("mark scheduled sync succeeded", "error", err)
 	}
 }
@@ -253,9 +248,9 @@ func (sc *schedule) recordApplied(ctx context.Context, userID int64, plan syncPl
 		outcome = outcomeFailed
 	}
 	failed, _ := json.Marshal(run.failed)
-	err := sc.queries.RecordSyncPlanApplied(ctx, dbgen.RecordSyncPlanAppliedParams{
-		UserID: userID, Mode: string(mode), Written: int32(run.written), Failed: failed,
-		Notice: pgtype.Text{String: run.notice, Valid: run.notice != ""}, Outcome: string(outcome), Plan: rawPlan,
+	err := sc.db.RecordSyncPlanApplied(ctx, store.AppliedSyncPlan{
+		UserID: userID, Mode: string(mode), Written: run.written, Failed: failed,
+		Notice: run.notice, Outcome: string(outcome), Plan: rawPlan,
 	})
 	if err != nil {
 		sc.logger.Error("record applied scheduled sync", "error", err)
