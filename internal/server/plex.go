@@ -7,13 +7,11 @@ import (
 	"net/http"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/ReidMason/plex-ani-sync/internal/db/dbgen"
 	"github.com/ReidMason/plex-ani-sync/internal/media"
 	"github.com/ReidMason/plex-ani-sync/internal/plex"
 	"github.com/ReidMason/plex-ani-sync/internal/secretbox"
+	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
 
 const clientIdentifierSetting = "plex_client_identifier"
@@ -26,8 +24,7 @@ type plexAccount struct {
 	sources   map[mediaKind]media.Source
 	clientID  string
 	box       *secretbox.Box
-	queries   *dbgen.Queries
-	pool      *pgxpool.Pool
+	db        store.Store
 	logger    *slog.Logger
 }
 
@@ -40,14 +37,14 @@ func (pa *plexAccount) register(mux *http.ServeMux, a *auth) {
 }
 
 // loadClientIdentifier returns the install-wide Plex client identifier, generating it on first use.
-func loadClientIdentifier(ctx context.Context, q *dbgen.Queries) (string, error) {
-	if err := q.InsertSettingIfMissing(ctx, dbgen.InsertSettingIfMissingParams{Key: clientIdentifierSetting, Value: uuid.NewString()}); err != nil {
+func loadClientIdentifier(ctx context.Context, q store.Store) (string, error) {
+	if err := q.InsertSettingIfMissing(ctx, clientIdentifierSetting, uuid.NewString()); err != nil {
 		return "", err
 	}
-	return q.GetSetting(ctx, clientIdentifierSetting)
+	return q.Setting(ctx, clientIdentifierSetting)
 }
 
-func (pa *plexAccount) createPIN(w http.ResponseWriter, r *http.Request, _ dbgen.GetSessionUserRow) {
+func (pa *plexAccount) createPIN(w http.ResponseWriter, r *http.Request, _ store.SessionUser) {
 	pin, err := pa.client.CreatePIN(r.Context(), pa.clientID)
 	if err != nil {
 		pa.upstreamError(w, err)
@@ -56,7 +53,7 @@ func (pa *plexAccount) createPIN(w http.ResponseWriter, r *http.Request, _ dbgen
 	writeJSON(w, map[string]any{"id": pin.ID, "code": pin.Code, "authUrl": plex.AuthURL(pa.clientID, pin)})
 }
 
-func (pa *plexAccount) pollPIN(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
+func (pa *plexAccount) pollPIN(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
 	id, validID := pathID(r)
 	code := r.URL.Query().Get("code")
 	if !validID || code == "" {
@@ -82,7 +79,7 @@ func (pa *plexAccount) pollPIN(w http.ResponseWriter, r *http.Request, s dbgen.G
 		internalError(w, pa.logger, err)
 		return
 	}
-	if err := pa.queries.UpsertPlexAccount(r.Context(), dbgen.UpsertPlexAccountParams{UserID: s.UserID, TokenEncrypted: sealed}); err != nil {
+	if err := pa.db.UpsertPlexAccount(r.Context(), s.UserID, sealed); err != nil {
 		internalError(w, pa.logger, err)
 		return
 	}
@@ -91,9 +88,9 @@ func (pa *plexAccount) pollPIN(w http.ResponseWriter, r *http.Request, s dbgen.G
 	writeJSON(w, map[string]string{"status": "linked", "username": username})
 }
 
-func (pa *plexAccount) me(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
+func (pa *plexAccount) me(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
 	body := map[string]any{"displayName": s.DisplayName, "version": pa.version}
-	tokenEncrypted, err := pa.queries.GetPlexAccount(r.Context(), s.UserID)
+	tokenEncrypted, err := pa.db.PlexAccountToken(r.Context(), s.UserID)
 	switch {
 	case err == nil:
 		username, needsReSignIn := pa.refreshUsername(r.Context(), s.UserID, tokenEncrypted)
@@ -102,7 +99,7 @@ func (pa *plexAccount) me(w http.ResponseWriter, r *http.Request, s dbgen.GetSes
 			plexBody["username"] = username
 		}
 		body["plex"] = plexBody
-	case !errors.Is(err, pgx.ErrNoRows):
+	case !errors.Is(err, store.ErrNotFound):
 		internalError(w, pa.logger, err)
 		return
 	}

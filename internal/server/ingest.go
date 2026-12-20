@@ -2,16 +2,13 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"log/slog"
 	"net/http"
 	"reflect"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
-	"github.com/ReidMason/plex-ani-sync/internal/db/dbgen"
 	"github.com/ReidMason/plex-ani-sync/internal/mappings"
+	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
 
 const (
@@ -22,25 +19,8 @@ const (
 	defaultDatasetRefreshInterval = 24 * time.Hour
 )
 
-type mappingRow struct {
-	TVDBID            int  `json:"tvdb_id"`
-	TVDBSeason        int  `json:"tvdb_season"`
-	FirstEpisode      int  `json:"first_episode"`
-	LastEpisode       *int `json:"last_episode"`
-	AniListID         int  `json:"anilist_id"`
-	EntryFirstEpisode int  `json:"entry_first_episode"`
-	EntryLastEpisode  *int `json:"entry_last_episode"`
-	AniDBID           int  `json:"anidb_id"`
-}
-
-type linkRow struct {
-	TMDBID int `json:"tmdb_id"`
-	TVDBID int `json:"tvdb_id"`
-}
-
 type datasetSync struct {
-	pool          *pgxpool.Pool
-	queries       *dbgen.Queries
+	db            store.Store
 	fribbURL      string
 	animeListsURL string
 	custom        []mappings.Mapping
@@ -55,7 +35,7 @@ func (d datasetSync) loadAtStartup(ctx context.Context) error {
 	if err := d.replaceCustom(ctx); err != nil {
 		return err
 	}
-	n, err := d.queries.CountMappings(ctx)
+	n, err := d.db.CountMappings(ctx)
 	if err != nil || (!changed && n > int64(len(d.custom))) {
 		return err
 	}
@@ -72,18 +52,11 @@ func (d datasetSync) refreshOnTick(ctx context.Context) {
 }
 
 func (d datasetSync) customChanged(ctx context.Context) (bool, error) {
-	stored, err := d.queries.ListCustomMappings(ctx)
+	stored, err := d.db.ListCustomMappings(ctx)
 	if err != nil {
 		return false, err
 	}
-	storedRows := make([]mappingRow, 0, len(stored))
-	for _, r := range stored {
-		storedRows = append(storedRows, mappingRow{
-			TVDBID: int(r.TvdbID), TVDBSeason: int(r.TvdbSeason), FirstEpisode: int(r.FirstEpisode), LastEpisode: optionalInt(r.LastEpisode),
-			AniListID: int(r.AnilistID), EntryFirstEpisode: int(r.EntryFirstEpisode), EntryLastEpisode: optionalInt(r.EntryLastEpisode),
-		})
-	}
-	return !reflect.DeepEqual(storedRows, toMappingRows(d.custom)), nil
+	return !reflect.DeepEqual(stored, toMappingRows(d.custom)), nil
 }
 
 func (d datasetSync) refresh(ctx context.Context) error {
@@ -106,64 +79,40 @@ func (d datasetSync) refresh(ctx context.Context) error {
 }
 
 func (d datasetSync) replaceCustom(ctx context.Context) error {
-	return d.inTx(ctx, func(tq *dbgen.Queries) error {
-		if err := tq.DeleteCustomMappings(ctx); err != nil {
+	return d.db.InTx(ctx, func(tx store.Store) error {
+		if err := tx.DeleteCustomMappings(ctx); err != nil {
 			return err
 		}
-		return insertMappings(ctx, tq, originCustom, d.custom)
+		return tx.InsertMappings(ctx, originCustom, toMappingRows(d.custom))
 	})
 }
 
 func (d datasetSync) replaceDataset(ctx context.Context, resolved []mappings.Mapping, idLinks []mappings.IDLink) error {
-	links := make([]linkRow, 0, len(idLinks))
+	links := make([]store.TMDBLink, 0, len(idLinks))
 	for _, l := range idLinks {
-		links = append(links, linkRow{TMDBID: l.TMDBID, TVDBID: l.TVDBID})
+		links = append(links, store.TMDBLink{TMDBID: int64(l.TMDBID), TVDBID: int64(l.TVDBID)})
 	}
-	linkPayload, err := json.Marshal(links)
-	if err != nil {
-		return err
-	}
-	return d.inTx(ctx, func(tq *dbgen.Queries) error {
-		if err := tq.DeleteDatasetMappings(ctx); err != nil {
+	return d.db.InTx(ctx, func(tx store.Store) error {
+		if err := tx.DeleteDatasetMappings(ctx); err != nil {
 			return err
 		}
-		if err := insertMappings(ctx, tq, originDataset, resolved); err != nil {
+		if err := tx.InsertMappings(ctx, originDataset, toMappingRows(resolved)); err != nil {
 			return err
 		}
-		if err := tq.DeleteTMDBLinks(ctx); err != nil {
+		if err := tx.DeleteTMDBLinks(ctx); err != nil {
 			return err
 		}
-		return tq.InsertTMDBLinks(ctx, linkPayload)
+		return tx.InsertTMDBLinks(ctx, links)
 	})
 }
 
-func (d datasetSync) inTx(ctx context.Context, fn func(*dbgen.Queries) error) error {
-	tx, err := d.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	if err := fn(d.queries.WithTx(tx)); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
-}
-
-func toMappingRows(resolved []mappings.Mapping) []mappingRow {
-	rows := make([]mappingRow, 0, len(resolved))
+func toMappingRows(resolved []mappings.Mapping) []store.Mapping {
+	rows := make([]store.Mapping, 0, len(resolved))
 	for _, m := range resolved {
-		rows = append(rows, mappingRow{
-			TVDBID: m.TVDBID, TVDBSeason: m.Season, FirstEpisode: m.Episodes.First, LastEpisode: m.Episodes.Last,
-			AniListID: m.AniListID, EntryFirstEpisode: m.Entry.First, EntryLastEpisode: m.Entry.Last, AniDBID: m.AniDBID,
+		rows = append(rows, store.Mapping{
+			TVDBID: int64(m.TVDBID), TVDBSeason: m.Season, FirstEpisode: m.Episodes.First, LastEpisode: m.Episodes.Last,
+			AniListID: int64(m.AniListID), EntryFirstEpisode: m.Entry.First, EntryLastEpisode: m.Entry.Last, AniDBID: m.AniDBID,
 		})
 	}
 	return rows
-}
-
-func insertMappings(ctx context.Context, tq *dbgen.Queries, origin string, resolved []mappings.Mapping) error {
-	payload, err := json.Marshal(toMappingRows(resolved))
-	if err != nil {
-		return err
-	}
-	return tq.InsertMappings(ctx, dbgen.InsertMappingsParams{Origin: origin, Rows: payload})
 }

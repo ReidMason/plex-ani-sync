@@ -7,11 +7,9 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/jackc/pgx/v5"
-
-	"github.com/ReidMason/plex-ani-sync/internal/db/dbgen"
 	"github.com/ReidMason/plex-ani-sync/internal/media"
 	"github.com/ReidMason/plex-ani-sync/internal/plex"
+	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
 
 type mediaKind string
@@ -32,38 +30,38 @@ func (pa *plexAccount) registerMediaSources(mux *http.ServeMux, a *auth) {
 	mux.HandleFunc("DELETE /api/media-sources/{id}", a.authenticated(pa.removeMediaSource))
 }
 
-func (pa *plexAccount) removeMediaSource(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
+func (pa *plexAccount) removeMediaSource(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
 	id, ok := pathID(r)
 	if !ok {
 		writeError(w, http.StatusNotFound, codeNotFound)
 		return
 	}
-	n, err := pa.queries.DeleteMediaSource(r.Context(), dbgen.DeleteMediaSourceParams{ID: id, UserID: s.UserID})
+	deleted, err := pa.db.DeleteMediaSource(r.Context(), id, s.UserID)
 	if err != nil {
 		internalError(w, pa.logger, err)
 		return
 	}
-	if n == 0 {
+	if !deleted {
 		writeError(w, http.StatusNotFound, codeNotFound)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (pa *plexAccount) listMediaSources(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
-	rows, err := pa.queries.ListMediaSources(r.Context(), s.UserID)
+func (pa *plexAccount) listMediaSources(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
+	rows, err := pa.db.ListMediaSources(r.Context(), s.UserID)
 	if err != nil {
 		internalError(w, pa.logger, err)
 		return
 	}
 	out := make([]mediaSourceJSON, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, mediaSourceJSON{ID: row.ID, URL: row.Url, Kind: mediaKind(row.Kind)})
+		out = append(out, mediaSourceJSON{ID: row.ID, URL: row.URL, Kind: mediaKind(row.Kind)})
 	}
 	writeJSON(w, out)
 }
 
-func (pa *plexAccount) addMediaSource(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
+func (pa *plexAccount) addMediaSource(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
 	var in struct {
 		URL string `json:"url"`
 	}
@@ -95,8 +93,8 @@ func (pa *plexAccount) addMediaSource(w http.ResponseWriter, r *http.Request, s 
 		internalError(w, pa.logger, err)
 		return
 	}
-	row, err := pa.queries.InsertMediaSource(r.Context(), dbgen.InsertMediaSourceParams{UserID: s.UserID, Url: serverURL, Kind: string(mediaKindPlex)})
-	if errors.Is(err, pgx.ErrNoRows) {
+	row, err := pa.db.InsertMediaSource(r.Context(), s.UserID, serverURL, string(mediaKindPlex))
+	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusConflict, codeAlreadyAdded)
 		return
 	}
@@ -105,14 +103,14 @@ func (pa *plexAccount) addMediaSource(w http.ResponseWriter, r *http.Request, s 
 		return
 	}
 	w.WriteHeader(http.StatusCreated)
-	writeJSON(w, mediaSourceJSON{ID: row.ID, URL: row.Url, Kind: mediaKind(row.Kind)})
+	writeJSON(w, mediaSourceJSON{ID: row.ID, URL: row.URL, Kind: mediaKind(row.Kind)})
 }
 
 var errPlexNotLinked = errors.New("plex account not linked")
 
 func (pa *plexAccount) accountToken(ctx context.Context, userID int64) (string, error) {
-	sealed, err := pa.queries.GetPlexAccount(ctx, userID)
-	if errors.Is(err, pgx.ErrNoRows) {
+	sealed, err := pa.db.PlexAccountToken(ctx, userID)
+	if errors.Is(err, store.ErrNotFound) {
 		return "", errPlexNotLinked
 	}
 	if err != nil {
@@ -128,12 +126,12 @@ type libraryJSON struct {
 	Selected bool   `json:"selected"`
 }
 
-func (pa *plexAccount) listLibraries(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
+func (pa *plexAccount) listLibraries(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
 	src, libs, ok := pa.loadLibraries(w, r, s)
 	if !ok {
 		return
 	}
-	keys, err := pa.queries.ListAnimeLibraryKeys(r.Context(), src.ID)
+	keys, err := pa.db.ListAnimeLibraryKeys(r.Context(), src.ID)
 	if err != nil {
 		internalError(w, pa.logger, err)
 		return
@@ -145,7 +143,7 @@ func (pa *plexAccount) listLibraries(w http.ResponseWriter, r *http.Request, s d
 	writeJSON(w, out)
 }
 
-func (pa *plexAccount) selectAnimeLibraries(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
+func (pa *plexAccount) selectAnimeLibraries(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
 	var in struct {
 		Keys []string `json:"keys"`
 	}
@@ -170,30 +168,23 @@ func (pa *plexAccount) selectAnimeLibraries(w http.ResponseWriter, r *http.Reque
 }
 
 func (pa *plexAccount) replaceAnimeLibraries(ctx context.Context, sourceID int64, keys []string) error {
-	tx, err := pa.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	q := pa.queries.WithTx(tx)
-	if err := q.ClearAnimeLibraries(ctx, sourceID); err != nil {
-		return err
-	}
-	if err := q.AddAnimeLibraries(ctx, dbgen.AddAnimeLibrariesParams{MediaSourceID: sourceID, LibraryKeys: slices.Compact(slices.Sorted(slices.Values(keys)))}); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
+	return pa.db.InTx(ctx, func(tx store.Store) error {
+		if err := tx.ClearAnimeLibraries(ctx, sourceID); err != nil {
+			return err
+		}
+		return tx.AddAnimeLibraries(ctx, sourceID, slices.Compact(slices.Sorted(slices.Values(keys))))
+	})
 }
 
 // loadLibraries writes the error response itself and reports ok=false when it cannot return the libraries.
-func (pa *plexAccount) loadLibraries(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) (dbgen.GetMediaSourceRow, []media.Library, bool) {
+func (pa *plexAccount) loadLibraries(w http.ResponseWriter, r *http.Request, s store.SessionUser) (store.MediaSource, []media.Library, bool) {
 	id, ok := pathID(r)
 	if !ok {
 		writeError(w, http.StatusNotFound, codeNotFound)
-		return dbgen.GetMediaSourceRow{}, nil, false
+		return store.MediaSource{}, nil, false
 	}
-	src, err := pa.queries.GetMediaSource(r.Context(), dbgen.GetMediaSourceParams{ID: id, UserID: s.UserID})
-	if errors.Is(err, pgx.ErrNoRows) {
+	src, err := pa.db.MediaSource(r.Context(), id, s.UserID)
+	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, codeNotFound)
 		return src, nil, false
 	}
@@ -206,7 +197,7 @@ func (pa *plexAccount) loadLibraries(w http.ResponseWriter, r *http.Request, s d
 		pa.writeMediaError(w, err)
 		return src, nil, false
 	}
-	libs, err := pa.librariesOf(r.Context(), src.Kind, media.Connection{URL: src.Url, Token: token})
+	libs, err := pa.librariesOf(r.Context(), src.Kind, media.Connection{URL: src.URL, Token: token})
 	if err != nil {
 		pa.writeMediaError(w, err)
 		return src, nil, false

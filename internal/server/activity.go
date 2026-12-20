@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/ReidMason/plex-ani-sync/internal/anilist"
-	"github.com/ReidMason/plex-ani-sync/internal/db/dbgen"
+	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
 
 type activityReason string
@@ -214,7 +214,7 @@ func (sy *syncer) registerActivity(mux *http.ServeMux, a *auth) {
 	mux.HandleFunc("GET /api/sync/activity", a.authenticated(sy.streamActivity))
 }
 
-func (sy *syncer) streamActivity(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
+func (sy *syncer) streamActivity(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeError(w, http.StatusInternalServerError, codeStreamingUnsupported)

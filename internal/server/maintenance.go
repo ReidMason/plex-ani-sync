@@ -3,7 +3,7 @@ package server
 import (
 	"net/http"
 
-	"github.com/ReidMason/plex-ani-sync/internal/db/dbgen"
+	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
 
 func (sy *syncer) registerMaintenance(mux *http.ServeMux, a *auth) {
@@ -13,8 +13,8 @@ func (sy *syncer) registerMaintenance(mux *http.ServeMux, a *auth) {
 	mux.HandleFunc("DELETE /api/sync/plan", a.authenticated(sy.clearSyncPlan))
 }
 
-func (sy *syncer) clearAniListMetadata(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
-	if err := sy.queries.DeleteAniListMedia(r.Context()); err != nil {
+func (sy *syncer) clearAniListMetadata(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
+	if err := sy.db.DeleteAniListMedia(r.Context()); err != nil {
 		internalError(w, sy.logger, err)
 		return
 	}
@@ -22,7 +22,7 @@ func (sy *syncer) clearAniListMetadata(w http.ResponseWriter, r *http.Request, s
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (sy *syncer) clearSyncCaches(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
+func (sy *syncer) clearSyncCaches(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
 	if err := sy.store.Clear(r.Context()); err != nil {
 		internalError(w, sy.logger, err)
 		return
@@ -31,7 +31,7 @@ func (sy *syncer) clearSyncCaches(w http.ResponseWriter, r *http.Request, s dbge
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (sy *syncer) refreshMappingDataset(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
+func (sy *syncer) refreshMappingDataset(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
 	if err := sy.datasets.refresh(r.Context()); err != nil {
 		sy.logger.Warn("could not refresh mapping dataset", "error", err)
 		writeError(w, http.StatusBadGateway, codeDatasetUnavailable)
@@ -41,8 +41,8 @@ func (sy *syncer) refreshMappingDataset(w http.ResponseWriter, r *http.Request, 
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (sy *syncer) clearSyncPlan(w http.ResponseWriter, r *http.Request, s dbgen.GetSessionUserRow) {
-	if err := sy.queries.DeleteSyncPlan(r.Context(), s.UserID); err != nil {
+func (sy *syncer) clearSyncPlan(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
+	if err := sy.db.DeleteSyncPlan(r.Context(), s.UserID); err != nil {
 		internalError(w, sy.logger, err)
 		return
 	}

@@ -11,10 +11,9 @@ import (
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
-	"github.com/jackc/pgx/v5/pgtype"
 	"golang.org/x/oauth2"
 
-	"github.com/ReidMason/plex-ani-sync/internal/db/dbgen"
+	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
 
 const (
@@ -29,7 +28,7 @@ type auth struct {
 	oauth    *oauth2.Config
 	issuer   string
 	verifier *oidc.IDTokenVerifier
-	queries  *dbgen.Queries
+	db       store.Store
 	now      func() time.Time
 	logger   *slog.Logger
 }
@@ -87,18 +86,18 @@ func (a *auth) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID, err := a.queries.UpsertUser(r.Context(), dbgen.UpsertUserParams{OidcIssuer: a.issuer, OidcSubject: idToken.Subject})
+	userID, err := a.db.UpsertUser(r.Context(), a.issuer, idToken.Subject)
 	if err != nil {
 		internalError(w, a.logger, err)
 		return
 	}
 	sessionID := randomID()
 	expires := a.now().Add(sessionTTL)
-	if err := a.queries.CreateSession(r.Context(), dbgen.CreateSessionParams{
+	if err := a.db.CreateSession(r.Context(), store.NewSession{
 		IDHash:      hashID(sessionID),
 		UserID:      userID,
 		DisplayName: firstNonEmpty(claims.Name, claims.PreferredUsername, idToken.Subject),
-		ExpiresAt:   pgtype.Timestamptz{Time: expires, Valid: true},
+		ExpiresAt:   expires,
 	}); err != nil {
 		internalError(w, a.logger, err)
 		return
@@ -112,7 +111,7 @@ func (a *auth) callback(w http.ResponseWriter, r *http.Request) {
 
 func (a *auth) logout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(sessionCookie); err == nil && c.Value != "" {
-		if err := a.queries.RevokeSession(r.Context(), hashID(c.Value)); err != nil {
+		if err := a.db.RevokeSession(r.Context(), hashID(c.Value)); err != nil {
 			internalError(w, a.logger, err)
 			return
 		}
@@ -122,14 +121,14 @@ func (a *auth) logout(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (a *auth) authenticated(next func(http.ResponseWriter, *http.Request, dbgen.GetSessionUserRow)) http.HandlerFunc {
+func (a *auth) authenticated(next func(http.ResponseWriter, *http.Request, store.SessionUser)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		c, err := r.Cookie(sessionCookie)
 		if err != nil || c.Value == "" {
 			writeError(w, http.StatusUnauthorized, codeUnauthenticated)
 			return
 		}
-		session, err := a.queries.GetSessionUser(r.Context(), dbgen.GetSessionUserParams{IDHash: hashID(c.Value), Now: pgtype.Timestamptz{Time: a.now(), Valid: true}})
+		session, err := a.db.SessionUser(r.Context(), hashID(c.Value), a.now())
 		if err != nil {
 			writeError(w, http.StatusUnauthorized, codeUnauthenticated)
 			return

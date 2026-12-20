@@ -1,0 +1,191 @@
+// Package store is the persistence port: plain domain types and a Store that an adapter implements.
+package store
+
+import (
+	"context"
+	"errors"
+	"time"
+)
+
+// ErrNotFound is returned when a requested row does not exist.
+var ErrNotFound = errors.New("not found")
+
+type SessionUser struct {
+	UserID      int64
+	DisplayName string
+}
+
+type NewSession struct {
+	IDHash      []byte
+	UserID      int64
+	DisplayName string
+	ExpiresAt   time.Time
+}
+
+type AniListMedia struct {
+	AniListID    int
+	Episodes     *int
+	TitleRomaji  string
+	TitleEnglish string
+	Missing      bool
+	FetchedAt    time.Time
+}
+
+type AuditRecord struct {
+	ID             int64
+	UserID         int64
+	CreatedAt      time.Time
+	Trigger        string
+	AniListID      int64
+	BeforeStatus   *string
+	BeforeProgress *int
+	AfterStatus    string
+	AfterProgress  int
+	Outcome        string
+}
+
+type Mapping struct {
+	TVDBID            int64
+	TVDBSeason        int
+	FirstEpisode      int
+	LastEpisode       *int
+	AniListID         int64
+	EntryFirstEpisode int
+	EntryLastEpisode  *int
+	AniDBID           int
+}
+
+type TMDBLink struct {
+	TMDBID int64
+	TVDBID int64
+}
+
+type MediaSource struct {
+	ID   int64
+	URL  string
+	Kind string
+}
+
+type AnimeLibrary struct {
+	MediaSourceID int64
+	URL           string
+	Kind          string
+	LibraryKey    string
+}
+
+type Schedule struct {
+	Enabled bool
+	Mode    string
+}
+
+type EnabledSchedule struct {
+	UserID          int64
+	Username        string
+	Mode            string
+	EnabledAt       *time.Time
+	LastSucceededAt *time.Time
+}
+
+type SyncPlan struct {
+	Plan       []byte
+	ComputedAt time.Time
+	Trigger    string
+	Outcome    string
+	Mode       string
+	Written    int
+	Failed     []byte
+	Notice     string
+}
+
+type NewSyncPlan struct {
+	UserID     int64
+	Plan       []byte
+	ComputedAt time.Time
+	Trigger    string
+	Outcome    string
+	Mode       string
+}
+
+type AppliedSyncPlan struct {
+	UserID  int64
+	Mode    string
+	Written int
+	Failed  []byte
+	Notice  string
+	Outcome string
+	Plan    []byte
+}
+
+type ManualApply struct {
+	UserID  int64
+	Plan    []byte
+	Written int
+	Failed  []byte
+}
+
+type TrackerStatus struct {
+	Username   string
+	Authorised bool
+}
+
+// Store reads and writes everything the app persists. Lookups of a single row return ErrNotFound when it is absent.
+type Store interface {
+	Ping(ctx context.Context) error
+	// InTx runs fn against a Store bound to one transaction, committing when fn returns nil and rolling back otherwise.
+	InTx(ctx context.Context, fn func(Store) error) error
+
+	UpsertUser(ctx context.Context, issuer, subject string) (int64, error)
+	CreateSession(ctx context.Context, s NewSession) error
+	RevokeSession(ctx context.Context, idHash []byte) error
+	SessionUser(ctx context.Context, idHash []byte, now time.Time) (SessionUser, error)
+
+	ListAniListMedia(ctx context.Context, ids []int64) ([]AniListMedia, error)
+	UpsertAniListMedia(ctx context.Context, fetchedAt time.Time, media []AniListMedia) error
+	DeleteAniListMedia(ctx context.Context) error
+
+	InsertAuditRecord(ctx context.Context, r AuditRecord) error
+	ListAuditRecords(ctx context.Context, userID int64) ([]AuditRecord, error)
+
+	CountMappings(ctx context.Context) (int64, error)
+	DeleteDatasetMappings(ctx context.Context) error
+	DeleteCustomMappings(ctx context.Context) error
+	InsertMappings(ctx context.Context, origin string, rows []Mapping) error
+	ListMappingsForShows(ctx context.Context, tvdbIDs []int64) ([]Mapping, error)
+	ListCustomMappings(ctx context.Context) ([]Mapping, error)
+	DeleteTMDBLinks(ctx context.Context) error
+	InsertTMDBLinks(ctx context.Context, links []TMDBLink) error
+	ListTVDBIDsForTMDB(ctx context.Context, tmdbIDs []int64) ([]TMDBLink, error)
+
+	InsertSettingIfMissing(ctx context.Context, key, value string) error
+	Setting(ctx context.Context, key string) (string, error)
+	UpsertPlexAccount(ctx context.Context, userID int64, tokenEncrypted []byte) error
+	PlexAccountToken(ctx context.Context, userID int64) ([]byte, error)
+	// InsertMediaSource returns ErrNotFound when the user already has a source with that URL.
+	InsertMediaSource(ctx context.Context, userID int64, url, kind string) (MediaSource, error)
+	ListMediaSources(ctx context.Context, userID int64) ([]MediaSource, error)
+	DeleteMediaSource(ctx context.Context, id, userID int64) (deleted bool, err error)
+	MediaSource(ctx context.Context, id, userID int64) (MediaSource, error)
+	ListAnimeLibraryKeys(ctx context.Context, mediaSourceID int64) ([]string, error)
+	ClearAnimeLibraries(ctx context.Context, mediaSourceID int64) error
+	AddAnimeLibraries(ctx context.Context, mediaSourceID int64, keys []string) error
+	ListAnimeLibrariesForUser(ctx context.Context, userID int64) ([]AnimeLibrary, error)
+
+	Schedule(ctx context.Context, userID int64) (Schedule, error)
+	UpsertSchedule(ctx context.Context, userID int64, enabled bool, mode string, now time.Time) error
+	ListEnabledSchedules(ctx context.Context) ([]EnabledSchedule, error)
+	MarkScheduleSucceeded(ctx context.Context, userID int64, at time.Time) error
+
+	UpsertSyncPlan(ctx context.Context, p NewSyncPlan) error
+	SyncPlan(ctx context.Context, userID int64) (SyncPlan, error)
+	RecordFailedSyncPlan(ctx context.Context, userID int64, computedAt time.Time, trigger string) error
+	RecordSyncPlanApplied(ctx context.Context, p AppliedSyncPlan) error
+	RecordManualApply(ctx context.Context, a ManualApply) error
+	DeleteSyncPlan(ctx context.Context, userID int64) error
+
+	UpsertTracker(ctx context.Context, userID int64, kind, username string) error
+	UpsertAuthorisedTracker(ctx context.Context, userID int64, kind, username string, tokenEncrypted []byte) error
+	TrackerUsername(ctx context.Context, userID int64, kind string) (string, error)
+	TrackerStatus(ctx context.Context, userID int64, kind string) (TrackerStatus, error)
+	TrackerToken(ctx context.Context, userID int64, kind string) ([]byte, error)
+	DeleteTracker(ctx context.Context, userID int64, kind string) error
+}
