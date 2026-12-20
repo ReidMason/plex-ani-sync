@@ -7,14 +7,14 @@ import { AddServer } from "@/components/AddServer";
 import { AniListLink } from "@/components/AniListLink";
 import { Brand } from "@/components/Brand";
 import { PlexSignIn } from "@/components/PlexSignIn";
-import { Button, Card, List, ListItem, ListItemBody, ListItemLeading, StatusDot } from "@reidmason/ui";
+import { Button, Card, CardContent, Heading, List, ListItem, ListItemBody, ListItemLeading, StatusDot, Text } from "@reidmason/ui";
 import { refreshAll } from "@/refresh";
 
 const steps = ["Sign in to Plex", "Add a server", "Link AniList"];
 
 function StepRail({ current }: { current: 1 | 2 | 3 }) {
   return (
-    <ol className="mb-8 flex items-center" aria-label="Setup progress">
+    <ol className="flex items-center" aria-label="Setup progress">
       {steps.map((label, i) => {
         const n = i + 1;
         const done = n < current;
@@ -41,11 +41,15 @@ function SetupFrame({ step, title, description, children }: { step: 1 | 2 | 3; t
   return (
     <main className="flex min-h-screen flex-col items-center justify-center gap-8 p-6">
       <Brand />
-      <Card className="w-full max-w-xl gap-0 p-8">
-        <StepRail current={step} />
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-        <p className="mt-1 mb-6 text-muted-foreground">{description}</p>
-        {children}
+      <Card className="w-full max-w-xl">
+        <CardContent className="flex flex-col gap-6">
+          <StepRail current={step} />
+          <div className="flex flex-col gap-1">
+            <Heading level={1}>{title}</Heading>
+            <Text tone="muted">{description}</Text>
+          </div>
+          {children}
+        </CardContent>
       </Card>
     </main>
   );
@@ -54,7 +58,7 @@ function SetupFrame({ step, title, description, children }: { step: 1 | 2 | 3; t
 function CancelSetup() {
   const navigate = useNavigate();
   return (
-    <div className="mt-6 flex justify-end">
+    <div className="flex justify-end">
       <Button variant="outline" onClick={() => void navigate({ to: "/media-sources" })}>
         Cancel
       </Button>
@@ -78,19 +82,19 @@ export function SetupServers({ sources }: { sources: MediaSource[] }) {
   return (
     <SetupFrame step={2} title="Add your Plex server" description="Enter the address of a server your Plex account can access.">
       {sources.length > 0 && (
-        <List className="mb-6">
+        <List>
           {sources.map((s) => (
             <ListItem key={s.id}>
               <ListItemLeading>
                 <StatusDot variant="success" role="img" aria-label="Connected" />
               </ListItemLeading>
-              <ListItemBody className="truncate font-mono text-sm">{s.url}</ListItemBody>
+              <ListItemBody className="font-mono text-sm break-all">{s.url}</ListItemBody>
             </ListItem>
           ))}
         </List>
       )}
       <AddServer onAdded={() => refreshAll(queryClient)} />
-      <div className="mt-6 flex justify-end gap-2">
+      <div className="flex justify-end gap-2">
         <Button variant="outline" onClick={() => void navigate({ to: sources.length === 0 ? "/media-sources" : "/" })}>
           Cancel
         </Button>
@@ -106,9 +110,13 @@ export function SetupAniList() {
   const navigate = useNavigate();
   const linked = useAniListStatus().data?.username;
   return (
-    <SetupFrame step={3} title="Link your AniList account" description="Enter your public AniList username. Your anime list must be public so it can be read.">
+    <SetupFrame
+      step={3}
+      title="Link your AniList account"
+      description="Enter your public AniList username. Your anime list must be public so it can be read."
+    >
       <AniListLink returnTo="setup" />
-      <div className="mt-6 flex justify-end gap-2">
+      <div className="flex justify-end gap-2">
         <Button variant="outline" onClick={() => void navigate({ to: "/setup/servers" })}>
           Back
         </Button>

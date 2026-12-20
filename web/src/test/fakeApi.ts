@@ -3,8 +3,25 @@ import { vi } from "vitest";
 type FakeResponse = unknown | { status: number; body?: unknown } | ((request: Request) => unknown);
 export type FakeRoutes = Record<string, FakeResponse>;
 
+export const fakeMe = (needsReSignIn = false) => ({
+  displayName: "Reid",
+  version: "1.2.3",
+  plex: { username: "reid", needsReSignIn },
+});
+const fakeMediaSource = {
+  id: 1,
+  url: "http://plex.local:32400",
+  kind: "plex",
+};
+
+const defaultRoutes: FakeRoutes = {
+  "GET /api/me": fakeMe(),
+  "GET /api/media-sources": [fakeMediaSource],
+};
+
 export interface FakeApi {
   requests: Request[];
+  requestsTo(method: string, path: string): Request[];
 }
 
 function isStatusResponse(value: unknown): value is { status: number; body?: unknown } {
@@ -12,7 +29,11 @@ function isStatusResponse(value: unknown): value is { status: number; body?: unk
 }
 
 export function installFakeApi(routes: FakeRoutes): FakeApi {
-  const api: FakeApi = { requests: [] };
+  const handlers = { ...defaultRoutes, ...routes };
+  const api: FakeApi = {
+    requests: [],
+    requestsTo: (method, path) => api.requests.filter((r) => r.method === method && new URL(r.url).pathname === path),
+  };
 
   vi.stubGlobal(
     "fetch",
@@ -20,9 +41,9 @@ export function installFakeApi(routes: FakeRoutes): FakeApi {
       const request = new Request(new URL(String(input instanceof Request ? input.url : input), "http://localhost"), init);
       api.requests.push(request);
       const key = `${request.method} ${new URL(request.url).pathname}`;
-      if (!(key in routes)) return Response.json({ error: `unhandled ${key}` }, { status: 501 });
+      if (!(key in handlers)) return Response.json({ error: `unhandled ${key}` }, { status: 501 });
 
-      const route = routes[key];
+      const route = handlers[key];
       const value = typeof route === "function" ? route(request) : route;
       if (isStatusResponse(value)) return Response.json(value.body ?? null, { status: value.status });
       return Response.json(value);

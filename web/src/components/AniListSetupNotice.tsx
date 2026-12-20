@@ -1,10 +1,11 @@
-import { Alert } from "@reidmason/ui";
+import { Alert, InlineCode } from "@reidmason/ui";
 
-export function AniListSetupNotice({ className = "" }: { className?: string }) {
+export function AniListSetupNotice() {
   return (
-    <Alert variant="info" className={className}>
+    <Alert variant="info">
       AniList authorisation isn't set up on this server, so your list can only be read. Ask the operator to set{" "}
-      <code>ANILIST_CLIENT_ID</code> and <code>ANILIST_CLIENT_SECRET</code>. The README explains how to register the AniList client.
+      <InlineCode>ANILIST_CLIENT_ID</InlineCode> and <InlineCode>ANILIST_CLIENT_SECRET</InlineCode>. The README explains how to register the
+      AniList client.
     </Alert>
   );
 }

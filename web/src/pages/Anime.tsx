@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { Fragment } from "react";
 
 import { type AnimeShow, useAnime } from "@/api";
-import { Alert, Card, PageHeader } from "@reidmason/ui";
+import { Alert, List, ListItem, ListItemBody, PageHeader, Text } from "@reidmason/ui";
 
 const statusLabels: Record<AnimeShow["status"], string> = {
   mapped: "Mapped",
@@ -98,39 +98,41 @@ function ShowRow({ show }: { show: AnimeShow }) {
   const watched = show.seasons.reduce((n, s) => n + s.episodes.filter((e) => e.watched).length, 0);
   const total = show.seasons.reduce((n, s) => n + s.episodes.length, 0);
   return (
-    <li className="px-4 py-3">
-      <details>
-        <summary className="flex cursor-pointer flex-col gap-1">
-          <span className="flex items-baseline justify-between gap-4">
-            <span className="font-medium">{show.title}</span>
-            <IdBadges ids={show.externalIds} />
-          </span>
-          {show.status !== "mapped" && show.reason && <span className="text-sm text-destructive">{show.reason}</span>}
-        </summary>
-        <div className="mt-3 flex flex-col gap-3 pl-4">
-          <MappingTable show={show} />
-          <details>
-            <summary className="cursor-pointer text-sm text-muted-foreground">
-              Episodes watched ({watched}/{total})
-            </summary>
-            <ul className="mt-2 flex flex-col gap-2">
-              {show.seasons.map((season) => (
-                <li key={season.number}>
-                  <p className="text-sm font-medium">{seasonName(season.number)}</p>
-                  <ul className="mt-1 pl-4 text-sm">
-                    {season.episodes.map((e) => (
-                      <li key={e.number} className={e.watched ? "" : "text-muted-foreground"}>
-                        {e.watched ? "✓" : "·"} {e.number}. {e.title}
-                      </li>
-                    ))}
-                  </ul>
-                </li>
-              ))}
-            </ul>
-          </details>
-        </div>
-      </details>
-    </li>
+    <ListItem>
+      <ListItemBody>
+        <details>
+          <summary className="flex cursor-pointer flex-col gap-1">
+            <span className="flex items-baseline justify-between gap-4">
+              <span className="font-medium">{show.title}</span>
+              <IdBadges ids={show.externalIds} />
+            </span>
+            {show.status !== "mapped" && show.reason && <span className="text-sm text-destructive">{show.reason}</span>}
+          </summary>
+          <div className="mt-3 flex flex-col gap-3 pl-4">
+            <MappingTable show={show} />
+            <details>
+              <summary className="cursor-pointer text-sm text-muted-foreground">
+                Episodes watched ({watched}/{total})
+              </summary>
+              <ul className="mt-2 flex flex-col gap-2">
+                {show.seasons.map((season) => (
+                  <li key={season.number}>
+                    <p className="text-sm font-medium">{seasonName(season.number)}</p>
+                    <ul className="mt-1 pl-4 text-sm">
+                      {season.episodes.map((e) => (
+                        <li key={e.number} className={e.watched ? "" : "text-muted-foreground"}>
+                          {e.watched ? "✓" : "·"} {e.number}. {e.title}
+                        </li>
+                      ))}
+                    </ul>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </div>
+        </details>
+      </ListItemBody>
+    </ListItem>
   );
 }
 
@@ -141,13 +143,11 @@ function StatusSection({ status, shows }: { status: AnimeShow["status"]; shows: 
       <summary className="cursor-pointer text-lg font-semibold">
         {statusLabels[status]} ({shows.length})
       </summary>
-      <Card className="mt-2 gap-0 py-0">
-        <ul className="divide-y divide-border">
-          {shows.map((show, i) => (
-            <ShowRow key={`${show.mediaSourceId}-${i}`} show={show} />
-          ))}
-        </ul>
-      </Card>
+      <List className="mt-2">
+        {shows.map((show, i) => (
+          <ShowRow key={`${show.mediaSourceId}-${i}`} show={show} />
+        ))}
+      </List>
     </details>
   );
 }
@@ -159,16 +159,16 @@ export function Anime() {
   return (
     <>
       <PageHeader title="Mappings" description="Shows in your anime libraries and how they map to AniList." />
-      {anime.isPending && <p className="text-muted-foreground">Loading from Plex</p>}
+      {anime.isPending && <Text tone="muted">Loading from Plex</Text>}
       {anime.isError && <Alert variant="destructive">{anime.error.message}</Alert>}
       {anime.isSuccess && anime.data.length === 0 && (
-        <p className="text-muted-foreground">
+        <Text tone="muted">
           No anime yet. Pick libraries on the{" "}
           <Link to="/media-sources" className="text-primary hover:underline">
             Media sources
           </Link>{" "}
           page.
-        </p>
+        </Text>
       )}
       {anime.isSuccess && anime.data.length > 0 && (
         <div className="flex flex-col gap-6">

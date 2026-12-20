@@ -4,13 +4,31 @@ import { type MediaSource, type Me, removeMediaSource } from "@/api";
 import { AddServer } from "@/components/AddServer";
 import { LibraryPicker } from "@/components/LibraryPicker";
 import { ReSignInBanner } from "@/components/ReSignInBanner";
-import { Alert, Button, Card, List, ListItem, ListItemBody, ListItemLeading, ListItemTrailing, PageHeader, StatusDot } from "@reidmason/ui";
+import {
+  Alert,
+  Button,
+  Card,
+  CardContent,
+  List,
+  ListItem,
+  ListItemBody,
+  ListItemLeading,
+  ListItemTrailing,
+  PageHeader,
+  StatusDot,
+} from "@reidmason/ui";
 import { refreshAll } from "@/refresh";
 
 export function MediaSources({ me, sources }: { me: Me; sources: MediaSource[] }) {
   const queryClient = useQueryClient();
   const onChanged = () => refreshAll(queryClient);
-  const remove = useMutation({ mutationFn: removeMediaSource, onSuccess: onChanged });
+  const remove = useMutation({
+    mutationFn: removeMediaSource,
+    onSuccess: onChanged,
+  });
+  const status = me.plex?.needsReSignIn
+    ? ({ variant: "warning", label: "Needs sign-in" } as const)
+    : ({ variant: "success", label: "Connected" } as const);
 
   return (
     <>
@@ -20,13 +38,9 @@ export function MediaSources({ me, sources }: { me: Me; sources: MediaSource[] }
         {sources.map((s) => (
           <ListItem key={s.id} className="flex-wrap">
             <ListItemLeading>
-              <StatusDot
-                variant={me.plex?.needsReSignIn ? "warning" : "success"}
-                role="img"
-                aria-label={me.plex?.needsReSignIn ? "Needs sign-in" : "Connected"}
-              />
+              <StatusDot variant={status.variant} role="img" aria-label={status.label} />
             </ListItemLeading>
-            <ListItemBody className="truncate font-mono text-sm">{s.url}</ListItemBody>
+            <ListItemBody className="font-mono text-sm break-all">{s.url}</ListItemBody>
             <ListItemTrailing>
               <Button variant="outline" size="sm" disabled={remove.isPending} onClick={() => remove.mutate(s.id)}>
                 Remove
@@ -38,9 +52,11 @@ export function MediaSources({ me, sources }: { me: Me; sources: MediaSource[] }
           </ListItem>
         ))}
       </List>
-      {remove.isError && <Alert variant="destructive" className="mt-2">{remove.error.message}</Alert>}
-      <Card className="mt-6 p-5">
-        <AddServer onAdded={onChanged} />
+      {remove.isError && <Alert variant="destructive">{remove.error.message}</Alert>}
+      <Card>
+        <CardContent>
+          <AddServer onAdded={onChanged} />
+        </CardContent>
       </Card>
     </>
   );

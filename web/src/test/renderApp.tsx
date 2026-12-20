@@ -5,12 +5,14 @@ import { vi } from "vitest";
 
 import { type FakeRoutes, installFakeApi } from "@/test/fakeApi";
 
-export async function renderApp(routes: FakeRoutes, path = "/") {
+export async function renderApp(routes: FakeRoutes = {}, path = "/") {
   vi.resetModules();
   const { App } = await import("@/App");
   const { router } = await import("@/router");
   const api = installFakeApi(routes);
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   router.history.replace(path);
   render(
     <QueryClientProvider client={queryClient}>

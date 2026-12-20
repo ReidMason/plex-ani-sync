@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { Link, Outlet, useLocation } from "@tanstack/react-router";
+import { Link, Outlet } from "@tanstack/react-router";
 
 import type { Me } from "@/api";
 import { Brand } from "@/components/Brand";
@@ -20,18 +20,18 @@ export function AppShell({ me }: { me: Me }) {
     onSuccess: () => window.location.assign("/auth/login"),
   });
 
-  const { pathname } = useLocation();
-
   return (
     <div className="flex min-h-screen flex-col md:flex-row">
       <Sidebar>
         <SidebarBrand>
           <Brand />
         </SidebarBrand>
-        <SidebarNav aria-label="Main">
+        <SidebarNav aria-label="Main" className="order-last basis-full md:order-none md:basis-auto">
           {navLinks.map(({ to, label, exact }) => (
-            <NavItem key={to} asChild active={exact ? pathname === to : pathname.startsWith(to)}>
-              <Link to={to}>{label}</Link>
+            <NavItem key={to} asChild>
+              <Link to={to} activeOptions={{ exact }}>
+                {label}
+              </Link>
             </NavItem>
           ))}
         </SidebarNav>
@@ -46,7 +46,7 @@ export function AppShell({ me }: { me: Me }) {
         </SidebarFooter>
       </Sidebar>
       <main className="min-w-0 flex-1 p-6 md:p-10">
-        <div className="mx-auto max-w-3xl">
+        <div className="mx-auto flex max-w-3xl flex-col gap-6">
           <Outlet />
         </div>
       </main>

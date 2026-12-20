@@ -1,20 +1,24 @@
 import { useQueryClient } from "@tanstack/react-query";
 
 import type { Me } from "@/api";
-import { PlexSignIn } from "@/components/PlexSignIn";
+import { usePlexSignIn } from "@/components/PlexSignIn";
 import { refreshAll } from "@/refresh";
-import { Banner } from "@reidmason/ui";
+import { Banner, Button } from "@reidmason/ui";
 
 export function ReSignInBanner({ me }: { me: Me }) {
   const queryClient = useQueryClient();
+  const signIn = usePlexSignIn(() => refreshAll(queryClient));
   if (!me.plex?.needsReSignIn) return null;
   return (
     <Banner
       variant="destructive"
-      className="mb-8"
-      action={<PlexSignIn onLinked={() => refreshAll(queryClient)} />}
+      action={
+        <Button disabled={signIn.isPending} onClick={() => signIn.mutate()}>
+          {signIn.isPending ? "Waiting for Plex" : "Sign in to Plex"}
+        </Button>
+      }
     >
-      Plex rejected your sign-in. Sign in to Plex again to keep syncing.
+      {signIn.isError ? "Plex sign-in failed, try again" : "Plex rejected your sign-in. Sign in to Plex again to keep syncing."}
     </Banner>
   );
 }

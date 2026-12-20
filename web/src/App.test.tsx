@@ -1,14 +1,12 @@
 import { screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { fakeMe } from "@/test/fakeApi";
 import { renderApp } from "@/test/renderApp";
 
 describe("app shell", () => {
   it("shows the main navigation links", async () => {
-    await renderApp({
-      "GET /api/me": { displayName: "Reid", version: "1.2.3", plex: { username: "reid", needsReSignIn: false } },
-      "GET /api/media-sources": [{ id: 1, url: "http://plex.local:32400", kind: "plex" }],
-    });
+    await renderApp();
 
     const nav = await screen.findByRole("navigation", { name: "Main" });
 
@@ -17,14 +15,8 @@ describe("app shell", () => {
     }
   });
 
-  const routes = {
-    "GET /api/me": { displayName: "Reid", version: "1.2.3", plex: { username: "reid", needsReSignIn: false } },
-    "GET /api/media-sources": [{ id: 1, url: "http://plex.local:32400", kind: "plex" }],
-    "GET /api/settings": {},
-  };
-
   it("highlights only the current page in the navigation", async () => {
-    await renderApp(routes, "/sync");
+    await renderApp({}, "/sync");
 
     const nav = await screen.findByRole("navigation", { name: "Main" });
 
@@ -33,7 +25,7 @@ describe("app shell", () => {
   });
 
   it("shows the display name and version in the footer", async () => {
-    await renderApp(routes);
+    await renderApp();
 
     expect(await screen.findByText("Reid")).toBeInTheDocument();
     expect(screen.getByText("1.2.3")).toBeInTheDocument();
@@ -42,20 +34,18 @@ describe("app shell", () => {
   it("signs out and returns to the login page", async () => {
     const assign = vi.fn();
     vi.stubGlobal("location", { ...window.location, assign });
-    const { api, user } = await renderApp({ ...routes, "POST /auth/logout": {} });
+    const { api, user } = await renderApp({ "POST /auth/logout": {} });
 
     await user.click(await screen.findByRole("button", { name: "Sign out" }));
 
     await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("/auth/login"));
-    expect(api.requests.some((r) => r.method === "POST" && new URL(r.url).pathname === "/auth/logout")).toBe(true);
+    expect(api.requestsTo("POST", "/auth/logout")).toHaveLength(1);
   });
 });
 
 describe("media sources", () => {
-  const me = { displayName: "Reid", version: "1.2.3", plex: { username: "reid", needsReSignIn: false } };
-
   it("says so when there are no media sources", async () => {
-    await renderApp({ "GET /api/me": me, "GET /api/media-sources": [] }, "/media-sources");
+    await renderApp({ "GET /api/media-sources": [] }, "/media-sources");
 
     expect(await screen.findByText("No media sources yet.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Remove" })).not.toBeInTheDocument();
@@ -64,7 +54,6 @@ describe("media sources", () => {
   it("lists each source with a connection status", async () => {
     await renderApp(
       {
-        "GET /api/me": me,
         "GET /api/media-sources": [
           { id: 1, url: "http://plex.local:32400", kind: "plex" },
           { id: 2, url: "http://plex.other:32400", kind: "plex" },
@@ -83,5 +72,27 @@ describe("media sources", () => {
     expect(within(items[0]).getByText("http://plex.local:32400")).toBeInTheDocument();
     expect(within(items[0]).getByRole("img", { name: "Connected" })).toBeInTheDocument();
     expect(within(items[1]).getByText("http://plex.other:32400")).toBeInTheDocument();
+  });
+
+  it("marks each source as needing sign-in when Plex rejected the sign-in", async () => {
+    await renderApp({ "GET /api/me": fakeMe(true), "GET /api/media-sources/1/libraries": [] }, "/media-sources");
+
+    const item = (await screen.findByText("http://plex.local:32400")).closest("li")!;
+    expect(within(item).getByRole("img", { name: "Needs sign-in" })).toBeInTheDocument();
+    expect(within(item).queryByRole("img", { name: "Connected" })).not.toBeInTheDocument();
+  });
+
+  it("reports a failed re-sign-in in the banner without a nested alert", async () => {
+    const { user } = await renderApp({
+      "GET /api/me": fakeMe(true),
+      "GET /api/media-sources/1/libraries": [],
+      "POST /api/plex/pins": { status: 500 },
+    });
+
+    await user.click(await screen.findByRole("button", { name: "Sign in to Plex" }));
+
+    const alerts = await screen.findAllByRole("alert");
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toHaveTextContent("Plex sign-in failed, try again");
   });
 });

@@ -6,7 +6,7 @@ import { Alert, Button } from "@reidmason/ui";
 
 const pollIntervalMs = 2000;
 
-export function PlexSignIn({ onLinked }: { onLinked: () => void }) {
+export function usePlexSignIn(onLinked: () => void) {
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
   const signIn = useMutation({
@@ -31,6 +31,12 @@ export function PlexSignIn({ onLinked }: { onLinked: () => void }) {
       if (!controller.current?.signal.aborted) onLinked();
     },
   });
+
+  return signIn;
+}
+
+export function PlexSignIn({ onLinked }: { onLinked: () => void }) {
+  const signIn = usePlexSignIn(onLinked);
 
   return (
     <div className="flex flex-col items-start gap-2">
