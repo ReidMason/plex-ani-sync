@@ -3,8 +3,7 @@ import { useEffect, useState } from "react";
 
 import { linkAniList, unlinkAniList, useAniListStatus } from "@/api";
 import { AniListSetupNotice } from "@/components/AniListSetupNotice";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Alert, Button, Input } from "@reidmason/ui";
 
 const outcomeMessages: Record<string, string> = {
   denied: "AniList authorisation was denied. Your Tracker is unchanged",
@@ -57,7 +56,7 @@ export function AniListLink({ returnTo }: { returnTo: "setup" | "settings" }) {
 
   return (
     <div className="flex flex-col gap-3">
-      {outcome && <p className={`text-sm ${outcome.error ? "text-destructive" : "text-muted-foreground"}`}>{outcome.message}</p>}
+      {outcome && <Alert variant={outcome.error ? "destructive" : "success"}>{outcome.message}</Alert>}
       {previous && outcome && !outcome.error && (
         <p className="text-sm text-muted-foreground">Your username changed from {previous} to the authorised account</p>
       )}
@@ -83,7 +82,7 @@ export function AniListLink({ returnTo }: { returnTo: "setup" | "settings" }) {
       )}
       {current.data && !canAuthorise && <AniListSetupNotice />}
       {canAuthorise && (
-        <Button asChild variant={authorised ? "outline" : "default"} className="self-start">
+        <Button asChild variant={authorised ? "outline" : "primary"} className="self-start">
           <a href={`/auth/anilist/start?return=${returnTo}`}>{authorised ? "Re-authorise on AniList" : "Authorise on AniList"}</a>
         </Button>
       )}
@@ -103,8 +102,8 @@ export function AniListLink({ returnTo }: { returnTo: "setup" | "settings" }) {
             {link.isPending ? "Checking username" : linked ? "Change" : "Link"}
           </Button>
         </div>
-        {link.isError && <p className="text-sm text-destructive">{link.error.message}</p>}
-        {unlink.isError && <p className="text-sm text-destructive">{unlink.error.message}</p>}
+        {link.isError && <Alert variant="destructive">{link.error.message}</Alert>}
+        {unlink.isError && <Alert variant="destructive">{unlink.error.message}</Alert>}
       </form>
     </div>
   );

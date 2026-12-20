@@ -1,14 +1,20 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
 
 import { type MaintenanceAction, runMaintenance } from "@/api";
-import { Button } from "@/components/ui/button";
+import { Alert, Button, Card, CardRow, ConfirmDialog, DialogTrigger, Heading, Text } from "@reidmason/ui";
 
-const actions: { action: MaintenanceAction; title: string; description: string; label: string; done: string }[] = [
+const actions: {
+  action: MaintenanceAction;
+  title: string;
+  description: string;
+  label: string;
+  done: string;
+}[] = [
   {
     action: "anilist-metadata",
     title: "AniList metadata",
-    description: "Episode totals and titles are kept for 24 hours. Clearing them refetches everything on the next sync, which is slower for a large library.",
+    description:
+      "Episode totals and titles are kept for 24 hours. Clearing them refetches everything on the next sync, which is slower for a large library.",
     label: "Clear metadata",
     done: "Cleared",
   },
@@ -37,47 +43,53 @@ const actions: { action: MaintenanceAction; title: string; description: string; 
 
 function MaintenanceRow({ action, title, description, label, done }: (typeof actions)[number]) {
   const queryClient = useQueryClient();
-  const [confirming, setConfirming] = useState(false);
   const run = useMutation({
     mutationFn: () => runMaintenance(action),
-    onSettled: () => {
-      setConfirming(false);
-      return queryClient.invalidateQueries();
-    },
+    onSettled: () => queryClient.invalidateQueries(),
   });
 
   return (
-    <div className="flex items-start justify-between gap-4 px-4 py-4">
-      <div>
-        <h3 className="text-sm font-medium">{title}</h3>
-        <p className="text-sm text-muted-foreground">{description}</p>
-        {run.isError && <p className="text-sm text-destructive">{run.error.message}</p>}
-        {run.isSuccess && <p className="text-sm text-muted-foreground">{done}</p>}
+    <CardRow className="items-start">
+      <div className="flex flex-col gap-1">
+        <Heading level={3} size={4}>
+          {title}
+        </Heading>
+        <Text size="sm" tone="muted">
+          {description}
+        </Text>
+        {run.isError && <Alert variant="destructive">{run.error.message}</Alert>}
+        {run.isSuccess && (
+          <Text size="sm" tone="muted">
+            {done}
+          </Text>
+        )}
       </div>
-      {confirming ? (
-        <div className="flex shrink-0 gap-2">
-          <Button size="sm" variant="outline" disabled={run.isPending} onClick={() => setConfirming(false)}>
-            Cancel
-          </Button>
-          <Button size="sm" variant="destructive" disabled={run.isPending} onClick={() => run.mutate()}>
-            {run.isPending ? "Working…" : "Confirm"}
-          </Button>
-        </div>
-      ) : (
-        <Button size="sm" variant="outline" className="shrink-0 border-destructive/50 text-destructive hover:bg-destructive/10" onClick={() => { run.reset(); setConfirming(true); }}>
-          {label}
-        </Button>
-      )}
-    </div>
+      <ConfirmDialog
+        tone="destructive"
+        title={`${label}?`}
+        description={description}
+        confirmLabel="Confirm"
+        onOpenChange={(open) => open && run.reset()}
+        // the failure is shown through run.error; confirming must not throw
+        onConfirm={() => run.mutateAsync().catch(() => {})}
+        trigger={
+          <DialogTrigger asChild>
+            <Button size="sm" variant="destructive" className="shrink-0">
+              {label}
+            </Button>
+          </DialogTrigger>
+        }
+      />
+    </CardRow>
   );
 }
 
 export function Maintenance() {
   return (
-    <div className="divide-y divide-destructive/30 rounded-xl border border-destructive/40">
+    <Card variant="danger">
       {actions.map((a) => (
         <MaintenanceRow key={a.action} {...a} />
       ))}
-    </div>
+    </Card>
   );
 }
