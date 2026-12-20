@@ -1,7 +1,8 @@
-package mappings_test
+package httpadapter_test
 
 import (
 	"context"
+	httpadapter "github.com/ReidMason/plex-ani-sync/internal/adapters/http"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -28,7 +29,7 @@ func TestFetchAnimeListsKeepsOnlyRangeMappingsIntoTVDBSeasons(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(animeListFixture)) }))
 	defer srv.Close()
 
-	got, err := mappings.FetchAnimeLists(context.Background(), srv.Client(), srv.URL)
+	got, err := httpadapter.NewDatasets("", srv.URL).AnimeLists(context.Background())
 
 	want := mappings.AnimeLists{5: {{Season: 1, First: 1, Last: 30}, {Season: 2, First: 31, Last: 60, Offset: -30}}}
 	if err != nil || !reflect.DeepEqual(got, want) {
@@ -40,7 +41,7 @@ func TestFetchAnimeListsParsesDocumentRecordedFromTheRealDataset(t *testing.T) {
 	t.Parallel()
 	srv := serveFile(t, "testdata/anime-list-sample.xml")
 
-	got, err := mappings.FetchAnimeLists(context.Background(), srv.Client(), srv.URL)
+	got, err := httpadapter.NewDatasets("", srv.URL).AnimeLists(context.Background())
 
 	want := mappings.AnimeLists{19: {{Season: 1, First: 1, Last: 12}, {Season: 2, First: 13, Last: 24, Offset: -12}}}
 	if err != nil || !reflect.DeepEqual(got, want) {

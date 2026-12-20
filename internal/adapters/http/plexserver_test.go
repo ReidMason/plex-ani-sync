@@ -1,8 +1,9 @@
-package plex_test
+package httpadapter_test
 
 import (
 	"context"
 	"errors"
+	httpadapter "github.com/ReidMason/plex-ani-sync/internal/adapters/http"
 	"testing"
 
 	"github.com/ReidMason/plex-ani-sync/internal/plex"
@@ -27,7 +28,7 @@ func TestServerClientCheckAccessOutcomes(t *testing.T) {
 		{"redirect not followed", plexservertest.NewRedirecting(t, srv.URL), "good", plex.ErrNotPlexServer},
 		{"unreachable", plexservertest.NewUnreachable(t), "good", plex.ErrUnreachable},
 	}
-	client := plex.NewServerClient()
+	client := httpadapter.NewPlexServer()
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

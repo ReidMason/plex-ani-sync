@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	httpadapter "github.com/ReidMason/plex-ani-sync/internal/adapters/http"
 	"github.com/ReidMason/plex-ani-sync/internal/anilist"
 )
 
@@ -24,7 +25,7 @@ func serve(t *testing.T, status int, fixture string) *anilist.Client {
 		_, _ = w.Write(body)
 	}))
 	t.Cleanup(srv.Close)
-	return anilist.New(anilist.Options{URL: srv.URL, HTTP: srv.Client()})
+	return anilist.New(anilist.Options{Transport: httpadapter.NewAniList(srv.URL, nil)})
 }
 
 func TestFetchParsesTitlesAndEpisodeCounts(t *testing.T) {
@@ -61,7 +62,7 @@ func newPaced(t *testing.T, rpm int, respond http.HandlerFunc) (*anilist.Client,
 	srv := httptest.NewServer(respond)
 	t.Cleanup(srv.Close)
 	clock := &fakeClock{now: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
-	return anilist.New(anilist.Options{URL: srv.URL, HTTP: srv.Client(), Now: clock.Now, RequestsPerMinute: rpm}), clock
+	return anilist.New(anilist.Options{Transport: httpadapter.NewAniList(srv.URL, clock.Now), Now: clock.Now, RequestsPerMinute: rpm}), clock
 }
 
 func okResponse(w http.ResponseWriter, _ *http.Request) {
@@ -217,7 +218,7 @@ func newWaiting(t *testing.T, wait func(context.Context, time.Duration) error) (
 	}))
 	t.Cleanup(srv.Close)
 	clock := &fakeClock{now: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
-	c := anilist.New(anilist.Options{URL: srv.URL, HTTP: srv.Client(), Now: clock.Now, Wait: wait, RequestsPerMinute: 30})
+	c := anilist.New(anilist.Options{Transport: httpadapter.NewAniList(srv.URL, clock.Now), Now: clock.Now, Wait: wait, RequestsPerMinute: 30})
 	return c, &requests
 }
 
