@@ -1,0 +1,33 @@
+import { vi } from "vitest";
+
+type FakeResponse = unknown | { status: number; body?: unknown } | ((request: Request) => unknown);
+export type FakeRoutes = Record<string, FakeResponse>;
+
+export interface FakeApi {
+  requests: Request[];
+}
+
+function isStatusResponse(value: unknown): value is { status: number; body?: unknown } {
+  return typeof value === "object" && value !== null && "status" in value && typeof value.status === "number";
+}
+
+export function installFakeApi(routes: FakeRoutes): FakeApi {
+  const api: FakeApi = { requests: [] };
+
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(new URL(String(input instanceof Request ? input.url : input), "http://localhost"), init);
+      api.requests.push(request);
+      const key = `${request.method} ${new URL(request.url).pathname}`;
+      if (!(key in routes)) return Response.json({ error: `unhandled ${key}` }, { status: 501 });
+
+      const route = routes[key];
+      const value = typeof route === "function" ? route(request) : route;
+      if (isStatusResponse(value)) return Response.json(value.body ?? null, { status: value.status });
+      return Response.json(value);
+    }),
+  );
+
+  return api;
+}
