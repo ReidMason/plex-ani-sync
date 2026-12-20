@@ -17,5 +17,6 @@ export async function renderApp(routes: FakeRoutes, path = "/") {
       <App />
     </QueryClientProvider>,
   );
+  await router.navigate({ to: path });
   return { api, user: userEvent.setup() };
 }

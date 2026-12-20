@@ -2,8 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { Fragment } from "react";
 
 import { type AnimeShow, useAnime } from "@/api";
-import { PageHeader } from "@/components/PageHeader";
-import { Alert, Card } from "@reidmason/ui";
+import { Alert, Card, PageHeader } from "@reidmason/ui";
 
 const statusLabels: Record<AnimeShow["status"], string> = {
   mapped: "Mapped",

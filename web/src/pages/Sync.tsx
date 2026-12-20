@@ -11,8 +11,7 @@ import {
   useHasAnimeLibraries,
   useStoredSyncPlan,
 } from "@/api";
-import { PageHeader } from "@/components/PageHeader";
-import { Alert, Button, Card, Input } from "@reidmason/ui";
+import { Alert, Button, Card, Input, PageHeader } from "@reidmason/ui";
 
 type Change = SyncPlan["changes"][number];
 

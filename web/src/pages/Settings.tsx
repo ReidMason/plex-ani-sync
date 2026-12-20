@@ -1,26 +1,33 @@
+import { Heading, PageHeader, Separator, Text } from "@reidmason/ui";
+
 import { AniListLink } from "@/components/AniListLink";
 import { Maintenance } from "@/components/Maintenance";
-import { PageHeader } from "@/components/PageHeader";
 import { ScheduledSync } from "@/components/ScheduledSync";
-import { SettingsSection } from "@/components/SettingsSection";
 
 export function Settings() {
   return (
     <>
       <PageHeader title="Settings" description="Where your watch progress is tracked, and how often it syncs." />
-      <SettingsSection title="AniList account" description="Your AniList list must be public so Plex Ani Sync can read it.">
+      <section className="flex flex-col gap-3">
+        <Heading level={2}>AniList account</Heading>
+        <Text tone="muted" size="sm">
+          Your AniList list must be public so Plex Ani Sync can read it.
+        </Text>
         <AniListLink returnTo="settings" />
-      </SettingsSection>
-      <SettingsSection title="Scheduled sync">
+      </section>
+      <Separator className="my-8" />
+      <section className="flex flex-col gap-3">
+        <Heading level={2}>Scheduled sync</Heading>
         <ScheduledSync />
-      </SettingsSection>
-      <SettingsSection
-        title="Danger zone"
-        danger
-        description="Clear stored data when something looks out of date. Everything here is rebuilt on demand."
-      >
+      </section>
+      <Separator className="my-8" />
+      <section className="flex flex-col gap-3">
+        <Heading level={2}>Danger zone</Heading>
+        <Text tone="muted" size="sm">
+          Clear stored data when something looks out of date. Everything here is rebuilt on demand.
+        </Text>
         <Maintenance />
-      </SettingsSection>
+      </section>
     </>
   );
 }

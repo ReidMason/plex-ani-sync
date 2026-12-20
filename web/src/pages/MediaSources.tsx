@@ -3,10 +3,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type MediaSource, type Me, removeMediaSource } from "@/api";
 import { AddServer } from "@/components/AddServer";
 import { LibraryPicker } from "@/components/LibraryPicker";
-import { PageHeader } from "@/components/PageHeader";
 import { ReSignInBanner } from "@/components/ReSignInBanner";
 import { ServerRow } from "@/components/ServerRow";
-import { Alert, Button, Card } from "@reidmason/ui";
+import { Alert, Button, Card, PageHeader } from "@reidmason/ui";
 import { refreshAll } from "@/refresh";
 
 export function MediaSources({ me, sources }: { me: Me; sources: MediaSource[] }) {

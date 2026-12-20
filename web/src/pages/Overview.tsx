@@ -2,11 +2,10 @@ import { Link } from "@tanstack/react-router";
 
 import { type MediaSource, type Me, useAniListStatus } from "@/api";
 import { AniListSetupNotice } from "@/components/AniListSetupNotice";
-import { PageHeader } from "@/components/PageHeader";
 import { ReSignInBanner } from "@/components/ReSignInBanner";
 import { SyncActivity } from "@/components/SyncActivity";
 import { ServerRow } from "@/components/ServerRow";
-import { Button, Card } from "@reidmason/ui";
+import { Button, Card, PageHeader } from "@reidmason/ui";
 
 export function Overview({ me, sources }: { me: Me; sources: MediaSource[] }) {
   const needsSignIn = me.plex?.needsReSignIn;
