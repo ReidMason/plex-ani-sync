@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ReidMason/plex-ani-sync/internal/adapters/http/plexservertest"
 	"github.com/ReidMason/plex-ani-sync/internal/media"
-	"github.com/ReidMason/plex-ani-sync/internal/plexservertest"
 )
 
 func TestSourceLibrariesReturnsOnlyShowLibraries(t *testing.T) {

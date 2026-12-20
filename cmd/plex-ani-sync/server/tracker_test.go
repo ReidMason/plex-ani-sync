@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/ReidMason/plex-ani-sync/cmd/plex-ani-sync/server"
-	"github.com/ReidMason/plex-ani-sync/internal/anilisttest"
+	"github.com/ReidMason/plex-ani-sync/internal/adapters/http/anilisttest"
 )
 
 type trackerResponse struct {

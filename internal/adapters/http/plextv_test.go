@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	httpadapter "github.com/ReidMason/plex-ani-sync/internal/adapters/http"
+	"github.com/ReidMason/plex-ani-sync/internal/adapters/http/plextest"
 	"github.com/ReidMason/plex-ani-sync/internal/plex"
-	"github.com/ReidMason/plex-ani-sync/internal/plextest"
 )
 
 func TestHTTPClientPINFlowAgainstPlexTV(t *testing.T) {

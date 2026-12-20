@@ -4,9 +4,9 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/ReidMason/plex-ani-sync/internal/anilisttest"
-	"github.com/ReidMason/plex-ani-sync/internal/datasettest"
-	"github.com/ReidMason/plex-ani-sync/internal/plexservertest"
+	"github.com/ReidMason/plex-ani-sync/internal/adapters/http/anilisttest"
+	"github.com/ReidMason/plex-ani-sync/internal/adapters/http/datasettest"
+	"github.com/ReidMason/plex-ani-sync/internal/adapters/http/plexservertest"
 )
 
 func (b *browser) maintenance(method, path string) int {

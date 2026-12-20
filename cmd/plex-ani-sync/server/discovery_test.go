@@ -6,8 +6,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/ReidMason/plex-ani-sync/internal/plexservertest"
-	"github.com/ReidMason/plex-ani-sync/internal/plextest"
+	"github.com/ReidMason/plex-ani-sync/internal/adapters/http/plexservertest"
+	"github.com/ReidMason/plex-ani-sync/internal/adapters/http/plextest"
 )
 
 type discoveredServer struct {

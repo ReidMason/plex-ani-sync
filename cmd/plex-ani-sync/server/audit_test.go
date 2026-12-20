@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ReidMason/plex-ani-sync/internal/anilisttest"
+	"github.com/ReidMason/plex-ani-sync/internal/adapters/http/anilisttest"
 )
 
 type auditState struct {

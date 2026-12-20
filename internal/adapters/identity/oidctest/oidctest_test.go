@@ -6,7 +6,7 @@ import (
 
 	"github.com/coreos/go-oidc/v3/oidc"
 
-	"github.com/ReidMason/plex-ani-sync/internal/oidctest"
+	"github.com/ReidMason/plex-ani-sync/internal/adapters/identity/oidctest"
 )
 
 func TestProviderIsDiscoverable(t *testing.T) {

@@ -17,7 +17,7 @@ import (
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 
 	"github.com/ReidMason/plex-ani-sync/cmd/plex-ani-sync/server"
-	"github.com/ReidMason/plex-ani-sync/internal/loopbacktest"
+	"github.com/ReidMason/plex-ani-sync/internal/adapters/http/loopbacktest"
 )
 
 const templateDB = "app_template"

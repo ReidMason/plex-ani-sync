@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ReidMason/plex-ani-sync/internal/anilisttest"
-	"github.com/ReidMason/plex-ani-sync/internal/datasettest"
+	"github.com/ReidMason/plex-ani-sync/internal/adapters/http/anilisttest"
+	"github.com/ReidMason/plex-ani-sync/internal/adapters/http/datasettest"
 )
 
 type activityEvent struct {
