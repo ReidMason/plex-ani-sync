@@ -5,14 +5,13 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
-	"github.com/coreos/go-oidc/v3/oidc"
-	"golang.org/x/oauth2"
-
+	"github.com/ReidMason/plex-ani-sync/internal/identity"
 	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
 
@@ -25,9 +24,7 @@ const (
 )
 
 type auth struct {
-	oauth    *oauth2.Config
-	issuer   string
-	verifier *oidc.IDTokenVerifier
+	identity identity.Provider
 	db       store.Store
 	now      func() time.Time
 	logger   *slog.Logger
@@ -40,11 +37,11 @@ func (a *auth) register(mux *http.ServeMux) {
 }
 
 func (a *auth) login(w http.ResponseWriter, r *http.Request) {
-	state, nonce, verifier := randomID(), randomID(), oauth2.GenerateVerifier()
+	state, nonce, verifier := randomID(), randomID(), randomID()
 	loginState := secureCookie(loginCookie, strings.Join([]string{state, nonce, verifier}, "."), "/auth")
 	loginState.MaxAge = int(loginStateTTL.Seconds())
 	http.SetCookie(w, loginState)
-	http.Redirect(w, r, a.oauth.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), http.StatusFound)
+	http.Redirect(w, r, a.identity.AuthCodeURL(state, nonce, verifier), http.StatusFound)
 }
 
 func (a *auth) callback(w http.ResponseWriter, r *http.Request) {
@@ -64,29 +61,19 @@ func (a *auth) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token, err := a.oauth.Exchange(r.Context(), r.URL.Query().Get("code"), oauth2.VerifierOption(verifier))
-	if err != nil {
+	user, err := a.identity.Exchange(r.Context(), r.URL.Query().Get("code"), nonce, verifier)
+	if errors.Is(err, identity.ErrExchangeFailed) {
 		a.logger.Warn("code exchange failed", "error", err)
 		writeError(w, http.StatusBadGateway, codeSignInFailed)
 		return
 	}
-	rawID, _ := token.Extra("id_token").(string)
-	idToken, err := a.verifier.Verify(r.Context(), rawID)
-	if err != nil || idToken.Nonce != nonce {
+	if err != nil {
 		a.logger.Warn("id token rejected", "error", err)
 		writeError(w, http.StatusUnauthorized, codeSignInFailed)
 		return
 	}
-	var claims struct {
-		Name              string `json:"name"`
-		PreferredUsername string `json:"preferred_username"`
-	}
-	if err := idToken.Claims(&claims); err != nil {
-		writeError(w, http.StatusUnauthorized, codeSignInFailed)
-		return
-	}
 
-	userID, err := a.db.UpsertUser(r.Context(), a.issuer, idToken.Subject)
+	userID, err := a.db.UpsertUser(r.Context(), user.Issuer, user.Subject)
 	if err != nil {
 		internalError(w, a.logger, err)
 		return
@@ -96,7 +83,7 @@ func (a *auth) callback(w http.ResponseWriter, r *http.Request) {
 	if err := a.db.CreateSession(r.Context(), store.NewSession{
 		IDHash:      hashID(sessionID),
 		UserID:      userID,
-		DisplayName: firstNonEmpty(claims.Name, claims.PreferredUsername, idToken.Subject),
+		DisplayName: firstNonEmpty(user.Name, user.PreferredUsername, user.Subject),
 		ExpiresAt:   expires,
 	}); err != nil {
 		internalError(w, a.logger, err)

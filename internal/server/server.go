@@ -15,9 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/coreos/go-oidc/v3/oidc"
-	"golang.org/x/oauth2"
-
+	"github.com/ReidMason/plex-ani-sync/internal/adapters/identity"
 	"github.com/ReidMason/plex-ani-sync/internal/adapters/postgres"
 	"github.com/ReidMason/plex-ani-sync/internal/anilist"
 	"github.com/ReidMason/plex-ani-sync/internal/cache"
@@ -178,22 +176,17 @@ func startBackground(runCtx context.Context, stopRuns func(), clock Clock, sched
 }
 
 func newAuth(ctx context.Context, cfg Config, db store.Store) (*auth, error) {
-	discoverCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	provider, err := oidc.NewProvider(discoverCtx, cfg.Env.OIDCIssuerURL)
+	provider, err := identity.New(ctx, identity.Config{
+		IssuerURL:    cfg.Env.OIDCIssuerURL,
+		ClientID:     cfg.Env.OIDCClientID,
+		ClientSecret: cfg.Env.OIDCClientSecret,
+		RedirectURL:  cfg.Env.RedirectURI(),
+	})
 	if err != nil {
-		return nil, fmt.Errorf("OIDC discovery failed for OIDC_ISSUER_URL %q: %w", cfg.Env.OIDCIssuerURL, err)
+		return nil, err
 	}
 	return &auth{
-		oauth: &oauth2.Config{
-			ClientID:     cfg.Env.OIDCClientID,
-			ClientSecret: cfg.Env.OIDCClientSecret,
-			Endpoint:     provider.Endpoint(),
-			RedirectURL:  cfg.Env.RedirectURI(),
-			Scopes:       []string{oidc.ScopeOpenID, "profile"},
-		},
-		issuer:   cfg.Env.OIDCIssuerURL,
-		verifier: provider.Verifier(&oidc.Config{ClientID: cfg.Env.OIDCClientID}),
+		identity: provider,
 		db:       db,
 		now:      cfg.Clock.Now,
 		logger:   cfg.Logger,
