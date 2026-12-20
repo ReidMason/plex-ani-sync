@@ -7,8 +7,7 @@ import { AddServer } from "@/components/AddServer";
 import { AniListLink } from "@/components/AniListLink";
 import { Brand } from "@/components/Brand";
 import { PlexSignIn } from "@/components/PlexSignIn";
-import { ServerRow } from "@/components/ServerRow";
-import { Button, Card } from "@reidmason/ui";
+import { Button, Card, List, ListItem, ListItemBody, ListItemLeading, StatusDot } from "@reidmason/ui";
 import { refreshAll } from "@/refresh";
 
 const steps = ["Sign in to Plex", "Add a server", "Link AniList"];
@@ -79,11 +78,16 @@ export function SetupServers({ sources }: { sources: MediaSource[] }) {
   return (
     <SetupFrame step={2} title="Add your Plex server" description="Enter the address of a server your Plex account can access.">
       {sources.length > 0 && (
-        <ul className="mb-6 divide-y divide-border rounded-lg border border-border">
+        <List className="mb-6">
           {sources.map((s) => (
-            <ServerRow key={s.id} url={s.url} />
+            <ListItem key={s.id}>
+              <ListItemLeading>
+                <StatusDot variant="success" role="img" aria-label="Connected" />
+              </ListItemLeading>
+              <ListItemBody className="truncate font-mono text-sm">{s.url}</ListItemBody>
+            </ListItem>
           ))}
-        </ul>
+        </List>
       )}
       <AddServer onAdded={() => refreshAll(queryClient)} />
       <div className="mt-6 flex justify-end gap-2">

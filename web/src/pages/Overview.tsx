@@ -4,8 +4,7 @@ import { type MediaSource, type Me, useAniListStatus } from "@/api";
 import { AniListSetupNotice } from "@/components/AniListSetupNotice";
 import { ReSignInBanner } from "@/components/ReSignInBanner";
 import { SyncActivity } from "@/components/SyncActivity";
-import { ServerRow } from "@/components/ServerRow";
-import { Button, Card, PageHeader } from "@reidmason/ui";
+import { Button, Card, List, ListItem, ListItemBody, ListItemLeading, PageHeader, StatusDot } from "@reidmason/ui";
 
 export function Overview({ me, sources }: { me: Me; sources: MediaSource[] }) {
   const needsSignIn = me.plex?.needsReSignIn;
@@ -34,13 +33,16 @@ export function Overview({ me, sources }: { me: Me; sources: MediaSource[] }) {
           </Link>
         </Card>
       </div>
-      <Card className="mt-4 gap-0 py-0">
-        <ul className="divide-y divide-border">
-          {sources.map((s) => (
-            <ServerRow key={s.id} url={s.url} />
-          ))}
-        </ul>
-      </Card>
+      <List className="mt-4" empty="No media sources yet.">
+        {sources.map((s) => (
+          <ListItem key={s.id}>
+            <ListItemLeading>
+              <StatusDot variant={needsSignIn ? "warning" : "success"} role="img" aria-label={needsSignIn ? "Needs sign-in" : "Connected"} />
+            </ListItemLeading>
+            <ListItemBody className="truncate font-mono text-sm">{s.url}</ListItemBody>
+          </ListItem>
+        ))}
+      </List>
       <SyncActivity />
       <div className="mt-8 flex items-center justify-between gap-4 border-t border-border pt-6">
         <p className="text-sm text-muted-foreground">Changed accounts or servers? Walk through setup again.</p>

@@ -50,3 +50,38 @@ describe("app shell", () => {
     expect(api.requests.some((r) => r.method === "POST" && new URL(r.url).pathname === "/auth/logout")).toBe(true);
   });
 });
+
+describe("media sources", () => {
+  const me = { displayName: "Reid", version: "1.2.3", plex: { username: "reid", needsReSignIn: false } };
+
+  it("says so when there are no media sources", async () => {
+    await renderApp({ "GET /api/me": me, "GET /api/media-sources": [] }, "/media-sources");
+
+    expect(await screen.findByText("No media sources yet.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove" })).not.toBeInTheDocument();
+  });
+
+  it("lists each source with a connection status", async () => {
+    await renderApp(
+      {
+        "GET /api/me": me,
+        "GET /api/media-sources": [
+          { id: 1, url: "http://plex.local:32400", kind: "plex" },
+          { id: 2, url: "http://plex.other:32400", kind: "plex" },
+        ],
+        "GET /api/media-sources/1/libraries": [],
+        "GET /api/media-sources/2/libraries": [],
+      },
+      "/media-sources",
+    );
+
+    await screen.findByText("http://plex.local:32400");
+    const items = [
+      (await screen.findByText("http://plex.local:32400")).closest("li")!,
+      (await screen.findByText("http://plex.other:32400")).closest("li")!,
+    ];
+    expect(within(items[0]).getByText("http://plex.local:32400")).toBeInTheDocument();
+    expect(within(items[0]).getByRole("img", { name: "Connected" })).toBeInTheDocument();
+    expect(within(items[1]).getByText("http://plex.other:32400")).toBeInTheDocument();
+  });
+});
