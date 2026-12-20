@@ -14,6 +14,7 @@ import (
 
 	"github.com/ReidMason/plex-ani-sync/internal/anilist"
 	"github.com/ReidMason/plex-ani-sync/internal/auth"
+	"github.com/ReidMason/plex-ani-sync/internal/ids"
 	"github.com/ReidMason/plex-ani-sync/internal/secretbox"
 	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
@@ -135,14 +136,21 @@ func (s *Service) Token(ctx context.Context, userID int64) (string, error) {
 
 // NewState binds a random nonce and issue time to the Session, so a state issued to one Session is useless to another.
 func (s *Service) NewState(sessionID string) string {
-	payload := auth.RandomID() + "." + strconv.FormatInt(s.now().Unix(), 10)
+	payload := ids.Random() + "." + strconv.FormatInt(s.now().Unix(), 10)
 	return payload + "." + s.stateMAC(sessionID, payload)
+}
+
+// DeriveStateKey derives the key that signs AniList OAuth state from the app's encryption key.
+func DeriveStateKey(encryptionKey []byte) []byte {
+	mac := hmac.New(sha256.New, encryptionKey)
+	mac.Write([]byte("plex-ani-sync/anilist-oauth-state"))
+	return mac.Sum(nil)
 }
 
 func (s *Service) stateMAC(sessionID, payload string) string {
 	mac := hmac.New(sha256.New, s.stateKey)
 	mac.Write([]byte("anilist-state\x00"))
-	mac.Write(auth.HashID(sessionID))
+	mac.Write(ids.Hash(sessionID))
 	mac.Write([]byte(payload))
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }

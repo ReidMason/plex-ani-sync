@@ -18,7 +18,10 @@ import (
 
 const keyID = "test-key"
 
-type identity struct{ sub, name string }
+type identity struct {
+	sub, name string
+	malformed bool
+}
 
 type grant struct {
 	identity
@@ -42,7 +45,7 @@ func New(t *testing.T) *Provider {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &Provider{key: key, identity: identity{"default-sub", "Default User"}, codes: map[string]grant{}}
+	p := &Provider{key: key, identity: identity{sub: "default-sub", name: "Default User"}, codes: map[string]grant{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
@@ -71,7 +74,14 @@ func New(t *testing.T) *Provider {
 func (p *Provider) SignInAs(sub, name string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.identity = identity{sub, name}
+	p.identity = identity{sub: sub, name: name}
+}
+
+// SignInWithMalformedClaims makes later id tokens carry a name claim that cannot be decoded.
+func (p *Provider) SignInWithMalformedClaims(sub string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.identity = identity{sub: sub, malformed: true}
 }
 
 func (p *Provider) authorize(w http.ResponseWriter, r *http.Request) {
@@ -118,6 +128,10 @@ func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now()
+	var name any = g.name
+	if g.malformed {
+		name = 42
+	}
 	idToken, err := jwt.Signed(signer).Claims(map[string]any{
 		"iss":   p.URL,
 		"sub":   g.sub,
@@ -125,7 +139,7 @@ func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
 		"iat":   now.Unix(),
 		"exp":   now.Add(time.Hour).Unix(),
 		"nonce": g.nonce,
-		"name":  g.name,
+		"name":  name,
 	}).Serialize()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

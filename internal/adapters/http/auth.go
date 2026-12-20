@@ -8,6 +8,7 @@ import (
 
 	"github.com/ReidMason/plex-ani-sync/internal/auth"
 	"github.com/ReidMason/plex-ani-sync/internal/identity"
+	"github.com/ReidMason/plex-ani-sync/internal/ids"
 )
 
 const (
@@ -16,7 +17,7 @@ const (
 )
 
 func (h *handlers) login(w http.ResponseWriter, r *http.Request) {
-	state, nonce, verifier := auth.RandomID(), auth.RandomID(), auth.RandomID()
+	state, nonce, verifier := ids.Random(), ids.Random(), ids.Random()
 	loginState := secureCookie(loginCookie, strings.Join([]string{state, nonce, verifier}, "."), "/auth")
 	loginState.MaxAge = int(auth.LoginStateTTL.Seconds())
 	http.SetCookie(w, loginState)
@@ -44,6 +45,10 @@ func (h *handlers) callback(w http.ResponseWriter, r *http.Request) {
 	if errors.Is(err, identity.ErrExchangeFailed) {
 		h.Logger.Warn("code exchange failed", "error", err)
 		writeError(w, http.StatusBadGateway, codeSignInFailed)
+		return
+	}
+	if errors.Is(err, identity.ErrClaimsUnreadable) {
+		writeError(w, http.StatusUnauthorized, codeSignInFailed)
 		return
 	}
 	if err != nil {
