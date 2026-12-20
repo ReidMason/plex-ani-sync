@@ -2,7 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
 import { createPin, pollPin } from "@/api";
-import { Button } from "@/components/ui/button";
+import { Button } from "@reidmason/ui";
 
 const pollIntervalMs = 2000;
 

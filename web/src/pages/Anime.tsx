@@ -3,7 +3,7 @@ import { Fragment } from "react";
 
 import { type AnimeShow, useAnime } from "@/api";
 import { PageHeader } from "@/components/PageHeader";
-import { Card } from "@/components/ui/card";
+import { Card } from "@reidmason/ui";
 
 const statusLabels: Record<AnimeShow["status"], string> = {
   mapped: "Mapped",

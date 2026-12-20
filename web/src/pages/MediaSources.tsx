@@ -6,8 +6,7 @@ import { LibraryPicker } from "@/components/LibraryPicker";
 import { PageHeader } from "@/components/PageHeader";
 import { ReSignInBanner } from "@/components/ReSignInBanner";
 import { ServerRow } from "@/components/ServerRow";
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { Button, Card } from "@reidmason/ui";
 import { refreshAll } from "@/refresh";
 
 export function MediaSources({ me, sources }: { me: Me; sources: MediaSource[] }) {

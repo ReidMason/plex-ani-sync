@@ -6,8 +6,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { ReSignInBanner } from "@/components/ReSignInBanner";
 import { SyncActivity } from "@/components/SyncActivity";
 import { ServerRow } from "@/components/ServerRow";
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { Button, Card } from "@reidmason/ui";
 
 export function Overview({ me, sources }: { me: Me; sources: MediaSource[] }) {
   const needsSignIn = me.plex?.needsReSignIn;

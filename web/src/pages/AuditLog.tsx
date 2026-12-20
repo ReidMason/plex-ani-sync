@@ -1,7 +1,7 @@
 import { useAuditRecords } from "@/api";
 import { describeChanges } from "@/pages/auditChanges";
 import { PageHeader } from "@/components/PageHeader";
-import { Card } from "@/components/ui/card";
+import { Card } from "@reidmason/ui";
 
 const outcomeLabels = { succeeded: "Succeeded", failed: "Failed", not_attempted: "Not attempted" };
 

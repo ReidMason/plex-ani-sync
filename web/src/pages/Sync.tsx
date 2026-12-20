@@ -12,9 +12,7 @@ import {
   useStoredSyncPlan,
 } from "@/api";
 import { PageHeader } from "@/components/PageHeader";
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { Button, Card, Input } from "@reidmason/ui";
 
 type Change = SyncPlan["changes"][number];
 
@@ -321,7 +319,7 @@ export function Sync() {
             )}
           </div>
           <Button
-            variant={stored.data ? "outline" : "default"}
+            variant={stored.data ? "outline" : "primary"}
             disabled={sync.isPending || noAnimeLibraries}
             onClick={() => sync.mutate()}
           >

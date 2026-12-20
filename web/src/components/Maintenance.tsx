@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { type MaintenanceAction, runMaintenance } from "@/api";
-import { Button } from "@/components/ui/button";
+import { Button } from "@reidmason/ui";
 
 const actions: { action: MaintenanceAction; title: string; description: string; label: string; done: string }[] = [
   {

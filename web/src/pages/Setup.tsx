@@ -8,8 +8,7 @@ import { AniListLink } from "@/components/AniListLink";
 import { Brand } from "@/components/Brand";
 import { PlexSignIn } from "@/components/PlexSignIn";
 import { ServerRow } from "@/components/ServerRow";
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { Button, Card } from "@reidmason/ui";
 import { refreshAll } from "@/refresh";
 
 const steps = ["Sign in to Plex", "Add a server", "Link AniList"];

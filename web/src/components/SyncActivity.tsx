@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 
 import { type ActivityEvent, type StoredSyncPlan, useAuditRecords, useRunActivity, useSchedule, useStoredSyncPlan } from "@/api";
-import { Card } from "@/components/ui/card";
+import { Card } from "@reidmason/ui";
 
 const progressLabels: Record<string, string> = {
   started: "Starting",
