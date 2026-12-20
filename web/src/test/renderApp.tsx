@@ -9,7 +9,7 @@ import { type FakeRoutes, installFakeApi } from "@/test/fakeApi";
 export async function renderApp(routes: FakeRoutes, path = "/") {
   const api = installFakeApi(routes);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  await router.navigate({ to: path });
+  router.history.replace(path);
   render(
     <QueryClientProvider client={queryClient}>
       <App />

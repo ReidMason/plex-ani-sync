@@ -1,8 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
 
 import { type MaintenanceAction, runMaintenance } from "@/api";
-import { Button } from "@reidmason/ui";
+import { Button, ConfirmDialog, DialogTrigger } from "@reidmason/ui";
 
 const actions: { action: MaintenanceAction; title: string; description: string; label: string; done: string }[] = [
   {
@@ -37,13 +36,9 @@ const actions: { action: MaintenanceAction; title: string; description: string; 
 
 function MaintenanceRow({ action, title, description, label, done }: (typeof actions)[number]) {
   const queryClient = useQueryClient();
-  const [confirming, setConfirming] = useState(false);
   const run = useMutation({
     mutationFn: () => runMaintenance(action),
-    onSettled: () => {
-      setConfirming(false);
-      return queryClient.invalidateQueries();
-    },
+    onSettled: () => queryClient.invalidateQueries(),
   });
 
   return (
@@ -54,20 +49,21 @@ function MaintenanceRow({ action, title, description, label, done }: (typeof act
         {run.isError && <p className="text-sm text-destructive">{run.error.message}</p>}
         {run.isSuccess && <p className="text-sm text-muted-foreground">{done}</p>}
       </div>
-      {confirming ? (
-        <div className="flex shrink-0 gap-2">
-          <Button size="sm" variant="outline" disabled={run.isPending} onClick={() => setConfirming(false)}>
-            Cancel
-          </Button>
-          <Button size="sm" variant="destructive" disabled={run.isPending} onClick={() => run.mutate()}>
-            {run.isPending ? "Working…" : "Confirm"}
-          </Button>
-        </div>
-      ) : (
-        <Button size="sm" variant="outline" className="shrink-0 border-destructive/50 text-destructive hover:bg-destructive/10" onClick={() => { run.reset(); setConfirming(true); }}>
-          {label}
-        </Button>
-      )}
+      <ConfirmDialog
+        tone="destructive"
+        title={`${label}?`}
+        description={description}
+        confirmLabel="Confirm"
+        onOpenChange={(open) => open && run.reset()}
+        onConfirm={() => run.mutateAsync().catch(() => {})}
+        trigger={
+          <DialogTrigger asChild>
+            <Button size="sm" variant="outline" className="shrink-0 border-destructive/50 text-destructive hover:bg-destructive/10">
+              {label}
+            </Button>
+          </DialogTrigger>
+        }
+      />
     </div>
   );
 }
