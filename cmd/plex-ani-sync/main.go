@@ -10,8 +10,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ReidMason/plex-ani-sync/cmd/plex-ani-sync/server"
 	"github.com/ReidMason/plex-ani-sync/internal/config"
-	"github.com/ReidMason/plex-ani-sync/internal/server"
 	"github.com/ReidMason/plex-ani-sync/web"
 )
 
