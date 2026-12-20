@@ -71,6 +71,22 @@ func TestExchangeRejectsNonceMismatch(t *testing.T) {
 	}
 }
 
+func TestExchangeReportsUnreadableClaimsDistinctly(t *testing.T) {
+	t.Parallel()
+	fake := oidctest.New(t)
+	fake.SignInWithMalformedClaims("sub-1")
+	p := newProvider(t, fake)
+
+	code := authorise(t, p, "nonce-1", "verifier-1")
+	_, err := p.Exchange(context.Background(), code, "nonce-1", "verifier-1")
+	if !errors.Is(err, coreidentity.ErrClaimsUnreadable) {
+		t.Errorf("err = %v, want ErrClaimsUnreadable", err)
+	}
+	if errors.Is(err, coreidentity.ErrRejected) {
+		t.Errorf("err = %v, must not be ErrRejected", err)
+	}
+}
+
 func TestExchangeFailsOnUnknownCode(t *testing.T) {
 	t.Parallel()
 	p := newProvider(t, oidctest.New(t))

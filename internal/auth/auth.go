@@ -3,20 +3,17 @@ package auth
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
 	"log/slog"
 	"time"
 
 	"github.com/ReidMason/plex-ani-sync/internal/identity"
+	"github.com/ReidMason/plex-ani-sync/internal/ids"
 	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
 
 const (
-	SessionTTL     = 30 * 24 * time.Hour
-	LoginStateTTL  = 10 * time.Minute
-	randomIDLength = 32
+	SessionTTL    = 30 * 24 * time.Hour
+	LoginStateTTL = 10 * time.Minute
 )
 
 type Service struct {
@@ -40,7 +37,7 @@ func (s *Service) AuthCodeURL(state, nonce, verifier string) string {
 	return s.identity.AuthCodeURL(state, nonce, verifier)
 }
 
-// Exchange returns identity.ErrExchangeFailed or identity.ErrRejected (wrapped) on failure.
+// Exchange returns identity.ErrExchangeFailed, identity.ErrRejected or identity.ErrClaimsUnreadable (wrapped) on failure.
 func (s *Service) Exchange(ctx context.Context, code, nonce, verifier string) (identity.User, error) {
 	return s.identity.Exchange(ctx, code, nonce, verifier)
 }
@@ -50,10 +47,10 @@ func (s *Service) StartSession(ctx context.Context, user identity.User) (Session
 	if err != nil {
 		return Session{}, err
 	}
-	id := RandomID()
+	id := ids.Random()
 	expires := s.now().Add(SessionTTL)
 	if err := s.db.CreateSession(ctx, store.NewSession{
-		IDHash:      HashID(id),
+		IDHash:      ids.Hash(id),
 		UserID:      userID,
 		DisplayName: firstNonEmpty(user.Name, user.PreferredUsername, user.Subject),
 		ExpiresAt:   expires,
@@ -66,7 +63,7 @@ func (s *Service) StartSession(ctx context.Context, user identity.User) (Session
 
 func (s *Service) EndSession(ctx context.Context, sessionID string) error {
 	if sessionID != "" {
-		if err := s.db.RevokeSession(ctx, HashID(sessionID)); err != nil {
+		if err := s.db.RevokeSession(ctx, ids.Hash(sessionID)); err != nil {
 			return err
 		}
 	}
@@ -76,20 +73,7 @@ func (s *Service) EndSession(ctx context.Context, sessionID string) error {
 
 // Authenticate fails when the session is unknown or expired.
 func (s *Service) Authenticate(ctx context.Context, sessionID string) (store.SessionUser, error) {
-	return s.db.SessionUser(ctx, HashID(sessionID), s.now())
-}
-
-func RandomID() string {
-	b := make([]byte, randomIDLength)
-	if _, err := rand.Read(b); err != nil {
-		panic(err)
-	}
-	return base64.RawURLEncoding.EncodeToString(b)
-}
-
-func HashID(id string) []byte {
-	sum := sha256.Sum256([]byte(id))
-	return sum[:]
+	return s.db.SessionUser(ctx, ids.Hash(sessionID), s.now())
 }
 
 func firstNonEmpty(vals ...string) string {

@@ -70,7 +70,7 @@ func (p *provider) Exchange(ctx context.Context, code, nonce, verifier string) (
 		PreferredUsername string `json:"preferred_username"`
 	}
 	if err := idToken.Claims(&claims); err != nil {
-		return coreidentity.User{}, fmt.Errorf("%w: %w", coreidentity.ErrRejected, err)
+		return coreidentity.User{}, fmt.Errorf("%w: %w", coreidentity.ErrClaimsUnreadable, err)
 	}
 	return coreidentity.User{Issuer: p.issuer, Subject: idToken.Subject, Name: claims.Name, PreferredUsername: claims.PreferredUsername}, nil
 }

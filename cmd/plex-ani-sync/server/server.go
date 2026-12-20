@@ -4,8 +4,6 @@ package server
 import (
 	"cmp"
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -32,28 +30,20 @@ import (
 type Clock = syncing.Clock
 
 type Config struct {
-	// Version is shown to signed-in users; it defaults to "dev".
 	Version      string
 	Env          config.Config
 	Assets       fs.FS
 	Logger       *slog.Logger
 	ExternalURLs ExternalURLs
 	// CustomMappings replaces the embedded Custom Mappings, for tests.
-	CustomMappings []mappings.Mapping
-	// DatasetRefreshInterval is how often the mapping datasets are re-downloaded; it defaults to 24 hours.
+	CustomMappings         []mappings.Mapping
 	DatasetRefreshInterval time.Duration
-	// AniListPollInterval is how often the AniList worker rechecks its queue; it defaults to 1 second.
-	AniListPollInterval time.Duration
-	// Cache stores shows pulled from media sources; it defaults to an in-memory cache.
-	Cache cache.Cache
-	// ShowsTTL is how long a library's shows are cached; it defaults to 5 minutes.
-	ShowsTTL time.Duration
-	// AniListListTTL is how long a User's AniList list is cached; it defaults to 5 minutes.
-	AniListListTTL time.Duration
-	// Clock drives sessions, caches and dataset refresh; it defaults to the real clock.
-	Clock Clock
-	// UsernameTTL is how long a plex.tv username is cached; it defaults to 5 minutes.
-	UsernameTTL time.Duration
+	AniListPollInterval    time.Duration
+	Cache                  cache.Cache
+	ShowsTTL               time.Duration
+	AniListListTTL         time.Duration
+	Clock                  Clock
+	UsernameTTL            time.Duration
 }
 
 // ExternalURLs locate the external services the app calls; all are required.
@@ -104,6 +94,12 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	opened := false
+	defer func() {
+		if !opened {
+			db.Close()
+		}
+	}()
 	provider, err := identity.New(ctx, identity.Config{
 		IssuerURL:    cfg.Env.OIDCIssuerURL,
 		ClientID:     cfg.Env.OIDCClientID,
@@ -111,17 +107,14 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 		RedirectURL:  cfg.Env.RedirectURI(),
 	})
 	if err != nil {
-		db.Close()
 		return nil, nil, err
 	}
 	box, err := secretbox.New(cfg.Env.EncryptionKey)
 	if err != nil {
-		db.Close()
 		return nil, nil, err
 	}
 	clientID, err := plexaccount.LoadClientIdentifier(ctx, db)
 	if err != nil {
-		db.Close()
 		return nil, nil, fmt.Errorf("load plex client identifier: %w", err)
 	}
 
@@ -142,9 +135,7 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 	trackerOptions := trackers.Options{Client: aniListClient, Box: box, Store: db, Logger: cfg.Logger, Now: cfg.Clock.Now}
 	if cfg.Env.AniListAuthorisationAvailable() {
 		trackerOptions.OAuth = &anilist.OAuth{BaseURL: cfg.ExternalURLs.AniListOAuth, ClientID: cfg.Env.AniListClientID, RedirectURI: cfg.Env.AniListRedirectURI(), Exchanger: httpadapter.NewAniListOAuth(cfg.ExternalURLs.AniListOAuth, cfg.Env.AniListClientID, cfg.Env.AniListClientSecret, cfg.Env.AniListRedirectURI())}
-		stateKey := hmac.New(sha256.New, cfg.Env.EncryptionKey)
-		stateKey.Write([]byte("plex-ani-sync/anilist-oauth-state"))
-		trackerOptions.StateKey = stateKey.Sum(nil)
+		trackerOptions.StateKey = trackers.DeriveStateKey(cfg.Env.EncryptionKey)
 	}
 	trackerService := trackers.New(trackerOptions)
 
@@ -165,7 +156,6 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 		AniListListTTL:         cfg.AniListListTTL,
 	})
 	if err != nil {
-		db.Close()
 		return nil, nil, err
 	}
 	handler := httpadapter.NewHandler(httpadapter.Deps{
@@ -177,6 +167,7 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 		Assets:   cfg.Assets,
 		Logger:   cfg.Logger,
 	})
+	opened = true
 	return handler, func() {
 		syncService.Close()
 		db.Close()
