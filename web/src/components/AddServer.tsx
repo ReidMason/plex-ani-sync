@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { type DiscoveredServer, type ServerConnection, addMediaSource, removeMediaSource, useDiscoveredServers } from "@/api";
-import { Alert, Button, Field, Input, InlineCode, List, ListItem, ListItemBody, ListItemTrailing, Text } from "@reidmason/ui";
+import { Alert, Button, Field, Input, InlineCode, List, ListItem, ListItemBody, ListItemTrailing, Text, Tooltip } from "@reidmason/ui";
 
 export function AddServer({ onAdded }: { onAdded: () => void }) {
   const [url, setUrl] = useState("");
@@ -70,6 +70,13 @@ export function AddServer({ onAdded }: { onAdded: () => void }) {
     </div>
   );
 }
+
+const unreachableHelp = (
+  <>
+    Set "Custom server access URLs" in the server's Plex network settings to <InlineCode>http://&lt;server-lan-ip&gt;:32400</InlineCode>, or add it by
+    address.
+  </>
+);
 
 function sameAddress(a: string, b: string) {
   return a.replace(/\/+$/, "") === b.replace(/\/+$/, "");
@@ -157,13 +164,9 @@ function ServerOption({
         </span>
         {selected && server.mediaSourceUrl && <span className="font-mono text-xs break-all">{server.mediaSourceUrl}</span>}
         {state.kind === "unreachable" && (
-          <>
-            <span>Not reachable from here</span>
-            <Text as="span" size="xs" tone="muted">
-              Set "Custom server access URLs" under Network in the server's Plex settings to{" "}
-              <InlineCode>http://&lt;server-lan-ip&gt;:32400</InlineCode>, or add it by address.
-            </Text>
-          </>
+          <Tooltip content={unreachableHelp}>
+            <span tabIndex={0}>Not reachable from here</span>
+          </Tooltip>
         )}
       </ListItemBody>
       {canChooseAddress && (

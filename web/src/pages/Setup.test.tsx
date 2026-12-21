@@ -1,4 +1,5 @@
 import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import { fakeMe } from "@/test/fakeApi";
@@ -78,7 +79,8 @@ describe("setup: choose your server", () => {
 
     const row = (await screen.findByText("Living room")).closest("li")!;
     expect(within(row).getByText(/Not reachable from here/)).toBeInTheDocument();
-    expect(within(row).getByText(/Custom server access URLs/)).toBeInTheDocument();
+    await userEvent.hover(within(row).getByText(/Not reachable from here/));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(/Custom server access URLs/);
     expect(screen.queryByRole("button", { name: "Why is a server not reachable?" })).not.toBeInTheDocument();
   });
 
