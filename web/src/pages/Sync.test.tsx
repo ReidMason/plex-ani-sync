@@ -1,0 +1,120 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import { renderApp } from "@/test/renderApp";
+
+const change = (anilistId: number, title: string, current: { status: string; progress: number } | null = null) => ({
+  anilistId,
+  seasons: [1],
+  title,
+  current,
+  proposed: { status: "CURRENT", progress: 3 },
+  reason: "",
+});
+
+const plan = {
+  changes: [change(1, "Frieren"), change(2, "Bleach"), change(3, "Naruto", { status: "PLANNING", progress: 0 })],
+  skipped: [{ title: "Mystery Show", status: "unmapped", reason: "No mapping found" }],
+  computedAt: new Date().toISOString(),
+  trigger: "manual",
+  outcome: "succeeded",
+  mode: "daily",
+  written: 0,
+  failed: [],
+};
+
+const routes = {
+  "GET /api/sync/plan": plan,
+  "GET /api/trackers/anilist": { username: "reid", authorised: true, authorisationAvailable: true, previousUsername: null },
+  "GET /api/media-sources/1/libraries": [{ key: "1", title: "Anime", selected: true }],
+};
+
+const synced = (...ids: number[]) => ({ results: ids.map((anilistId) => ({ anilistId, result: "synced" })) });
+
+async function openSync(applyResponses: unknown[] = []) {
+  const app = await renderApp({ ...routes, "POST /api/sync/apply": () => applyResponses.shift() }, "/sync");
+  await screen.findByText("Frieren");
+  return app;
+}
+
+const appliedIds = async (api: Awaited<ReturnType<typeof openSync>>["api"]) =>
+  (await api.requestsTo("POST", "/api/sync/apply")[0].json()).items.map((i: { anilistId: number }) => i.anilistId);
+
+describe("Sync page selection", () => {
+  it("shows the selected count in the bulk header and offers Sync selected only once something is picked", async () => {
+    const { user } = await openSync();
+    const bulk = screen.getByRole("region", { name: "Bulk actions" });
+    expect(within(bulk).queryByRole("button", { name: /Sync selected/ })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("checkbox", { name: "Select Frieren" }));
+
+    expect(within(bulk).getByRole("status")).toHaveTextContent("1 selected");
+    expect(within(bulk).getByRole("button", { name: "Sync selected" })).toBeEnabled();
+  });
+
+  it("selects every visible change with select all and clears again", async () => {
+    const { user } = await openSync();
+    const bulk = screen.getByRole("region", { name: "Bulk actions" });
+
+    await user.click(within(bulk).getByRole("checkbox", { name: "Select all" }));
+    expect(within(bulk).getByRole("status")).toHaveTextContent("3 selected");
+
+    await user.click(within(bulk).getByRole("button", { name: "Clear selection" }));
+    expect(within(bulk).getByRole("status")).toHaveTextContent("Select all");
+    expect(screen.getByRole("checkbox", { name: "Select Frieren" })).not.toBeChecked();
+  });
+
+  it("limits select all to changes matching the search", async () => {
+    const { api, user } = await openSync([synced(2)]);
+    await user.type(screen.getByRole("searchbox", { name: "Search shows" }), "blea");
+
+    const bulk = screen.getByRole("region", { name: "Bulk actions" });
+    await user.click(within(bulk).getByRole("checkbox", { name: "Select all" }));
+    expect(within(bulk).getByRole("status")).toHaveTextContent("1 selected");
+
+    await user.click(within(bulk).getByRole("button", { name: "Sync selected" }));
+    await waitFor(() => expect(api.requestsTo("POST", "/api/sync/apply")).toHaveLength(1));
+    expect(await appliedIds(api)).toEqual([2]);
+  });
+
+  it("selects a row by clicking it and syncs only the selection", async () => {
+    const { api, user } = await openSync([synced(2, 3)]);
+    await user.click(screen.getByText("Naruto"));
+    await user.click(screen.getByRole("checkbox", { name: "Select Bleach" }));
+
+    await user.click(screen.getByRole("button", { name: "Sync selected" }));
+
+    await waitFor(() => expect(api.requestsTo("POST", "/api/sync/apply")).toHaveLength(1));
+    expect(await appliedIds(api)).toEqual([2, 3]);
+    await waitFor(() => expect(screen.queryByText("Bleach")).not.toBeInTheDocument());
+    expect(screen.getByText("Frieren")).toBeInTheDocument();
+  });
+
+  it("syncs a single row and all changes", async () => {
+    const { api, user } = await openSync([synced(1), synced(2, 3)]);
+    const row = screen.getByText("Frieren").closest("li")!;
+    await user.click(within(row).getByRole("button", { name: "Sync" }));
+    await waitFor(() => expect(screen.queryByText("Frieren")).not.toBeInTheDocument());
+    expect(await appliedIds(api)).toEqual([1]);
+
+    await user.click(screen.getByRole("button", { name: "Sync all (2)" }));
+    await waitFor(() => expect(api.requestsTo("POST", "/api/sync/apply")).toHaveLength(2));
+    expect(await api.requestsTo("POST", "/api/sync/apply")[1].json()).toMatchObject({ items: [{ anilistId: 2 }, { anilistId: 3 }] });
+  });
+
+  it("keeps a failed change listed and deselected with an alert", async () => {
+    const { user } = await openSync([{ results: [{ anilistId: 1, result: "failed", reason: "boom" }] }]);
+    await user.click(screen.getByRole("checkbox", { name: "Select Frieren" }));
+    await user.click(screen.getByRole("button", { name: "Sync selected" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Failed: boom");
+    expect(screen.getByRole("checkbox", { name: "Select Frieren" })).not.toBeChecked();
+  });
+
+  it("lists skipped shows inside a collapsible", async () => {
+    const { user } = await openSync();
+    expect(screen.queryByText("No mapping found")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Skipped \(1\)/ }));
+    expect(await screen.findByText("No mapping found")).toBeVisible();
+  });
+});
