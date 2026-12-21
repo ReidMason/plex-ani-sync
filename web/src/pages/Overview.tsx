@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 
 import { type MediaSource, type Me, useAniListStatus } from "@/api";
+import { AppLink } from "@/components/AppLink";
 import { AniListSetupNotice } from "@/components/AniListSetupNotice";
 import { ReSignInBanner } from "@/components/ReSignInBanner";
 import { SyncActivity, SyncStatus } from "@/components/SyncActivity";
@@ -23,7 +24,7 @@ export function Overview({ me, sources }: { me: Me; sources: MediaSource[] }) {
   const aniList = useAniListStatus().data;
   return (
     <>
-      <PageHeader title="Overview" description="Where your watch history comes from." />
+      <PageHeader title="Overview" description="Sync status, recent changes and connected Plex servers." />
       <ReSignInBanner me={me} />
       {aniList && !aniList.authorisationAvailable && <AniListSetupNotice />}
       <SyncStatus />
@@ -33,9 +34,7 @@ export function Overview({ me, sources }: { me: Me; sources: MediaSource[] }) {
             <Heading level={2} size={4}>
               Plex
             </Heading>
-            <Link to="/media-sources" className="text-sm text-primary hover:underline">
-              Manage servers
-            </Link>
+            <AppLink to="/media-sources">Manage servers</AppLink>
           </div>
           <Text size="sm" className="flex items-center gap-2">
             <StatusDot

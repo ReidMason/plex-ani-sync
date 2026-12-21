@@ -1,7 +1,8 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 
+import { AppLink } from "@/components/AppLink";
+import { Time } from "@/components/Time";
 import {
   type ApplyResult,
   type SyncPlan,
@@ -27,6 +28,9 @@ import {
   ListItem,
   PageHeader,
   SearchInput,
+  Text,
+  TextLink,
+  toast,
   useBulkSelection,
 } from "@reidmason/ui";
 
@@ -41,19 +45,6 @@ function seasonLabel({ seasons, runs }: Pick<Change, "seasons" | "runs">) {
       return `${name(r.season)} ep ${r.first === r.last ? r.first : `${r.first}–${r.last}`}`;
     })
     .join(", ");
-}
-
-function relativeTime(date: Date) {
-  const seconds = Math.round((date.getTime() - Date.now()) / 1000);
-  const formatter = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
-  for (const [unit, size] of [
-    ["day", 86400],
-    ["hour", 3600],
-    ["minute", 60],
-  ] as const) {
-    if (Math.abs(seconds) >= size) return formatter.format(Math.round(seconds / size), unit);
-  }
-  return "just now";
 }
 
 const statusLabels: Record<string, string> = {
@@ -83,6 +74,10 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
     onSuccess: ({ results, until }) => {
       setOutcomes((prev) => ({ ...prev, ...Object.fromEntries(results.map((r) => [r.anilistId, r])) }));
       setRetryAt(until ? new Date(until) : null);
+      const synced = results.filter((r) => r.result === "synced").length;
+      const failed = results.filter((r) => r.result === "failed").length;
+      if (synced > 0) toast.success(`Synced ${synced} ${synced === 1 ? "change" : "changes"} to AniList`);
+      if (failed > 0) toast.error(`${failed} ${failed === 1 ? "change" : "changes"} failed to sync`);
       for (const r of results) {
         if (r.result !== "not_attempted" && selection.isSelected(String(r.anilistId))) selection.toggle(String(r.anilistId));
       }
@@ -128,10 +123,10 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
           {statuses.length > 1 && (
             <>
               <span aria-hidden className="mx-1 h-4 border-l border-border" />
-              <ChipGroup type="single" aria-label="Status" value={status ?? undefined} onValueChange={(value) => setStatus(value ?? null)}>
+              <ChipGroup type="single" aria-label="New status" value={status ?? undefined} onValueChange={(value) => setStatus(value ?? null)}>
                 {statuses.map((st) => (
                   <Chip key={st} value={st}>
-                    Becomes {(statusLabels[st] ?? st).toLowerCase()}
+                    {statusLabels[st] ?? st}
                   </Chip>
                 ))}
               </ChipGroup>
@@ -150,14 +145,14 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
         </div>
         {needsAuthorisation && (
           <Alert variant="warning">
-            Syncing is disabled until you <a href="/auth/anilist/start?return=settings">authorise AniList</a>.
+            Syncing is disabled until you <TextLink href="/auth/anilist/start?return=settings">authorise AniList</TextLink>.
           </Alert>
         )}
         {error && <Alert variant="destructive">{error}</Alert>}
         {changes.length === 0 ? (
-          <p className="text-muted-foreground">
+          <Text tone="muted">
             {filtered ? "No changes match your search or filters." : "Nothing to change. AniList already matches Plex."}
-          </p>
+          </Text>
         ) : (
           <List
             header={
@@ -185,20 +180,15 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
                   selectLabel={`Select ${c.title}`}
                 >
                   <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                    <p className="font-medium">
+                    <Text className="font-medium">
                       {c.title}
-                      <span className="font-normal text-muted-foreground">
+                      <Text as="span" tone="muted" className="font-normal">
                         {" · "}
-                        <a
-                          href={`https://anilist.co/anime/${c.anilistId}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="hover:text-primary hover:underline"
-                        >
+                        <TextLink href={`https://anilist.co/anime/${c.anilistId}`} target="_blank" rel="noreferrer">
                           {seasonLabel(c)} ↗
-                        </a>
-                      </span>
-                    </p>
+                        </TextLink>
+                      </Text>
+                    </Text>
                     <p className="flex flex-wrap items-center gap-2">
                       <State state={c.current} />
                       <span aria-hidden className="text-muted-foreground">
@@ -230,7 +220,7 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
             <List>
               {skipped.map((s, i) => (
                 <ListItem key={`${s.title}-${i}`} className="flex-col items-start gap-1">
-                  <p className="font-medium">{s.title}</p>
+                  <Text className="font-medium">{s.title}</Text>
                   <Alert variant="destructive">{s.reason}</Alert>
                 </ListItem>
               ))}
@@ -244,7 +234,11 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
 
 export function Sync() {
   const queryClient = useQueryClient();
-  const sync = useMutation({ mutationFn: syncNow, onSuccess: () => queryClient.invalidateQueries({ queryKey: ["sync-plan"] }) });
+  const sync = useMutation({ mutationFn: syncNow, onSuccess: () => {
+      toast.success("Sync plan built");
+      return queryClient.invalidateQueries({ queryKey: ["sync-plan"] });
+    },
+  });
   const stored = useStoredSyncPlan();
   const status = useAniListStatus();
   const hasAnimeLibraries = useHasAnimeLibraries();
@@ -256,15 +250,15 @@ export function Sync() {
       <Card className="mb-6 gap-3 p-4">
         <div className="flex items-center justify-between gap-4">
           <div className="flex flex-col gap-0.5">
-            <Heading level={2} size={3}>Sync plan</Heading>
+            <Heading level={2} size={3}>Plan</Heading>
             {stored.data ? (
-              <p className="text-sm text-muted-foreground" title={new Date(stored.data.computedAt).toLocaleString()}>
-                Built {relativeTime(new Date(stored.data.computedAt))} · {stored.data.trigger} · {stored.data.changes.length} to
-                change, {stored.data.skipped.length} skipped
-              </p>
+              <Text tone="muted">
+                Built <Time value={stored.data.computedAt} /> · {stored.data.trigger} · {stored.data.changes.length} to change,{" "}
+                {stored.data.skipped.length} skipped
+              </Text>
             ) : (
               stored.isSuccess && (
-                <p className="text-sm text-muted-foreground">No plan yet. Build one to see what would change on AniList.</p>
+                <Text tone="muted">No plan yet. Build one to see what would change on AniList.</Text>
               )
             )}
           </div>
@@ -280,18 +274,18 @@ export function Sync() {
         {noAnimeLibraries ? (
           <Alert variant="warning">
             No Plex libraries are marked as anime, so there is nothing to plan.{" "}
-            <Link to="/media-sources">Choose anime libraries</Link>
+            <AppLink to="/media-sources">Choose anime libraries</AppLink>
           </Alert>
         ) : (
-          <p className="text-xs text-muted-foreground">
+          <Text size="xs" tone="muted">
             Building a plan only reads AniList. Nothing is written until you sync a change below.
-          </p>
+          </Text>
         )}
       </Card>
       {stored.data?.notice === "not_authorised" && (
         <Alert variant="warning" className="mb-4">
           The last scheduled sync could not write to AniList because it is not authorised, so it only refreshed this preview.{" "}
-          <Link to="/settings">Authorise AniList</Link>
+          <AppLink to="/settings">Authorise AniList</AppLink>
         </Alert>
       )}
       {stored.data && (stored.data.written > 0 || stored.data.failed.length > 0) && (

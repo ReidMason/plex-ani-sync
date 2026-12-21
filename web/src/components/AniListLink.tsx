@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 
 import { linkAniList, unlinkAniList, useAniListStatus } from "@/api";
 import { AniListSetupNotice } from "@/components/AniListSetupNotice";
-import { Alert, Button, Field, Input } from "@reidmason/ui";
+import { Alert, Button, Field, Input, TextLink } from "@reidmason/ui";
 
 const outcomeMessages: Record<string, string> = {
   denied: "AniList authorisation was denied. Your Tracker is unchanged",
@@ -44,9 +44,9 @@ export function AniListLink({ returnTo }: { returnTo: "setup" | "settings" }) {
   const revokeHint = (
     <p className="text-xs text-muted-foreground">
       To also revoke access on AniList, visit{" "}
-      <a className="underline" href="https://anilist.co/settings/apps" target="_blank" rel="noreferrer">
+      <TextLink href="https://anilist.co/settings/apps" target="_blank" rel="noreferrer">
         anilist.co/settings/apps
-      </a>
+      </TextLink>
       .
     </p>
   );

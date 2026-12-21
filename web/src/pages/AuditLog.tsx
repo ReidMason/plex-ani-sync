@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { type AuditRecord, useAuditRecords } from "@/api";
+import { Time } from "@/components/Time";
 import { describeChanges } from "@/pages/auditChanges";
 import {
   Alert,
@@ -86,7 +87,7 @@ export function AuditLog() {
             )}
             {sorted(records.data).map((r) => (
               <TableRow key={r.id}>
-                <TableCell className="whitespace-nowrap">{new Date(r.createdAt).toLocaleString()}</TableCell>
+                <TableCell className="whitespace-nowrap"><Time value={r.createdAt} /></TableCell>
                 <TableCell>
                   <span className="font-medium">{r.title || `AniList #${r.anilistId}`}</span>
                   <Text as="span" tone="muted">

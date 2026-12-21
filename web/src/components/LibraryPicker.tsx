@@ -1,4 +1,4 @@
-import { Alert, Checkbox, Text } from "@reidmason/ui";
+import { Alert, Checkbox, Spinner, Text } from "@reidmason/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { setAnimeLibraries, useLibraries } from "@/api";
@@ -18,8 +18,9 @@ export function LibraryPicker({ mediaSourceId }: { mediaSourceId: number }) {
 
   if (libraries.isPending)
     return (
-      <Text size="sm" tone="muted">
-        Loading libraries
+      <Text size="sm" tone="muted" className="flex items-center gap-2">
+        <Spinner label="Loading libraries" />
+        Loading libraries…
       </Text>
     );
   if (libraries.isError) return <Alert variant="destructive">{libraries.error.message}</Alert>;

@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { type MaintenanceAction, runMaintenance } from "@/api";
-import { Alert, Button, Card, CardDescription, CardHeader, CardRow, CardTitle, ConfirmDialog, DialogTrigger, Heading, Text } from "@reidmason/ui";
+import { Button, Card, CardDescription, CardHeader, CardRow, CardTitle, ConfirmDialog, DialogTrigger, Heading, Text, toast } from "@reidmason/ui";
 
 const actions: {
   action: MaintenanceAction;
@@ -16,28 +16,28 @@ const actions: {
     description:
       "Episode totals and titles are kept for 24 hours. Clearing them refetches everything on the next sync, which is slower for a large library.",
     label: "Clear metadata",
-    done: "Cleared",
+    done: "AniList metadata cleared",
   },
   {
     action: "sync-caches",
     title: "Plex shows and AniList list",
     description: "Both are kept for 5 minutes. Clearing them makes the next sync read your Plex libraries and AniList list again.",
     label: "Clear caches",
-    done: "Cleared",
+    done: "Plex shows and AniList list cleared",
   },
   {
     action: "mapping-dataset",
     title: "Mapping dataset",
     description: "Refreshed automatically every 24 hours. Download it again now and wait for it to apply.",
     label: "Refresh now",
-    done: "Refreshed",
+    done: "Mapping dataset refreshed",
   },
   {
     action: "sync-plan",
-    title: "Sync plan",
+    title: "Stored sync plan",
     description: "Deletes your latest sync plan. Run a sync to compute a new one.",
     label: "Clear plan",
-    done: "Cleared",
+    done: "Sync plan cleared",
   },
 ];
 
@@ -45,6 +45,8 @@ function MaintenanceRow({ action, title, description, label, done }: (typeof act
   const queryClient = useQueryClient();
   const run = useMutation({
     mutationFn: () => runMaintenance(action),
+    onSuccess: () => toast.success(done),
+    onError: (error) => toast.error(error.message),
     onSettled: () => queryClient.invalidateQueries(),
   });
 
@@ -57,12 +59,6 @@ function MaintenanceRow({ action, title, description, label, done }: (typeof act
         <Text size="sm" tone="muted">
           {description}
         </Text>
-        {run.isError && <Alert variant="destructive">{run.error.message}</Alert>}
-        {run.isSuccess && (
-          <Text size="sm" tone="muted">
-            {done}
-          </Text>
-        )}
       </div>
       <ConfirmDialog
         tone="destructive"
@@ -70,7 +66,7 @@ function MaintenanceRow({ action, title, description, label, done }: (typeof act
         description={description}
         confirmLabel="Confirm"
         onOpenChange={(open) => open && run.reset()}
-        // the failure is shown through run.error; confirming must not throw
+        // the failure is reported by the error toast; confirming must not throw
         onConfirm={() => run.mutateAsync().catch(() => {})}
         trigger={
           <DialogTrigger asChild>

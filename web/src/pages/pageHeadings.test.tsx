@@ -7,7 +7,7 @@ const pages = [
   {
     path: "/",
     title: "Overview",
-    description: "Where your watch history comes from.",
+    description: "Sync status, recent changes and connected Plex servers.",
   },
   {
     path: "/sync",

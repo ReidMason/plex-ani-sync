@@ -37,6 +37,17 @@ describe("audit log", () => {
     expect(within(screen.getByText("Cowboy Bebop").closest("tr")!).getByText("Not attempted")).toBeInTheDocument();
   });
 
+  it("shows the absolute time in a tooltip on the relative time", async () => {
+    const { user } = await renderApp({ "GET /api/audit-records": records }, "/audit");
+
+    const row = (await screen.findByText("Bleach")).closest("tr")!;
+    const time = row.querySelector("time")!;
+    expect(time).toHaveAttribute("datetime", "2025-03-02T10:00:00Z");
+    await user.hover(time);
+
+    expect((await screen.findAllByText(new Date("2025-03-02T10:00:00Z").toLocaleString())).length).toBeGreaterThan(0);
+  });
+
   it("marks failed outcomes with a destructive badge", async () => {
     await renderApp({ "GET /api/audit-records": records }, "/audit");
 

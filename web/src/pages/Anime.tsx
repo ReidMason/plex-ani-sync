@@ -1,4 +1,4 @@
-import { Link } from "@tanstack/react-router";
+import { AppLink } from "@/components/AppLink";
 import { type AnimeShow, useAnime } from "@/api";
 import {
   Accordion,
@@ -185,7 +185,7 @@ export function Anime() {
           title="No anime yet"
           description={
             <>
-              Pick libraries on the <Link to="/media-sources" className="text-primary hover:underline">Media sources</Link> page.
+              Pick libraries on the <AppLink to="/media-sources">Media sources</AppLink> page.
             </>
           }
         />
