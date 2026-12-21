@@ -46,7 +46,7 @@ export function AppShell({ me }: { me: Me }) {
         </SidebarFooter>
       </Sidebar>
       <main className="min-w-0 flex-1 p-6 md:p-10">
-        <div className="mx-auto flex max-w-3xl flex-col gap-6">
+        <div className="mx-auto flex max-w-5xl flex-col gap-6">
           <Outlet />
         </div>
       </main>

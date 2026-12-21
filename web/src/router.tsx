@@ -3,6 +3,7 @@ import { useEffect } from "react";
 
 import { Unauthenticated, plexIsLinked, useMe, useMediaSources } from "@/api";
 import { AppShell } from "@/components/AppShell";
+import { Spinner, Text } from "@reidmason/ui";
 import { Anime } from "@/pages/Anime";
 import { AuditLog } from "@/pages/AuditLog";
 import { MediaSources } from "@/pages/MediaSources";
@@ -11,10 +12,11 @@ import { Settings } from "@/pages/Settings";
 import { Sync } from "@/pages/Sync";
 import { SetupAniList, SetupPlex, SetupServers } from "@/pages/Setup";
 
-function Splash({ children }: { children: string }) {
+function Splash({ children, loading }: { children: string; loading?: boolean }) {
   return (
-    <main className="flex min-h-screen items-center justify-center text-muted-foreground">
-      <p>{children}</p>
+    <main className="flex min-h-screen items-center justify-center gap-3 text-muted-foreground">
+      {loading && <Spinner size="lg" label="Loading" />}
+      <Text>{children}</Text>
     </main>
   );
 }
@@ -52,9 +54,9 @@ function Gate() {
     if (unauthenticated) window.location.assign("/auth/login");
   }, [unauthenticated]);
 
-  if (me.isError) return <Splash>{unauthenticated ? "Signing in" : "Server is unreachable"}</Splash>;
+  if (me.isError) return <Splash>{unauthenticated ? "Signing in…" : "Server is unreachable"}</Splash>;
   if (sources.isError) return <Splash>Could not load media sources</Splash>;
-  if (!me.isSuccess || !sources.isSuccess) return <Splash>Loading</Splash>;
+  if (!me.isSuccess || !sources.isSuccess) return <Splash loading>Loading</Splash>;
 
   const linked = plexIsLinked(me.data);
   const setupStep = linked ? "/setup/servers" : "/setup/plex";

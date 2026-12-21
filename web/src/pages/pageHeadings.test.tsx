@@ -7,7 +7,7 @@ const pages = [
   {
     path: "/",
     title: "Overview",
-    description: "Where your watch history comes from.",
+    description: "Sync status, recent changes and connected Plex servers.",
   },
   {
     path: "/sync",
@@ -44,11 +44,12 @@ describe("page headers", () => {
     expect(screen.getByText(description)).toBeInTheDocument();
   });
 
-  it("settings groups options under section headings", async () => {
+  it("settings shows each section as a card with its heading", async () => {
     await renderApp({}, "/settings");
 
     for (const name of ["AniList account", "Scheduled sync", "Danger zone"]) {
-      expect(await screen.findByRole("heading", { level: 2, name })).toBeInTheDocument();
+      const heading = await screen.findByRole("heading", { level: 2, name });
+      expect(heading.closest('[data-slot="card"]')).not.toBeNull();
     }
   });
 });

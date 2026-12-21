@@ -44,7 +44,7 @@ export function installFakeApi(routes: FakeRoutes): FakeApi {
       if (!(key in handlers)) return Response.json({ error: `unhandled ${key}` }, { status: 501 });
 
       const route = handlers[key];
-      const value = typeof route === "function" ? route(request) : route;
+      const value = await (typeof route === "function" ? route(request) : route);
       if (isStatusResponse(value)) return Response.json(value.body ?? null, { status: value.status });
       return Response.json(value);
     }),

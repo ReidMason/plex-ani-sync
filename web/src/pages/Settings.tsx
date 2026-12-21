@@ -1,40 +1,36 @@
 import type { ReactNode } from "react";
 
-import { Heading, PageHeader, Separator, Text } from "@reidmason/ui";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle, PageHeader } from "@reidmason/ui";
 
 import { AniListLink } from "@/components/AniListLink";
 import { Maintenance } from "@/components/Maintenance";
 import { ScheduledSync } from "@/components/ScheduledSync";
 
-function Section({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
+function SettingsCard({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
   return (
-    <section className="flex flex-col gap-3">
-      <Heading level={2}>{title}</Heading>
-      {description && (
-        <Text tone="muted" size="sm">
-          {description}
-        </Text>
-      )}
-      {children}
-    </section>
+    <Card>
+      <CardHeader>
+        <CardTitle asChild>
+          <h2>{title}</h2>
+        </CardTitle>
+        {description && <CardDescription>{description}</CardDescription>}
+      </CardHeader>
+      <CardContent>{children}</CardContent>
+    </Card>
   );
 }
 
 export function Settings() {
   return (
-    <>
+    <div className="flex max-w-3xl flex-col gap-6">
       <PageHeader title="Settings" description="Where your watch progress is tracked, and how often it syncs." />
-      <Section title="AniList account" description="Your AniList list must be public so Plex Ani Sync can read it.">
+      <SettingsCard title="AniList account" description="Your AniList list must be public so Plex Ani Sync can read it.">
         <AniListLink returnTo="settings" />
-      </Section>
-      <Separator />
-      <Section title="Scheduled sync">
+      </SettingsCard>
+      <SettingsCard title="Scheduled sync">
         <ScheduledSync />
-      </Section>
-      <Separator />
-      <Section title="Danger zone" description="Clear stored data when something looks out of date. Everything here is rebuilt on demand.">
-        <Maintenance />
-      </Section>
-    </>
+      </SettingsCard>
+      <Maintenance />
+    </div>
   );
 }

@@ -1,3 +1,5 @@
+import { Text } from "@reidmason/ui";
+
 export function Brand() {
   return (
     <div className="flex items-center gap-2.5">
@@ -7,7 +9,7 @@ export function Brand() {
         <path d="M20 15a8 8 0 0 1-14 3l-2-2" />
         <path d="M4 20v-4h4" />
       </svg>
-      <span className="text-base font-semibold">Plex Ani Sync</span>
+      <Text as="span" size="base" className="font-medium">Plex Ani Sync</Text>
     </div>
   );
 }

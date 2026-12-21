@@ -1,7 +1,9 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { useReducer, useState } from "react";
+import { useMemo, useState } from "react";
 
+import { AppLink } from "@/components/AppLink";
+import { Time } from "@/components/Time";
+import { changeNoun } from "@/format";
 import {
   type ApplyResult,
   type SyncPlan,
@@ -11,7 +13,29 @@ import {
   useHasAnimeLibraries,
   useStoredSyncPlan,
 } from "@/api";
-import { Alert, Badge, Button, Card, Checkbox, Chip, ChipGroup, Heading, Input, PageHeader } from "@reidmason/ui";
+import {
+  Alert,
+  Badge,
+  BulkHeader,
+  Button,
+  Card,
+  Chip,
+  ChipGroup,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+  Heading,
+  List,
+  ListItem,
+  PageHeader,
+  SearchInput,
+  Text,
+  TextLink,
+  toast,
+  useBulkSelection,
+} from "@reidmason/ui";
+
+const selectionId = (anilistId: number) => String(anilistId);
 
 type Change = SyncPlan["changes"][number];
 
@@ -24,19 +48,6 @@ function seasonLabel({ seasons, runs }: Pick<Change, "seasons" | "runs">) {
       return `${name(r.season)} ep ${r.first === r.last ? r.first : `${r.first}–${r.last}`}`;
     })
     .join(", ");
-}
-
-function relativeTime(date: Date) {
-  const seconds = Math.round((date.getTime() - Date.now()) / 1000);
-  const formatter = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
-  for (const [unit, size] of [
-    ["day", 86400],
-    ["hour", 3600],
-    ["minute", 60],
-  ] as const) {
-    if (Math.abs(seconds) >= size) return formatter.format(Math.round(seconds / size), unit);
-  }
-  return "just now";
 }
 
 const statusLabels: Record<string, string> = {
@@ -57,51 +68,9 @@ function State({ state, proposed }: { state: Change["current"]; proposed?: boole
   );
 }
 
-interface PlanState {
-  outcomes: Record<number, ApplyResult>;
-  selected: Set<number>;
-  retryAt: Date | null;
-}
-
-type PlanAction =
-  | { type: "toggle"; id: number }
-  | { type: "select"; ids: number[] }
-  | { type: "applied"; results: ApplyResult[]; until?: string };
-
-function planReducer(state: PlanState, action: PlanAction): PlanState {
-  switch (action.type) {
-    case "toggle": {
-      const selected = new Set(state.selected);
-      if (!selected.delete(action.id)) selected.add(action.id);
-      return { ...state, selected };
-    }
-    case "select":
-      return { ...state, selected: new Set(action.ids) };
-    case "applied": {
-      const outcomes = { ...state.outcomes };
-      const selected = new Set(state.selected);
-      for (const r of action.results) {
-        outcomes[r.anilistId] = r;
-        if (r.result !== "not_attempted") selected.delete(r.anilistId);
-      }
-      return { outcomes, selected, retryAt: action.until ? new Date(action.until) : null };
-    }
-  }
-}
-
 function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; authorised: boolean; needsAuthorisation: boolean }) {
-  const [{ outcomes, selected, retryAt }, dispatch] = useReducer(planReducer, {
-    outcomes: {},
-    selected: new Set<number>(),
-    retryAt: null,
-  });
-  const apply = useMutation({
-    mutationFn: (targets: Change[]) =>
-      applySync(targets.map((c) => ({ anilistId: c.anilistId, status: c.proposed.status, progress: c.proposed.progress }))),
-    onSuccess: ({ results, until }) => dispatch({ type: "applied", results, until }),
-  });
-  const busy = apply.isPending;
-  const error = apply.error?.message ?? null;
+  const [outcomes, setOutcomes] = useState<Record<number, ApplyResult>>({});
+  const [retryAt, setRetryAt] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const matches = (title: string) => title.toLowerCase().includes(query.trim().toLowerCase());
   const [listing, setListing] = useState<"all" | "new" | "existing">("all");
@@ -115,31 +84,37 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
       (listing === "all" || (listing === "new") === (c.current === null)) &&
       (status === null || c.proposed.status === status),
   );
+  const ids = useMemo(() => changes.map((c) => selectionId(c.anilistId)), [changes]);
+  const selection = useBulkSelection(ids);
+  const deselect = (anilistId: number) => {
+    const id = selectionId(anilistId);
+    if (selection.isSelected(id)) selection.toggle(id);
+  };
+  const apply = useMutation({
+    mutationFn: (targets: Change[]) =>
+      applySync(targets.map((c) => ({ anilistId: c.anilistId, status: c.proposed.status, progress: c.proposed.progress }))),
+    onSuccess: ({ results, until }) => {
+      setOutcomes((prev) => ({ ...prev, ...Object.fromEntries(results.map((r) => [r.anilistId, r])) }));
+      setRetryAt(until ?? null);
+      const synced = results.filter((r) => r.result === "synced").length;
+      const failed = results.filter((r) => r.result === "failed").length;
+      if (synced > 0) toast.success(`Synced ${synced} ${changeNoun(synced)} to AniList`);
+      if (failed > 0) toast.error(`${failed} ${changeNoun(failed)} failed to sync`);
+      for (const r of results) {
+        if (r.result !== "not_attempted") deselect(r.anilistId);
+      }
+    },
+  });
+  const busy = apply.isPending;
+  const error = apply.error?.message ?? null;
   const skipped = plan.skipped.filter((s) => matches(s.title));
-  const selectedCount = changes.filter((c) => selected.has(c.anilistId)).length;
-  const allSelected = changes.length > 0 && selectedCount === changes.length;
-
-  function toggle(id: number) {
-    dispatch({ type: "toggle", id });
-  }
-
-  function toggleAll() {
-    dispatch({ type: "select", ids: allSelected ? [] : changes.map((c) => c.anilistId) });
-  }
-
   function sync(targets: Change[]) {
     apply.mutate(targets);
   }
 
   return (
     <div className="flex flex-col gap-6">
-      <Input
-        type="search"
-        aria-label="Search shows"
-        placeholder="Search shows"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-      />
+      <SearchInput aria-label="Search shows" placeholder="Search shows" value={query} onChange={(e) => setQuery(e.target.value)} />
       {plan.changes.length > 0 && (
         <div className="-mt-3 flex flex-wrap items-center gap-2">
           <ChipGroup
@@ -155,10 +130,10 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
           {statuses.length > 1 && (
             <>
               <span aria-hidden className="mx-1 h-4 border-l border-border" />
-              <ChipGroup type="single" aria-label="Status" value={status ?? undefined} onValueChange={(value) => setStatus(value ?? null)}>
+              <ChipGroup type="single" aria-label="New status" value={status ?? undefined} onValueChange={(value) => setStatus(value ?? null)}>
                 {statuses.map((st) => (
                   <Chip key={st} value={st}>
-                    Becomes {(statusLabels[st] ?? st).toLowerCase()}
+                    {statusLabels[st] ?? st}
                   </Chip>
                 ))}
               </ChipGroup>
@@ -170,104 +145,101 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
         <div className="flex items-center justify-between gap-4">
           <Heading level={2} size={3}>Changes ({changes.length})</Heading>
           {changes.length > 0 && (
-            <div className="flex items-center gap-3">
-              <Checkbox label="Select all" checked={allSelected} disabled={!authorised || busy} onCheckedChange={toggleAll} />
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!authorised || busy || selectedCount === 0}
-                onClick={() => sync(changes.filter((c) => selected.has(c.anilistId)))}
-              >
-                {busy ? "Syncing…" : `Sync selected (${selectedCount})`}
-              </Button>
-              <Button size="sm" disabled={!authorised || busy} onClick={() => sync(changes)}>
-                Sync all ({changes.length})
-              </Button>
-            </div>
+            <Button size="sm" disabled={!authorised || busy} loading={busy} onClick={() => sync(changes)}>
+              Sync all ({changes.length})
+            </Button>
           )}
         </div>
         {needsAuthorisation && (
-          <p className="rounded-md border p-3 text-sm">
-            Syncing is disabled until you{" "}
-            <a className="text-primary hover:underline" href="/auth/anilist/start?return=settings">
-              authorise AniList
-            </a>
-            .
-          </p>
+          <Alert variant="warning">
+            Syncing is disabled until you <TextLink href="/auth/anilist/start?return=settings">authorise AniList</TextLink>.
+          </Alert>
         )}
         {error && <Alert variant="destructive">{error}</Alert>}
         {changes.length === 0 ? (
-          <p className="text-muted-foreground">
+          <Text tone="muted">
             {filtered ? "No changes match your search or filters." : "Nothing to change. AniList already matches Plex."}
-          </p>
+          </Text>
         ) : (
-          <Card className="gap-0 py-0">
-            <ul className="divide-y divide-border">
-              {changes.map((c) => {
-                const outcome = outcomes[c.anilistId];
-                return (
-                  <li key={c.anilistId} className="flex items-start gap-4 px-4 py-3">
-                    <Checkbox
-                      className="mt-0.5"
-                      aria-label={`Select ${c.title}`}
-                      checked={selected.has(c.anilistId)}
-                      disabled={!authorised || busy}
-                      onCheckedChange={() => toggle(c.anilistId)}
-                    />
-                    <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                      <p className="font-medium">
-                        {c.title}
-                        <span className="font-normal text-muted-foreground">
-                          {" · "}
-                          <a
-                            href={`https://anilist.co/anime/${c.anilistId}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="hover:text-primary hover:underline"
-                          >
-                            {seasonLabel(c)} ↗
-                          </a>
-                        </span>
-                      </p>
-                      <p className="flex flex-wrap items-center gap-2">
-                        <State state={c.current} />
-                        <span aria-hidden className="text-muted-foreground">
-                          →
-                        </span>
-                        <State state={c.proposed} proposed />
-                      </p>
-                      {outcome?.result === "failed" && <Alert variant="destructive">Failed: {outcome.reason}</Alert>}
-                      {outcome?.result === "not_attempted" && (
-                        <p className="text-sm text-muted-foreground">
-                          Not sent because AniList is busy.{" "}
-                          {retryAt ? `Try again after ${retryAt.toLocaleTimeString()}.` : "Try again shortly."}
-                        </p>
-                      )}
-                    </div>
-                    <Button size="sm" variant="outline" disabled={!authorised || busy} onClick={() => sync([c])}>
-                      Sync
-                    </Button>
-                  </li>
-                );
-              })}
-            </ul>
-          </Card>
+          <List
+            header={
+              <BulkHeader selection={selection}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!authorised || busy}
+                  loading={busy}
+                  onClick={() => sync(changes.filter((c) => selection.isSelected(selectionId(c.anilistId))))}
+                >
+                  Sync selected
+                </Button>
+              </BulkHeader>
+            }
+          >
+            {changes.map((c) => {
+              const outcome = outcomes[c.anilistId];
+              return (
+                <ListItem
+                  key={c.anilistId}
+                  className="items-start"
+                  selected={selection.isSelected(selectionId(c.anilistId))}
+                  onSelectedChange={() => selection.toggle(selectionId(c.anilistId))}
+                  selectLabel={`Select ${c.title}`}
+                >
+                  <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                    <Text className="font-medium">
+                      {c.title}
+                      <Text as="span" tone="muted" className="font-normal">
+                        {" · "}
+                        <TextLink href={`https://anilist.co/anime/${c.anilistId}`} target="_blank" rel="noreferrer">
+                          {seasonLabel(c)} ↗
+                        </TextLink>
+                      </Text>
+                    </Text>
+                    <p className="flex flex-wrap items-center gap-2">
+                      <State state={c.current} />
+                      <span aria-hidden className="text-muted-foreground">
+                        →
+                      </span>
+                      <State state={c.proposed} proposed />
+                    </p>
+                    {outcome?.result === "failed" && <Alert variant="destructive">Failed: {outcome.reason}</Alert>}
+                    {outcome?.result === "not_attempted" && (
+                      <Alert variant="warning">
+                        Not sent because AniList is busy.{" "}
+                        {retryAt ? (
+                          <>
+                            Try again after <Time value={retryAt} />.
+                          </>
+                        ) : (
+                          "Try again shortly."
+                        )}
+                      </Alert>
+                    )}
+                  </div>
+                  <Button size="sm" variant="outline" disabled={!authorised || busy} loading={apply.isPending && apply.variables?.length === 1 && apply.variables[0] === c} onClick={() => sync([c])}>
+                    Sync
+                  </Button>
+                </ListItem>
+              );
+            })}
+          </List>
         )}
       </section>
       {skipped.length > 0 && (
-        <details>
-          <summary className="cursor-pointer text-lg font-semibold">Skipped ({skipped.length})</summary>
-          <Card className="mt-2 gap-0 py-0">
-            <ul className="divide-y divide-border">
+        <Collapsible>
+          <CollapsibleTrigger>Skipped ({skipped.length})</CollapsibleTrigger>
+          <CollapsibleContent>
+            <List>
               {skipped.map((s, i) => (
-                <li key={`${s.title}-${i}`} className="flex flex-col gap-1 px-4 py-3">
-                  <p className="font-medium">{s.title}</p>
+                <ListItem key={`${s.title}-${i}`} className="flex-col items-start gap-1">
+                  <Text className="font-medium">{s.title}</Text>
                   <Alert variant="destructive">{s.reason}</Alert>
-                </li>
+                </ListItem>
               ))}
-            </ul>
-          </Card>
-        </details>
+            </List>
+          </CollapsibleContent>
+        </Collapsible>
       )}
     </div>
   );
@@ -287,52 +259,49 @@ export function Sync() {
       <Card className="mb-6 gap-3 p-4">
         <div className="flex items-center justify-between gap-4">
           <div className="flex flex-col gap-0.5">
-            <Heading level={2} size={3}>Sync plan</Heading>
+            <Heading level={2} size={3}>Plan</Heading>
             {stored.data ? (
-              <p className="text-sm text-muted-foreground" title={new Date(stored.data.computedAt).toLocaleString()}>
-                Built {relativeTime(new Date(stored.data.computedAt))} · {stored.data.trigger} · {stored.data.changes.length} to
-                change, {stored.data.skipped.length} skipped
-              </p>
+              <Text tone="muted">
+                Built <Time value={stored.data.computedAt} /> · {stored.data.trigger} · {stored.data.changes.length} to change,{" "}
+                {stored.data.skipped.length} skipped
+              </Text>
             ) : (
               stored.isSuccess && (
-                <p className="text-sm text-muted-foreground">No plan yet. Build one to see what would change on AniList.</p>
+                <Text tone="muted">No plan yet. Build one to see what would change on AniList.</Text>
               )
             )}
           </div>
           <Button
             variant={stored.data ? "outline" : "primary"}
-            disabled={sync.isPending || noAnimeLibraries}
+            disabled={noAnimeLibraries}
+            loading={sync.isPending}
             onClick={() => sync.mutate()}
           >
-            {sync.isPending ? "Building plan…" : stored.data ? "Refresh plan" : "Build sync plan"}
+            {stored.data ? "Refresh plan" : "Build sync plan"}
           </Button>
         </div>
         {noAnimeLibraries ? (
-          <p className="rounded-md border p-3 text-sm">
+          <Alert variant="warning">
             No Plex libraries are marked as anime, so there is nothing to plan.{" "}
-            <Link to="/media-sources" className="text-primary hover:underline">
-              Choose anime libraries
-            </Link>
-          </p>
+            <AppLink to="/media-sources">Choose anime libraries</AppLink>
+          </Alert>
         ) : (
-          <p className="text-xs text-muted-foreground">
+          <Text size="xs" tone="muted">
             Building a plan only reads AniList. Nothing is written until you sync a change below.
-          </p>
+          </Text>
         )}
       </Card>
       {stored.data?.notice === "not_authorised" && (
-        <p className="mb-4 rounded-md border p-3 text-sm">
+        <Alert variant="warning" className="mb-4">
           The last scheduled sync could not write to AniList because it is not authorised, so it only refreshed this preview.{" "}
-          <Link to="/settings" className="text-primary hover:underline">
-            Authorise AniList
-          </Link>
-        </p>
+          <AppLink to="/settings">Authorise AniList</AppLink>
+        </Alert>
       )}
       {stored.data && (stored.data.written > 0 || stored.data.failed.length > 0) && (
-        <p className="mb-4 text-sm text-muted-foreground">
+        <Alert variant={stored.data.failed.length > 0 ? "warning" : "success"} className="mb-4">
           Wrote {stored.data.written} changes to AniList.
           {stored.data.failed.length > 0 && ` Failed: ${stored.data.failed.map((f) => f.title).join(", ")}.`}
-        </p>
+        </Alert>
       )}
       {sync.isError && <Alert variant="destructive">{sync.error.message}</Alert>}
       {stored.data && (

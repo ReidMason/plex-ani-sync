@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 
 import { linkAniList, unlinkAniList, useAniListStatus } from "@/api";
 import { AniListSetupNotice } from "@/components/AniListSetupNotice";
-import { Alert, Button, Field, Input } from "@reidmason/ui";
+import { Alert, Button, Field, Input, Text, TextLink } from "@reidmason/ui";
 
 const outcomeMessages: Record<string, string> = {
   denied: "AniList authorisation was denied. Your Tracker is unchanged",
@@ -42,13 +42,13 @@ export function AniListLink({ returnTo }: { returnTo: "setup" | "settings" }) {
   });
   const unlink = useMutation({ mutationFn: unlinkAniList, onSuccess: refresh });
   const revokeHint = (
-    <p className="text-xs text-muted-foreground">
+    <Text size="xs" tone="muted">
       To also revoke access on AniList, visit{" "}
-      <a className="underline" href="https://anilist.co/settings/apps" target="_blank" rel="noreferrer">
+      <TextLink href="https://anilist.co/settings/apps" target="_blank" rel="noreferrer">
         anilist.co/settings/apps
-      </a>
+      </TextLink>
       .
-    </p>
+    </Text>
   );
   const linked = current.data?.username;
   const authorised = current.data?.authorised ?? false;
@@ -58,7 +58,9 @@ export function AniListLink({ returnTo }: { returnTo: "setup" | "settings" }) {
     <div className="flex flex-col gap-3">
       {outcome && <Alert variant={outcome.error ? "destructive" : "success"}>{outcome.message}</Alert>}
       {previous && outcome && !outcome.error && (
-        <p className="text-sm text-muted-foreground">Your username changed from {previous} to the authorised account</p>
+        <Text size="sm" tone="muted">
+          Your username changed from {previous} to the authorised account
+        </Text>
       )}
       {linked && (
         <div className="flex flex-col gap-3">
@@ -70,13 +72,17 @@ export function AniListLink({ returnTo }: { returnTo: "setup" | "settings" }) {
               Remove
             </Button>
           </div>
-          {!authorised && <p className="text-sm text-muted-foreground">Authorise to enable syncing</p>}
+          {!authorised && <Text size="sm" tone="muted">
+              Authorise to enable syncing
+            </Text>}
           {revokeHint}
         </div>
       )}
       {!linked && unlink.isSuccess && (
         <div className="flex flex-col gap-1">
-          <p className="text-sm text-muted-foreground">AniList Tracker removed</p>
+          <Text size="sm" tone="muted">
+            AniList Tracker removed
+          </Text>
           {revokeHint}
         </div>
       )}
