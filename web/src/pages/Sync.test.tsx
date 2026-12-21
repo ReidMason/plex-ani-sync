@@ -102,6 +102,13 @@ describe("Sync page selection", () => {
     expect(await api.requestsTo("POST", "/api/sync/apply")[1].json()).toMatchObject({ items: [{ anilistId: 2 }, { anilistId: 3 }] });
   });
 
+  it("announces how many changes were synced", async () => {
+    const { user } = await openSync([synced(2, 3)]);
+    await user.click(screen.getByRole("button", { name: "Sync all (3)" }));
+
+    expect((await screen.findAllByText("Synced 2 changes to AniList")).length).toBeGreaterThan(0);
+  });
+
   it("keeps a failed change listed and deselected with an alert", async () => {
     const { user } = await openSync([{ results: [{ anilistId: 1, result: "failed", reason: "boom" }] }]);
     await user.click(screen.getByRole("checkbox", { name: "Select Frieren" }));

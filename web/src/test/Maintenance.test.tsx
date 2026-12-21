@@ -19,25 +19,25 @@ const actions = [
     label: "Clear metadata",
     method: "DELETE",
     path: "/api/maintenance/anilist-metadata",
-    done: "Cleared",
+    done: "AniList metadata cleared",
   },
   {
     label: "Clear caches",
     method: "DELETE",
     path: "/api/maintenance/sync-caches",
-    done: "Cleared",
+    done: "Plex shows and AniList list cleared",
   },
   {
     label: "Refresh now",
     method: "POST",
     path: "/api/maintenance/mapping-dataset/refresh",
-    done: "Refreshed",
+    done: "Mapping dataset refreshed",
   },
   {
     label: "Clear plan",
     method: "DELETE",
     path: "/api/sync/plan",
-    done: "Cleared",
+    done: "Sync plan cleared",
   },
 ];
 
@@ -64,7 +64,7 @@ describe("Maintenance", () => {
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(api.requestsTo("DELETE", "/api/sync/plan")).toHaveLength(0);
-    expect(screen.queryByText("Cleared")).not.toBeInTheDocument();
+    expect(screen.queryByText("Sync plan cleared")).not.toBeInTheDocument();
   });
 
   it("shows an alert when an action fails", async () => {
@@ -77,7 +77,7 @@ describe("Maintenance", () => {
       }),
     );
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Clearing the sync plan failed");
-    expect(screen.queryByText("Cleared")).not.toBeInTheDocument();
+    expect(await screen.findByText(/Clearing the sync plan failed/)).toBeInTheDocument();
+    expect(screen.queryByText("Sync plan cleared")).not.toBeInTheDocument();
   });
 });

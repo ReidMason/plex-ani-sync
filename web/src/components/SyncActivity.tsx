@@ -1,4 +1,5 @@
-import { Link } from "@tanstack/react-router";
+import { AppLink } from "@/components/AppLink";
+import { Time } from "@/components/Time";
 
 import { type ActivityEvent, type StoredSyncPlan, useAuditRecords, useRunActivity, useSchedule, useStoredSyncPlan } from "@/api";
 import { Badge, Card, CardContent, Heading, List, ListItem, ListItemBody, ListItemTrailing, Separator, StatusDot, Text } from "@reidmason/ui";
@@ -43,7 +44,7 @@ function lastRunDetail(plan: StoredSyncPlan) {
     plan.mode === "apply"
       ? `${plan.written} written${plan.failed.length > 0 ? `, ${plan.failed.length} failed` : ""}`
       : `${plan.changes.length} changes planned`;
-  return `${triggerLabels[plan.trigger]} · ${modeLabels[plan.mode]} · ${detail} · ${new Date(plan.computedAt).toLocaleString()}`;
+  return `${triggerLabels[plan.trigger]} · ${modeLabels[plan.mode]} · ${detail}`;
 }
 
 function pendingLabel(count: number) {
@@ -65,13 +66,17 @@ export function SyncStatus() {
             {lastRunBadge(plan)}
             {schedule && (
               <Text size="sm" tone="muted">
-                {schedule.enabled && schedule.nextRunAt ? `Next run ${new Date(schedule.nextRunAt).toLocaleString()}` : "Scheduled sync is off"}
+                {schedule.enabled && schedule.nextRunAt ? (
+                  <>
+                    Next run <Time value={schedule.nextRunAt} />
+                  </>
+                ) : (
+                  "Scheduled sync is off"
+                )}
               </Text>
             )}
             {pending > 0 && (
-              <Link to="/sync" className="text-sm text-primary hover:underline">
-                {pendingLabel(pending)}
-              </Link>
+              <AppLink to="/sync">{pendingLabel(pending)}</AppLink>
             )}
           </div>
           {live ? (
@@ -82,7 +87,7 @@ export function SyncStatus() {
           ) : (
             plan && (
               <Text size="sm" tone="muted">
-                {lastRunDetail(plan)}
+                {lastRunDetail(plan)} · <Time value={plan.computedAt} />
               </Text>
             )
           )}
@@ -107,9 +112,7 @@ export function SyncActivity() {
           <Heading level={3} size={4}>
             Recent changes
           </Heading>
-          <Link to="/audit" className="text-sm text-primary hover:underline">
-            View audit log
-          </Link>
+          <AppLink to="/audit">View audit log</AppLink>
         </div>
         <List
           empty={
