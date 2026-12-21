@@ -149,7 +149,7 @@ function ServerOption({
   };
   return (
     <ListItem
-      className="flex-wrap"
+      className="flex-wrap shadow-none data-[selected=true]:bg-transparent"
       selected={selected}
       selectLabel={server.name}
       onSelectedChange={state.kind === "unreachable" ? undefined : pick}
