@@ -1,8 +1,29 @@
 import { Link } from "@tanstack/react-router";
-import { Fragment } from "react";
-
 import { type AnimeShow, useAnime } from "@/api";
-import { Alert, List, ListItem, ListItemBody, PageHeader, Text } from "@reidmason/ui";
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+  Alert,
+  Badge,
+  EmptyState,
+  PageHeader,
+  Progress,
+  Skeleton,
+  StatusDot,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  TextLink,
+} from "@reidmason/ui";
 
 const statusLabels: Record<AnimeShow["status"], string> = {
   mapped: "Mapped",
@@ -36,11 +57,11 @@ function uncoveredRanges(season: Season, mappings: Mapping[]): [number, number][
 
 function IdBadges({ ids }: { ids: AnimeShow["externalIds"] }) {
   return (
-    <span className="flex shrink-0 gap-1.5 text-xs text-muted-foreground">
+    <span className="flex shrink-0 gap-1.5">
       {Object.entries({ TVDB: ids.tvdb, TMDB: ids.tmdb }).map(([name, id]) => (
-        <span key={name} className="rounded border border-border px-1.5 py-0.5">
+        <Badge key={name} size="sm">
           {name} {id ?? "none"}
-        </span>
+        </Badge>
       ))}
     </span>
   );
@@ -48,135 +69,149 @@ function IdBadges({ ids }: { ids: AnimeShow["externalIds"] }) {
 
 function MappingTable({ show }: { show: AnimeShow }) {
   return (
-    <div className="grid grid-cols-[auto_1fr_auto_1fr] items-baseline gap-x-3 gap-y-1.5 text-sm">
-      <span className="col-span-2 text-xs text-muted-foreground">Plex</span>
-      <span />
-      <span className="text-xs text-muted-foreground">AniList</span>
-      {show.seasons.map((season) => {
-        const mappings = show.mappings.filter((m) => m.season === season.number).sort((x, y) => x.firstEpisode - y.firstEpisode);
-        const gaps = uncoveredRanges(season, mappings);
-        return (
-          <Fragment key={season.number}>
-            {mappings.map((m) => (
-              <Fragment key={`${m.firstEpisode}-${m.anilistId}`}>
-                <span className="font-medium">{seasonName(season.number)}</span>
-                <span>eps {range(m.firstEpisode, m.lastEpisode)}</span>
-                <span aria-hidden className="text-muted-foreground">
-                  →
-                </span>
-                <span>
-                  <a
-                    href={`https://anilist.co/anime/${m.anilistId}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-primary hover:underline"
-                  >
+    <Table density="compact">
+      <TableHeader>
+        <TableRow>
+          <TableHead>Plex season</TableHead>
+          <TableHead>Plex episodes</TableHead>
+          <TableHead>AniList</TableHead>
+          <TableHead>AniList episodes</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {show.seasons.flatMap((season) => {
+          const mappings = show.mappings.filter((m) => m.season === season.number).sort((x, y) => x.firstEpisode - y.firstEpisode);
+          const gaps = uncoveredRanges(season, mappings);
+          return [
+            ...mappings.map((m) => (
+              <TableRow key={`${season.number}-${m.firstEpisode}-${m.anilistId}`}>
+                <TableCell>{seasonName(season.number)}</TableCell>
+                <TableCell>eps {range(m.firstEpisode, m.lastEpisode)}</TableCell>
+                <TableCell>
+                  <TextLink href={`https://anilist.co/anime/${m.anilistId}`} target="_blank" rel="noreferrer">
                     {m.anilistId} ↗
-                  </a>{" "}
-                  <span className="text-muted-foreground">eps {range(m.entryFirstEpisode, m.entryLastEpisode)}</span>
-                </span>
-              </Fragment>
-            ))}
-            {gaps.map(([first, last]) => (
-              <Fragment key={`gap-${first}`}>
-                <span className="font-medium">{seasonName(season.number)}</span>
-                <span>eps {range(first, last)}</span>
-                <span aria-hidden className="text-muted-foreground">
-                  →
-                </span>
-                <span className="text-destructive">not mapped</span>
-              </Fragment>
-            ))}
-          </Fragment>
-        );
-      })}
-    </div>
+                  </TextLink>
+                </TableCell>
+                <TableCell>eps {range(m.entryFirstEpisode, m.entryLastEpisode)}</TableCell>
+              </TableRow>
+            )),
+            ...gaps.map(([first, last]) => (
+              <TableRow key={`${season.number}-gap-${first}`}>
+                <TableCell>{seasonName(season.number)}</TableCell>
+                <TableCell>eps {range(first, last)}</TableCell>
+                <TableCell className="text-destructive">not mapped</TableCell>
+                <TableCell />
+              </TableRow>
+            )),
+          ];
+        })}
+      </TableBody>
+    </Table>
   );
 }
 
-function ShowRow({ show }: { show: AnimeShow }) {
+function EpisodesWatched({ show }: { show: AnimeShow }) {
   const watched = show.seasons.reduce((n, s) => n + s.episodes.filter((e) => e.watched).length, 0);
   const total = show.seasons.reduce((n, s) => n + s.episodes.length, 0);
   return (
-    <ListItem>
-      <ListItemBody>
-        <details>
-          <summary className="flex cursor-pointer flex-col gap-1">
-            <span className="flex items-baseline justify-between gap-4">
-              <span className="font-medium">{show.title}</span>
-              <IdBadges ids={show.externalIds} />
-            </span>
-            {show.status !== "mapped" && show.reason && <span className="text-sm text-destructive">{show.reason}</span>}
-          </summary>
-          <div className="mt-3 flex flex-col gap-3 pl-4">
-            <MappingTable show={show} />
-            <details>
-              <summary className="cursor-pointer text-sm text-muted-foreground">
-                Episodes watched ({watched}/{total})
-              </summary>
-              <ul className="mt-2 flex flex-col gap-2">
-                {show.seasons.map((season) => (
-                  <li key={season.number}>
-                    <p className="text-sm font-medium">{seasonName(season.number)}</p>
-                    <ul className="mt-1 pl-4 text-sm">
-                      {season.episodes.map((e) => (
-                        <li key={e.number} className={e.watched ? "" : "text-muted-foreground"}>
-                          {e.watched ? "✓" : "·"} {e.number}. {e.title}
-                        </li>
-                      ))}
-                    </ul>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          </div>
-        </details>
-      </ListItemBody>
-    </ListItem>
+    <Accordion type="single" collapsible>
+      <AccordionItem value="episodes">
+        <AccordionTrigger summary={<Progress value={watched} max={total} size="sm" aria-label="Watched" />}>
+          Episodes watched ({watched}/{total})
+        </AccordionTrigger>
+        <AccordionContent>
+          <ul className="flex flex-col gap-2">
+            {show.seasons.map((season) => (
+              <li key={season.number}>
+                <p className="text-sm font-medium">{seasonName(season.number)}</p>
+                <ul className="mt-1 pl-4 text-sm">
+                  {season.episodes.map((e) => (
+                    <li key={e.number} className={`flex items-center gap-2 ${e.watched ? "" : "text-muted-foreground"}`}>
+                      <StatusDot variant={e.watched ? "success" : "neutral"} aria-label={e.watched ? "Watched" : "Not watched"} />
+                      {e.number}. {e.title}
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ul>
+        </AccordionContent>
+      </AccordionItem>
+    </Accordion>
   );
 }
 
-function StatusSection({ status, shows }: { status: AnimeShow["status"]; shows: AnimeShow[] }) {
-  if (shows.length === 0) return null;
+function ShowList({ shows }: { shows: AnimeShow[] }) {
   return (
-    <details>
-      <summary className="cursor-pointer text-lg font-semibold">
-        {statusLabels[status]} ({shows.length})
-      </summary>
-      <List className="mt-2">
-        {shows.map((show, i) => (
-          <ShowRow key={`${show.mediaSourceId}-${i}`} show={show} />
-        ))}
-      </List>
-    </details>
+    <Accordion type="multiple">
+      {shows.map((show, i) => (
+        <AccordionItem key={`${show.mediaSourceId}-${i}`} value={`${show.mediaSourceId}-${i}`}>
+          <AccordionTrigger summary={show.status !== "mapped" && show.reason ? <span className="text-destructive">{show.reason}</span> : undefined}>
+            <span className="flex items-baseline justify-between gap-4">
+              <span>{show.title}</span>
+              <IdBadges ids={show.externalIds} />
+            </span>
+          </AccordionTrigger>
+          <AccordionContent>
+            <div className="flex flex-col gap-3">
+              <MappingTable show={show} />
+              <EpisodesWatched show={show} />
+            </div>
+          </AccordionContent>
+        </AccordionItem>
+      ))}
+    </Accordion>
   );
 }
+
+const statusOrder: AnimeShow["status"][] = ["needs_review", "unmapped", "mapped"];
 
 export function Anime() {
   const anime = useAnime();
-  const byStatus = (status: AnimeShow["status"]) => (anime.data ?? []).filter((show) => show.status === status);
 
   return (
     <>
       <PageHeader title="Mappings" description="Shows in your anime libraries and how they map to AniList." />
-      {anime.isPending && <Text tone="muted">Loading from Plex</Text>}
-      {anime.isError && <Alert variant="destructive">{anime.error.message}</Alert>}
-      {anime.isSuccess && anime.data.length === 0 && (
-        <Text tone="muted">
-          No anime yet. Pick libraries on the{" "}
-          <Link to="/media-sources" className="text-primary hover:underline">
-            Media sources
-          </Link>{" "}
-          page.
-        </Text>
-      )}
-      {anime.isSuccess && anime.data.length > 0 && (
-        <div className="flex flex-col gap-6">
-          <StatusSection status="needs_review" shows={byStatus("needs_review")} />
-          <StatusSection status="unmapped" shows={byStatus("unmapped")} />
-          <StatusSection status="mapped" shows={byStatus("mapped")} />
+      {anime.isPending && (
+        <div role="status" aria-label="Loading from Plex" className="flex flex-col gap-2">
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
         </div>
       )}
+      {anime.isError && <Alert variant="destructive">{anime.error.message}</Alert>}
+      {anime.isSuccess && anime.data.length === 0 && (
+        <EmptyState
+          title="No anime yet"
+          description={
+            <>
+              Pick libraries on the <Link to="/media-sources" className="text-primary hover:underline">Media sources</Link> page.
+            </>
+          }
+        />
+      )}
+      {anime.isSuccess && anime.data.length > 0 && <StatusTabs shows={anime.data} />}
     </>
+  );
+}
+
+function StatusTabs({ shows }: { shows: AnimeShow[] }) {
+  const byStatus = (status: AnimeShow["status"]) => shows.filter((show) => show.status === status);
+  const initial = statusOrder.find((status) => byStatus(status).length > 0) ?? "needs_review";
+  return (
+    <Tabs defaultValue={initial}>
+      <TabsList>
+        {statusOrder.map((status) => (
+          <TabsTrigger key={status} value={status} count={byStatus(status).length}>
+            {statusLabels[status]}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+      {statusOrder.map((status) => (
+        <TabsContent key={status} value={status}>
+          <ShowList shows={byStatus(status)} />
+        </TabsContent>
+      ))}
+    </Tabs>
   );
 }
