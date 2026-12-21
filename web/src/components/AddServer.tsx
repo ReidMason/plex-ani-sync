@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { type DiscoveredServer, type ServerConnection, addMediaSource, removeMediaSource, useDiscoveredServers } from "@/api";
-import { Alert, Button, Input, InlineCode, List, ListItem, ListItemBody, ListItemTrailing, Text } from "@reidmason/ui";
+import { Alert, Button, Field, Input, InlineCode, List, ListItem, ListItemBody, ListItemTrailing, Text } from "@reidmason/ui";
 
 export function AddServer({ onAdded }: { onAdded: () => void }) {
   const [url, setUrl] = useState("");
@@ -45,13 +45,9 @@ export function AddServer({ onAdded }: { onAdded: () => void }) {
       )}
       {remove.isError && <Alert variant="destructive">{remove.error.message}</Alert>}
       {hasDiscovery && !manualOpen ? (
-        <button
-          type="button"
-          onClick={() => setManualOpen(true)}
-          className="cursor-pointer self-start text-sm text-muted-foreground underline-offset-4 hover:underline"
-        >
+        <Button variant="link" size="sm" className="self-start" onClick={() => setManualOpen(true)}>
           Not seeing your server? Enter the URL manually
-        </button>
+        </Button>
       ) : (
         <form
           className="flex flex-col gap-2"
@@ -60,20 +56,14 @@ export function AddServer({ onAdded }: { onAdded: () => void }) {
             add.mutate(url);
           }}
         >
-          <label htmlFor="server-url" className="text-sm font-medium">
-            Plex server address
-          </label>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <Input
-              id="server-url"
-              placeholder="192.168.1.5:32400 or plex.example.com"
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-            />
-            <Button type="submit" disabled={busy || url.trim() === ""} className="shrink-0">
-              {add.isPending ? "Checking server" : "Add server"}
-            </Button>
-          </div>
+          <Field label="Plex server address">
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Input placeholder="192.168.1.5:32400 or plex.example.com" value={url} onChange={(e) => setUrl(e.target.value)} />
+              <Button type="submit" disabled={busy || url.trim() === ""} className="shrink-0">
+                {add.isPending ? "Checking server" : "Add server"}
+              </Button>
+            </div>
+          </Field>
           {add.isError && <Alert variant="destructive">{add.error.message}</Alert>}
         </form>
       )}
