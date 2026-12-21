@@ -167,8 +167,8 @@ importers:
   .:
     dependencies:
       '@reidmason/ui':
-        specifier: 0.3.0
-        version: 0.3.0(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 0.3.1
+        version: 0.3.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-query':
         specifier: ^5.108.2
         version: 5.108.4(@types/react@19.3.0)(react@19.3.1)
@@ -1335,8 +1335,8 @@ packages:
       react-dom:
         optional: true
 
-  '@reidmason/ui@0.3.0':
-    resolution: {integrity: sha512-Eq39s7/+ph66IJUF4JIwfotlLZxbLcBtdLSmuxdJ+QTrEJVWlCxsMCMxGe2bSmdFkPY2OJXyZ07dmh1Q/3h5zA==}
+  '@reidmason/ui@0.3.1':
+    resolution: {integrity: sha512-iCmpVwdo17gHpMMiDACHCcvlABgiyGZ2xsL3d39wb2me8Ir6bYNs/OvecGUgL9QTn4d5JaJOUD2T07aYlkeaSA==}
     peerDependencies:
       react: ^19.0.0
       react-dom: ^19.0.0
@@ -3658,7 +3658,7 @@ snapshots:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  '@reidmason/ui@0.3.0(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@reidmason/ui@0.3.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@fontsource-variable/geist': 5.3.1
       '@fontsource-variable/geist-mono': 5.3.1

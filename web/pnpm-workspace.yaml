@@ -1,4 +1,4 @@
 allowBuilds:
   esbuild: true
 minimumReleaseAgeExclude:
-  - '@reidmason/ui@0.2.0 || 0.3.0'
+  - '@reidmason/ui@0.2.0 || 0.3.0 || 0.3.1'
