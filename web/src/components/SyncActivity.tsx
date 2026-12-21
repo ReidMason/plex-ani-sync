@@ -1,5 +1,6 @@
 import { AppLink } from "@/components/AppLink";
 import { Time } from "@/components/Time";
+import { changeNoun } from "@/format";
 
 import { type ActivityEvent, type StoredSyncPlan, useAuditRecords, useRunActivity, useSchedule, useStoredSyncPlan } from "@/api";
 import { Badge, Card, CardContent, Heading, List, ListItem, ListItemBody, ListItemTrailing, Separator, StatusDot, Text } from "@reidmason/ui";
@@ -47,10 +48,6 @@ function lastRunDetail(plan: StoredSyncPlan) {
   return `${triggerLabels[plan.trigger]} · ${modeLabels[plan.mode]} · ${detail}`;
 }
 
-function pendingLabel(count: number) {
-  return `${count} pending ${count === 1 ? "change" : "changes"}`;
-}
-
 export function SyncStatus() {
   const events = useRunActivity();
   const plan = useStoredSyncPlan().data;
@@ -76,7 +73,7 @@ export function SyncStatus() {
               </Text>
             )}
             {pending > 0 && (
-              <AppLink to="/sync">{pendingLabel(pending)}</AppLink>
+              <AppLink to="/sync">{pending} pending {changeNoun(pending)}</AppLink>
             )}
           </div>
           {live ? (

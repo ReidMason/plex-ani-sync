@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 
 import { AppLink } from "@/components/AppLink";
 import { Time } from "@/components/Time";
+import { changeNoun } from "@/format";
 import {
   type ApplyResult,
   type SyncPlan,
@@ -33,6 +34,8 @@ import {
   toast,
   useBulkSelection,
 } from "@reidmason/ui";
+
+const selectionId = (anilistId: number) => String(anilistId);
 
 type Change = SyncPlan["changes"][number];
 
@@ -67,24 +70,7 @@ function State({ state, proposed }: { state: Change["current"]; proposed?: boole
 
 function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; authorised: boolean; needsAuthorisation: boolean }) {
   const [outcomes, setOutcomes] = useState<Record<number, ApplyResult>>({});
-  const [retryAt, setRetryAt] = useState<Date | null>(null);
-  const apply = useMutation({
-    mutationFn: (targets: Change[]) =>
-      applySync(targets.map((c) => ({ anilistId: c.anilistId, status: c.proposed.status, progress: c.proposed.progress }))),
-    onSuccess: ({ results, until }) => {
-      setOutcomes((prev) => ({ ...prev, ...Object.fromEntries(results.map((r) => [r.anilistId, r])) }));
-      setRetryAt(until ? new Date(until) : null);
-      const synced = results.filter((r) => r.result === "synced").length;
-      const failed = results.filter((r) => r.result === "failed").length;
-      if (synced > 0) toast.success(`Synced ${synced} ${synced === 1 ? "change" : "changes"} to AniList`);
-      if (failed > 0) toast.error(`${failed} ${failed === 1 ? "change" : "changes"} failed to sync`);
-      for (const r of results) {
-        if (r.result !== "not_attempted" && selection.isSelected(String(r.anilistId))) selection.toggle(String(r.anilistId));
-      }
-    },
-  });
-  const busy = apply.isPending;
-  const error = apply.error?.message ?? null;
+  const [retryAt, setRetryAt] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const matches = (title: string) => title.toLowerCase().includes(query.trim().toLowerCase());
   const [listing, setListing] = useState<"all" | "new" | "existing">("all");
@@ -98,8 +84,29 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
       (listing === "all" || (listing === "new") === (c.current === null)) &&
       (status === null || c.proposed.status === status),
   );
-  const ids = useMemo(() => changes.map((c) => String(c.anilistId)), [changes]);
+  const ids = useMemo(() => changes.map((c) => selectionId(c.anilistId)), [changes]);
   const selection = useBulkSelection(ids);
+  const deselect = (anilistId: number) => {
+    const id = selectionId(anilistId);
+    if (selection.isSelected(id)) selection.toggle(id);
+  };
+  const apply = useMutation({
+    mutationFn: (targets: Change[]) =>
+      applySync(targets.map((c) => ({ anilistId: c.anilistId, status: c.proposed.status, progress: c.proposed.progress }))),
+    onSuccess: ({ results, until }) => {
+      setOutcomes((prev) => ({ ...prev, ...Object.fromEntries(results.map((r) => [r.anilistId, r])) }));
+      setRetryAt(until ?? null);
+      const synced = results.filter((r) => r.result === "synced").length;
+      const failed = results.filter((r) => r.result === "failed").length;
+      if (synced > 0) toast.success(`Synced ${synced} ${changeNoun(synced)} to AniList`);
+      if (failed > 0) toast.error(`${failed} ${changeNoun(failed)} failed to sync`);
+      for (const r of results) {
+        if (r.result !== "not_attempted") deselect(r.anilistId);
+      }
+    },
+  });
+  const busy = apply.isPending;
+  const error = apply.error?.message ?? null;
   const skipped = plan.skipped.filter((s) => matches(s.title));
   function sync(targets: Change[]) {
     apply.mutate(targets);
@@ -162,7 +169,7 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
                   variant="outline"
                   disabled={!authorised || busy}
                   loading={busy}
-                  onClick={() => sync(changes.filter((c) => selection.isSelected(String(c.anilistId))))}
+                  onClick={() => sync(changes.filter((c) => selection.isSelected(selectionId(c.anilistId))))}
                 >
                   Sync selected
                 </Button>
@@ -175,8 +182,8 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
                 <ListItem
                   key={c.anilistId}
                   className="items-start"
-                  selected={selection.isSelected(String(c.anilistId))}
-                  onSelectedChange={() => selection.toggle(String(c.anilistId))}
+                  selected={selection.isSelected(selectionId(c.anilistId))}
+                  onSelectedChange={() => selection.toggle(selectionId(c.anilistId))}
                   selectLabel={`Select ${c.title}`}
                 >
                   <div className="flex min-w-0 flex-1 flex-col gap-1.5">
@@ -200,11 +207,17 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
                     {outcome?.result === "not_attempted" && (
                       <Alert variant="warning">
                         Not sent because AniList is busy.{" "}
-                        {retryAt ? `Try again after ${retryAt.toLocaleTimeString()}.` : "Try again shortly."}
+                        {retryAt ? (
+                          <>
+                            Try again after <Time value={retryAt} />.
+                          </>
+                        ) : (
+                          "Try again shortly."
+                        )}
                       </Alert>
                     )}
                   </div>
-                  <Button size="sm" variant="outline" disabled={!authorised || busy} onClick={() => sync([c])}>
+                  <Button size="sm" variant="outline" disabled={!authorised || busy} loading={apply.isPending && apply.variables?.length === 1 && apply.variables[0] === c} onClick={() => sync([c])}>
                     Sync
                   </Button>
                 </ListItem>
@@ -234,11 +247,7 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
 
 export function Sync() {
   const queryClient = useQueryClient();
-  const sync = useMutation({ mutationFn: syncNow, onSuccess: () => {
-      toast.success("Sync plan built");
-      return queryClient.invalidateQueries({ queryKey: ["sync-plan"] });
-    },
-  });
+  const sync = useMutation({ mutationFn: syncNow, onSuccess: () => queryClient.invalidateQueries({ queryKey: ["sync-plan"] }) });
   const stored = useStoredSyncPlan();
   const status = useAniListStatus();
   const hasAnimeLibraries = useHasAnimeLibraries();

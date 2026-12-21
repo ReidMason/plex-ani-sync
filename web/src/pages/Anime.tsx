@@ -196,7 +196,8 @@ export function Anime() {
 }
 
 function StatusTabs({ shows }: { shows: AnimeShow[] }) {
-  const byStatus = (status: AnimeShow["status"]) => shows.filter((show) => show.status === status);
+  const grouped = new Map(statusOrder.map((status) => [status, shows.filter((show) => show.status === status)]));
+  const byStatus = (status: AnimeShow["status"]) => grouped.get(status) ?? [];
   const initial = statusOrder.find((status) => byStatus(status).length > 0) ?? "needs_review";
   return (
     <Tabs defaultValue={initial}>

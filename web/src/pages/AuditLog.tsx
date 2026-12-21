@@ -30,6 +30,8 @@ const outcomeVariants = {
   not_attempted: "neutral",
 } as const;
 
+const showTitle = (r: AuditRecord) => r.title || `AniList #${r.anilistId}`;
+
 const changeText = (r: AuditRecord) =>
   describeChanges(r)
     .map((c) => c.text)
@@ -37,12 +39,19 @@ const changeText = (r: AuditRecord) =>
 
 const sortValues = {
   when: (r: AuditRecord) => r.createdAt,
-  show: (r: AuditRecord) => (r.title || `AniList #${r.anilistId}`).toLowerCase(),
+  show: (r: AuditRecord) => showTitle(r).toLowerCase(),
   change: changeText,
   outcome: (r: AuditRecord) => outcomeLabels[r.outcome],
 };
 
 type SortKey = keyof typeof sortValues;
+
+const columns: { key: SortKey; label: string }[] = [
+  { key: "when", label: "When" },
+  { key: "show", label: "Show" },
+  { key: "change", label: "Change" },
+  { key: "outcome", label: "Outcome" },
+];
 
 export function AuditLog() {
   const records = useAuditRecords();
@@ -67,29 +76,22 @@ export function AuditLog() {
         <Table aria-label="Audit log">
           <TableHeader>
             <TableRow>
-              <SortableHead sort={directionOf("when")} onSort={() => toggleSort("when")}>
-                When
-              </SortableHead>
-              <SortableHead sort={directionOf("show")} onSort={() => toggleSort("show")}>
-                Show
-              </SortableHead>
-              <SortableHead sort={directionOf("change")} onSort={() => toggleSort("change")}>
-                Change
-              </SortableHead>
-              <SortableHead sort={directionOf("outcome")} onSort={() => toggleSort("outcome")}>
-                Outcome
-              </SortableHead>
+              {columns.map(({ key, label }) => (
+                <SortableHead key={key} sort={directionOf(key)} onSort={() => toggleSort(key)}>
+                  {label}
+                </SortableHead>
+              ))}
             </TableRow>
           </TableHeader>
           <TableBody>
             {records.data.length === 0 && (
-              <TableEmpty colSpan={4}>Nothing has been synced yet.</TableEmpty>
+              <TableEmpty colSpan={columns.length}>Nothing has been synced yet.</TableEmpty>
             )}
             {sorted(records.data).map((r) => (
               <TableRow key={r.id}>
                 <TableCell className="whitespace-nowrap"><Time value={r.createdAt} /></TableCell>
                 <TableCell>
-                  <span className="font-medium">{r.title || `AniList #${r.anilistId}`}</span>
+                  <span className="font-medium">{showTitle(r)}</span>
                   <Text as="span" tone="muted">
                     {" "}
                     · {r.trigger === "manual" ? "Manual" : "Scheduled"}

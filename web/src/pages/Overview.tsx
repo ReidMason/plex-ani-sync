@@ -21,6 +21,7 @@ import {
 
 export function Overview({ me, sources }: { me: Me; sources: MediaSource[] }) {
   const needsSignIn = me.plex?.needsReSignIn;
+  const plexStatus = needsSignIn ? "Needs sign-in" : "Connected";
   const aniList = useAniListStatus().data;
   return (
     <>
@@ -40,9 +41,9 @@ export function Overview({ me, sources }: { me: Me; sources: MediaSource[] }) {
             <StatusDot
               variant={needsSignIn ? "warning" : "success"}
               role="img"
-              aria-label={needsSignIn ? "Needs sign-in" : "Connected"}
+              aria-label={plexStatus}
             />
-            {me.plex?.username ?? "Linked"} · {needsSignIn ? "Needs sign-in" : "Connected"}
+            {me.plex?.username ?? "Linked"} · {plexStatus}
           </Text>
           <List empty="No media sources yet.">
             {sources.map((s) => (

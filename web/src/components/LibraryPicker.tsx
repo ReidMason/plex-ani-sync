@@ -17,12 +17,7 @@ export function LibraryPicker({ mediaSourceId }: { mediaSourceId: number }) {
   });
 
   if (libraries.isPending)
-    return (
-      <Text size="sm" tone="muted" className="flex items-center gap-2">
-        <Spinner label="Loading libraries" />
-        Loading libraries…
-      </Text>
-    );
+    return <Spinner label="Loading libraries" />;
   if (libraries.isError) return <Alert variant="destructive">{libraries.error.message}</Alert>;
   if (libraries.data.length === 0)
     return (
