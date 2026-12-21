@@ -105,10 +105,13 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
       }
     },
   });
+  const [syncing, setSyncing] = useState<"all" | "selected" | "row">("all");
   const busy = apply.isPending;
+  const loadingFor = (from: typeof syncing) => busy && syncing === from;
   const error = apply.error?.message ?? null;
   const skipped = plan.skipped.filter((s) => matches(s.title));
-  function sync(targets: Change[]) {
+  function sync(targets: Change[], from: "all" | "selected" | "row") {
+    setSyncing(from);
     apply.mutate(targets);
   }
 
@@ -145,7 +148,7 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
         <div className="flex items-center justify-between gap-4">
           <Heading level={2} size={3}>Changes ({changes.length})</Heading>
           {changes.length > 0 && (
-            <Button size="sm" disabled={!authorised || busy} loading={busy} onClick={() => sync(changes)}>
+            <Button size="sm" disabled={!authorised || busy} loading={loadingFor("all")} onClick={() => sync(changes, "all")}>
               Sync all ({changes.length})
             </Button>
           )}
@@ -168,8 +171,8 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
                   size="sm"
                   variant="outline"
                   disabled={!authorised || busy}
-                  loading={busy}
-                  onClick={() => sync(changes.filter((c) => selection.isSelected(selectionId(c.anilistId))))}
+                  loading={loadingFor("selected")}
+                  onClick={() => sync(changes.filter((c) => selection.isSelected(selectionId(c.anilistId))), "selected")}
                 >
                   Sync selected
                 </Button>
@@ -217,7 +220,7 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
                       </Alert>
                     )}
                   </div>
-                  <Button size="sm" variant="outline" disabled={!authorised || busy} loading={apply.isPending && apply.variables?.length === 1 && apply.variables[0] === c} onClick={() => sync([c])}>
+                  <Button size="sm" variant="outline" disabled={!authorised || busy} loading={loadingFor("row") && apply.variables?.[0] === c} onClick={() => sync([c], "row")}>
                     Sync
                   </Button>
                 </ListItem>
