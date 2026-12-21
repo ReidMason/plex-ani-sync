@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { type MaintenanceAction, runMaintenance } from "@/api";
-import { Alert, Button, Card, CardRow, ConfirmDialog, DialogTrigger, Heading, Text } from "@reidmason/ui";
+import { Alert, Button, Card, CardDescription, CardHeader, CardRow, CardTitle, ConfirmDialog, DialogTrigger, Heading, Text } from "@reidmason/ui";
 
 const actions: {
   action: MaintenanceAction;
@@ -87,6 +87,12 @@ function MaintenanceRow({ action, title, description, label, done }: (typeof act
 export function Maintenance() {
   return (
     <Card variant="danger">
+      <CardHeader className="p-(--card-pad)">
+        <CardTitle asChild>
+          <h2>Danger zone</h2>
+        </CardTitle>
+        <CardDescription>Clear stored data when something looks out of date. Everything here is rebuilt on demand.</CardDescription>
+      </CardHeader>
       {actions.map((a) => (
         <MaintenanceRow key={a.action} {...a} />
       ))}
