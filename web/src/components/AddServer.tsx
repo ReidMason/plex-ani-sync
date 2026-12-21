@@ -45,7 +45,7 @@ export function AddServer({ onAdded }: { onAdded: () => void }) {
       )}
       {remove.isError && <Alert variant="destructive">{remove.error.message}</Alert>}
       {hasDiscovery && !manualOpen ? (
-        <Button variant="ghost" size="sm" className="-ml-3 self-start text-muted-foreground" onClick={() => setManualOpen(true)}>
+        <Button variant="ghost" size="sm" className="self-start text-muted-foreground" onClick={() => setManualOpen(true)}>
           Server not listed? Add by address
         </Button>
       ) : (

@@ -22,6 +22,7 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
+  Text,
   TextLink,
 } from "@reidmason/ui";
 
@@ -99,7 +100,7 @@ function MappingTable({ show }: { show: AnimeShow }) {
               <TableRow key={`${season.number}-gap-${first}`}>
                 <TableCell>{seasonName(season.number)}</TableCell>
                 <TableCell>eps {range(first, last)}</TableCell>
-                <TableCell className="text-destructive">not mapped</TableCell>
+                <TableCell><Text as="span" tone="destructive">not mapped</Text></TableCell>
                 <TableCell />
               </TableRow>
             )),
@@ -146,7 +147,7 @@ function ShowList({ shows }: { shows: AnimeShow[] }) {
     <Accordion type="multiple">
       {shows.map((show, i) => (
         <AccordionItem key={`${show.mediaSourceId}-${i}`} value={`${show.mediaSourceId}-${i}`}>
-          <AccordionTrigger summary={show.status !== "mapped" && show.reason ? <span className="text-destructive">{show.reason}</span> : undefined}>
+          <AccordionTrigger summary={show.status !== "mapped" && show.reason ? <Text as="span" tone="destructive">{show.reason}</Text> : undefined}>
             <span className="flex items-baseline justify-between gap-4">
               <span>{show.title}</span>
               <IdBadges ids={show.externalIds} />
