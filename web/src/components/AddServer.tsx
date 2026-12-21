@@ -45,8 +45,8 @@ export function AddServer({ onAdded }: { onAdded: () => void }) {
       )}
       {remove.isError && <Alert variant="destructive">{remove.error.message}</Alert>}
       {hasDiscovery && !manualOpen ? (
-        <Button variant="link" size="sm" className="self-start" onClick={() => setManualOpen(true)}>
-          Not seeing your server? Enter the URL manually
+        <Button variant="ghost" size="sm" className="-ml-3 self-start text-muted-foreground" onClick={() => setManualOpen(true)}>
+          Server not listed? Add by address
         </Button>
       ) : (
         <form
@@ -94,43 +94,16 @@ function DiscoveredServers({
   onAdd: (url: string) => void;
   onRemove: (mediaSourceId: number) => void;
 }) {
-  const [showHelp, setShowHelp] = useState(false);
-  const hasUnreachable = servers.data?.some((server) => serverState(server).kind === "unreachable");
-
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between">
-        <p className="text-sm font-medium">Servers on your Plex account</p>
-        <div className="flex items-center gap-2">
-          {hasUnreachable && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              aria-expanded={showHelp}
-              aria-label="Why is a server not reachable?"
-              onClick={() => setShowHelp((v) => !v)}
-            >
-              ⓘ
-            </Button>
-          )}
-          <Button type="button" variant="outline" size="sm" disabled={servers.isFetching} onClick={() => void servers.refetch()}>
-            {servers.isFetching ? "Scanning…" : "Rescan"}
-          </Button>
-        </div>
+        <Text size="sm" tone="muted">
+          Servers on your Plex account
+        </Text>
+        <Button type="button" variant="ghost" size="sm" disabled={servers.isFetching} onClick={() => void servers.refetch()}>
+          {servers.isFetching ? "Scanning…" : "Rescan"}
+        </Button>
       </div>
-      {hasUnreachable && showHelp && (
-        <div className="rounded-md border bg-accent/40 px-3 py-2 text-sm text-muted-foreground">
-          <p>The app tries every address each server publishes. If a server shows as not reachable:</p>
-          <ul className="ml-4 mt-1 list-disc">
-            <li>
-              Make sure the app can reach it: in the server's Plex settings under Network, set "Custom server access URLs" to{" "}
-              <InlineCode>http://&lt;server-lan-ip&gt;:32400</InlineCode>, using an IP address rather than a name the app may not resolve.
-            </li>
-            <li>Otherwise add the server by address instead.</li>
-          </ul>
-        </div>
-      )}
       <List>
         {servers.isPending && (
           <ListItem>
@@ -183,14 +156,23 @@ function ServerOption({
           </Text>
         </span>
         {selected && server.mediaSourceUrl && <span className="font-mono text-xs break-all">{server.mediaSourceUrl}</span>}
-        {state.kind === "unreachable" && <span>Not reachable from here</span>}
+        {state.kind === "unreachable" && (
+          <>
+            <span>Not reachable from here</span>
+            <Text as="span" size="xs" tone="muted">
+              Set "Custom server access URLs" under Network in the server's Plex settings to{" "}
+              <InlineCode>http://&lt;server-lan-ip&gt;:32400</InlineCode>, or add it by address.
+            </Text>
+          </>
+        )}
       </ListItemBody>
       {canChooseAddress && (
         <ListItemTrailing>
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             size="sm"
+            className="text-muted-foreground"
             aria-expanded={showAddresses}
             aria-label={`Choose address for ${server.name}`}
             onClick={() => setShowAddresses((v) => !v)}

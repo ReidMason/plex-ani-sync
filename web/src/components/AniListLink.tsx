@@ -22,7 +22,7 @@ function outcomeFromUrl(): { message: string; error: boolean } | null {
   return message ? { message, error: true } : null;
 }
 
-export function AniListLink({ returnTo }: { returnTo: "setup" | "settings" }) {
+export function AniListLink({ returnTo, guided = false }: { returnTo: "setup" | "settings"; guided?: boolean }) {
   const queryClient = useQueryClient();
   const current = useAniListStatus();
   const [username, setUsername] = useState("");
@@ -53,6 +53,84 @@ export function AniListLink({ returnTo }: { returnTo: "setup" | "settings" }) {
   const linked = current.data?.username;
   const authorised = current.data?.authorised ?? false;
   const canAuthorise = current.data?.authorisationAvailable ?? false;
+
+  const errors = (
+    <>
+      {link.isError && <Alert variant="destructive">{link.error.message}</Alert>}
+      {unlink.isError && <Alert variant="destructive">{unlink.error.message}</Alert>}
+    </>
+  );
+  const outcomeNotices = (
+    <>
+      {outcome && <Alert variant={outcome.error ? "destructive" : "success"}>{outcome.message}</Alert>}
+      {previous && outcome && !outcome.error && (
+        <Text size="sm" tone="muted">
+          Your username changed from {previous} to the authorised account
+        </Text>
+      )}
+    </>
+  );
+
+  if (guided) {
+    return (
+      <div className="flex flex-col gap-4">
+        {outcomeNotices}
+        {linked ? (
+          <>
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-sm">
+                {authorised ? "Authorised as" : "Linked as"} <span className="font-medium">{linked}</span>
+              </p>
+              <Button variant="ghost" size="sm" disabled={unlink.isPending} onClick={() => unlink.mutate()}>
+                Remove
+              </Button>
+            </div>
+            {canAuthorise && (
+              <div className="flex flex-col items-start gap-2">
+                <Button asChild variant={authorised ? "outline" : "primary"}>
+                  <a href={`/auth/anilist/start?return=${returnTo}`}>{authorised ? "Re-authorise on AniList" : "Authorise on AniList"}</a>
+                </Button>
+                {!authorised && (
+                  <Text size="sm" tone="muted">
+                    Authorise so syncing can update your list.
+                  </Text>
+                )}
+              </div>
+            )}
+          </>
+        ) : (
+          <>
+            <form
+              className="flex flex-col gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                link.mutate();
+              }}
+            >
+              <Field label="AniList username">
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <Input value={username} onChange={(e) => setUsername(e.target.value)} />
+                  <Button type="submit" disabled={link.isPending || username.trim() === ""} className="shrink-0">
+                    {link.isPending ? "Checking username" : "Link"}
+                  </Button>
+                </div>
+              </Field>
+            </form>
+            {unlink.isSuccess && (
+              <div className="flex flex-col gap-1">
+                <Text size="sm" tone="muted">
+                  AniList Tracker removed
+                </Text>
+                {revokeHint}
+              </div>
+            )}
+          </>
+        )}
+        {errors}
+        {current.data && !canAuthorise && <AniListSetupNotice />}
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-3">
