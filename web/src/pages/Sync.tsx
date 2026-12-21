@@ -105,47 +105,52 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
       }
     },
   });
+  const [syncing, setSyncing] = useState<"all" | "selected" | "row">("all");
   const busy = apply.isPending;
+  const loadingFor = (from: typeof syncing) => busy && syncing === from;
   const error = apply.error?.message ?? null;
   const skipped = plan.skipped.filter((s) => matches(s.title));
-  function sync(targets: Change[]) {
+  function sync(targets: Change[], from: "all" | "selected" | "row") {
+    setSyncing(from);
     apply.mutate(targets);
   }
 
   return (
     <div className="flex flex-col gap-6">
-      <SearchInput aria-label="Search shows" placeholder="Search shows" value={query} onChange={(e) => setQuery(e.target.value)} />
-      {plan.changes.length > 0 && (
-        <div className="-mt-3 flex flex-wrap items-center gap-2">
-          <ChipGroup
-            type="single"
-            aria-label="Show"
-            value={listing}
-            onValueChange={(value) => setListing((value as typeof listing | undefined) ?? "all")}
-          >
-            <Chip value="all">All</Chip>
-            <Chip value="new">New to list</Chip>
-            <Chip value="existing">Already on list</Chip>
-          </ChipGroup>
-          {statuses.length > 1 && (
-            <>
-              <span aria-hidden className="mx-1 h-4 border-l border-border" />
-              <ChipGroup type="single" aria-label="New status" value={status ?? undefined} onValueChange={(value) => setStatus(value ?? null)}>
-                {statuses.map((st) => (
-                  <Chip key={st} value={st}>
-                    {statusLabels[st] ?? st}
-                  </Chip>
-                ))}
-              </ChipGroup>
-            </>
-          )}
-        </div>
-      )}
+      <div className="flex flex-col gap-3">
+        <SearchInput aria-label="Search shows" placeholder="Search shows" value={query} onChange={(e) => setQuery(e.target.value)} />
+        {plan.changes.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <ChipGroup
+              type="single"
+              aria-label="Show"
+              value={listing}
+              onValueChange={(value) => setListing((value as typeof listing | undefined) ?? "all")}
+            >
+              <Chip value="all">All</Chip>
+              <Chip value="new">New to list</Chip>
+              <Chip value="existing">Already on list</Chip>
+            </ChipGroup>
+            {statuses.length > 1 && (
+              <>
+                <span aria-hidden className="mx-1 h-4 border-l border-border" />
+                <ChipGroup type="single" aria-label="New status" value={status ?? undefined} onValueChange={(value) => setStatus(value ?? null)}>
+                  {statuses.map((st) => (
+                    <Chip key={st} value={st}>
+                      {statusLabels[st] ?? st}
+                    </Chip>
+                  ))}
+                </ChipGroup>
+              </>
+            )}
+          </div>
+        )}
+      </div>
       <section className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-4">
           <Heading level={2} size={3}>Changes ({changes.length})</Heading>
           {changes.length > 0 && (
-            <Button size="sm" disabled={!authorised || busy} loading={busy} onClick={() => sync(changes)}>
+            <Button size="sm" disabled={!authorised || busy} loading={loadingFor("all")} onClick={() => sync(changes, "all")}>
               Sync all ({changes.length})
             </Button>
           )}
@@ -168,8 +173,8 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
                   size="sm"
                   variant="outline"
                   disabled={!authorised || busy}
-                  loading={busy}
-                  onClick={() => sync(changes.filter((c) => selection.isSelected(selectionId(c.anilistId))))}
+                  loading={loadingFor("selected")}
+                  onClick={() => sync(changes.filter((c) => selection.isSelected(selectionId(c.anilistId))), "selected")}
                 >
                   Sync selected
                 </Button>
@@ -217,7 +222,7 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
                       </Alert>
                     )}
                   </div>
-                  <Button size="sm" variant="outline" disabled={!authorised || busy} loading={apply.isPending && apply.variables?.length === 1 && apply.variables[0] === c} onClick={() => sync([c])}>
+                  <Button size="sm" variant="outline" disabled={!authorised || busy} loading={loadingFor("row") && apply.variables?.[0] === c} onClick={() => sync([c], "row")}>
                     Sync
                   </Button>
                 </ListItem>
@@ -254,9 +259,9 @@ export function Sync() {
   const noAnimeLibraries = hasAnimeLibraries === false;
 
   return (
-    <>
+    <div className="flex flex-col gap-6">
       <PageHeader title="Sync" description="Build a plan of what would change on AniList, then choose which changes to sync." />
-      <Card className="mb-6 gap-3 p-4">
+      <Card size="sm">
         <div className="flex items-center justify-between gap-4">
           <div className="flex flex-col gap-0.5">
             <Heading level={2} size={3}>Plan</Heading>
@@ -292,13 +297,13 @@ export function Sync() {
         )}
       </Card>
       {stored.data?.notice === "not_authorised" && (
-        <Alert variant="warning" className="mb-4">
+        <Alert variant="warning">
           The last scheduled sync could not write to AniList because it is not authorised, so it only refreshed this preview.{" "}
           <AppLink to="/settings">Authorise AniList</AppLink>
         </Alert>
       )}
       {stored.data && (stored.data.written > 0 || stored.data.failed.length > 0) && (
-        <Alert variant={stored.data.failed.length > 0 ? "warning" : "success"} className="mb-4">
+        <Alert variant={stored.data.failed.length > 0 ? "warning" : "success"}>
           Wrote {stored.data.written} changes to AniList.
           {stored.data.failed.length > 0 && ` Failed: ${stored.data.failed.map((f) => f.title).join(", ")}.`}
         </Alert>
@@ -312,6 +317,6 @@ export function Sync() {
           needsAuthorisation={status.isSuccess && !status.data.authorised}
         />
       )}
-    </>
+    </div>
   );
 }

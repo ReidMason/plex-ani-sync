@@ -2,76 +2,85 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
-import { type MediaSource, useAniListStatus } from "@/api";
+import { type MediaSource, useAniListStatus, useDiscoveredServers, useMediaSources } from "@/api";
 import { AddServer } from "@/components/AddServer";
 import { AniListLink } from "@/components/AniListLink";
 import { Brand } from "@/components/Brand";
 import { PlexSignIn } from "@/components/PlexSignIn";
-import { Button, Card, CardContent, Heading, List, ListItem, ListItemBody, ListItemLeading, StatusDot, Text } from "@reidmason/ui";
+import { Button, Card, CardContent, Heading, List, ListItem, ListItemBody, ListItemLeading, Separator, StatusDot, Text } from "@reidmason/ui";
 import { refreshAll } from "@/refresh";
 
-const steps = ["Sign in to Plex", "Add a server", "Link AniList"];
+const stepCount = 3;
 
-function StepRail({ current }: { current: 1 | 2 | 3 }) {
+function Progress({ current }: { current: number }) {
   return (
-    <ol className="flex items-center" aria-label="Setup progress">
-      {steps.map((label, i) => {
-        const n = i + 1;
-        const done = n < current;
-        const active = n === current;
-        return (
-          <li key={label} className="flex flex-1 items-center last:flex-none" aria-current={active ? "step" : undefined}>
-            <span
-              className={`flex size-8 shrink-0 items-center justify-center rounded-full border text-sm font-semibold ${
-                done || active ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground"
-              }`}
-            >
-              {done ? "✓" : n}
-            </span>
-            <span className={`ml-3 text-sm font-medium ${active ? "text-foreground" : "text-muted-foreground"}`}>{label}</span>
-            {n < steps.length && <span className={`mx-4 h-px flex-1 ${done ? "bg-primary" : "bg-border"}`} aria-hidden="true" />}
-          </li>
-        );
-      })}
+    <ol className="flex gap-1.5" aria-label="Setup progress">
+      {Array.from({ length: stepCount }, (_, i) => (
+        <li
+          key={i}
+          aria-current={i + 1 === current ? "step" : undefined}
+          className={`h-1 flex-1 rounded-full ${i + 1 <= current ? "bg-primary" : "bg-border"}`}
+        />
+      ))}
     </ol>
   );
 }
 
-function SetupFrame({ step, title, description, children }: { step: 1 | 2 | 3; title: string; description: string; children: ReactNode }) {
+function SetupFrame({
+  step,
+  title,
+  description,
+  footer,
+  children,
+}: {
+  step: number;
+  title: string;
+  description: string;
+  footer: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <main className="flex min-h-screen flex-col items-center justify-center gap-8 p-6">
       <Brand />
-      <Card className="w-full max-w-xl">
+      <Card className="w-full max-w-lg">
         <CardContent className="flex flex-col gap-6">
-          <StepRail current={step} />
+          <Progress current={step} />
           <div className="flex flex-col gap-1">
+            <Text size="sm" tone="muted">
+              Step {step} of {stepCount}
+            </Text>
             <Heading level={1}>{title}</Heading>
             <Text tone="muted">{description}</Text>
           </div>
           {children}
+          <Separator />
+          <div className="flex items-center justify-between gap-3">{footer}</div>
         </CardContent>
       </Card>
     </main>
   );
 }
 
-function CancelSetup() {
+function BackButton({ to, children = "Back" }: { to: string; children?: string }) {
   const navigate = useNavigate();
   return (
-    <div className="flex justify-end">
-      <Button variant="outline" onClick={() => void navigate({ to: "/media-sources" })}>
-        Cancel
-      </Button>
-    </div>
+    <Button variant="ghost" onClick={() => void navigate({ to })}>
+      {children}
+    </Button>
   );
 }
 
 export function SetupPlex() {
   const queryClient = useQueryClient();
+  const hasExistingSetup = (useMediaSources(false).data?.length ?? 0) > 0;
   return (
-    <SetupFrame step={1} title="Connect your Plex account" description="Plex Ani Sync reads your watch history through your Plex account.">
+    <SetupFrame
+      step={1}
+      title="Connect Plex"
+      description="Plex Ani Sync reads your watch history through your Plex account."
+      footer={hasExistingSetup ? <BackButton to="/media-sources">Cancel</BackButton> : <span />}
+    >
       <PlexSignIn onLinked={() => refreshAll(queryClient)} />
-      <CancelSetup />
     </SetupFrame>
   );
 }
@@ -79,11 +88,25 @@ export function SetupPlex() {
 export function SetupServers({ sources }: { sources: MediaSource[] }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const discovered = useDiscoveredServers().data ?? [];
+  const addedByAddress = sources.filter((s) => !discovered.some((d) => d.mediaSourceId === s.id));
   return (
-    <SetupFrame step={2} title="Add your Plex server" description="Enter the address of a server your Plex account can access.">
-      {sources.length > 0 && (
+    <SetupFrame
+      step={2}
+      title="Choose your server"
+      description="Select the Plex server your watch history is read from."
+      footer={
+        <>
+          <BackButton to={sources.length === 0 ? "/media-sources" : "/"} />
+          <Button disabled={sources.length === 0} onClick={() => void navigate({ to: "/setup/anilist" })}>
+            Continue
+          </Button>
+        </>
+      }
+    >
+      {addedByAddress.length > 0 && (
         <List>
-          {sources.map((s) => (
+          {addedByAddress.map((s) => (
             <ListItem key={s.id}>
               <ListItemLeading>
                 <StatusDot variant="success" role="img" aria-label="Connected" />
@@ -94,14 +117,6 @@ export function SetupServers({ sources }: { sources: MediaSource[] }) {
         </List>
       )}
       <AddServer onAdded={() => refreshAll(queryClient)} />
-      <div className="flex justify-end gap-2">
-        <Button variant="outline" onClick={() => void navigate({ to: sources.length === 0 ? "/media-sources" : "/" })}>
-          Cancel
-        </Button>
-        <Button disabled={sources.length === 0} onClick={() => void navigate({ to: "/setup/anilist" })}>
-          Continue
-        </Button>
-      </div>
     </SetupFrame>
   );
 }
@@ -112,21 +127,23 @@ export function SetupAniList() {
   return (
     <SetupFrame
       step={3}
-      title="Link your AniList account"
-      description="Enter your public AniList username. Your anime list must be public so it can be read."
+      title="Link AniList"
+      description="Enter your AniList username. Your anime list must be public."
+      footer={
+        <>
+          <BackButton to="/setup/servers" />
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" className="text-muted-foreground" onClick={() => void navigate({ to: "/" })}>
+              Skip for now
+            </Button>
+            <Button disabled={!linked} onClick={() => void navigate({ to: "/" })}>
+              Finish
+            </Button>
+          </div>
+        </>
+      }
     >
-      <AniListLink returnTo="setup" />
-      <div className="flex justify-end gap-2">
-        <Button variant="outline" onClick={() => void navigate({ to: "/setup/servers" })}>
-          Back
-        </Button>
-        <Button variant="outline" onClick={() => void navigate({ to: "/" })}>
-          Skip for now
-        </Button>
-        <Button disabled={!linked} onClick={() => void navigate({ to: "/" })}>
-          Done
-        </Button>
-      </div>
+      <AniListLink returnTo="setup" guided />
     </SetupFrame>
   );
 }

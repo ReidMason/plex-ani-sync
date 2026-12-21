@@ -1,19 +1,18 @@
 import { Alert, Checkbox, Spinner, Text } from "@reidmason/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
-import { setAnimeLibraries, useLibraries } from "@/api";
+import { type Library, setAnimeLibraries, useLibraries } from "@/api";
 
 export function LibraryPicker({ mediaSourceId }: { mediaSourceId: number }) {
   const queryClient = useQueryClient();
   const libraries = useLibraries(mediaSourceId);
   const save = useMutation({
     mutationFn: (keys: string[]) => setAnimeLibraries(mediaSourceId, keys),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: ["libraries", mediaSourceId],
-      });
-      queryClient.removeQueries({ queryKey: ["anime"] });
+    onMutate: (keys) => {
+      queryClient.setQueryData<Library[]>(["libraries", mediaSourceId], (list) => list?.map((l) => ({ ...l, selected: keys.includes(l.key) })));
     },
+    onSuccess: () => queryClient.removeQueries({ queryKey: ["anime"] }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["libraries", mediaSourceId] }),
   });
 
   if (libraries.isPending)
@@ -32,7 +31,7 @@ export function LibraryPicker({ mediaSourceId }: { mediaSourceId: number }) {
   };
 
   return (
-    <fieldset disabled={save.isPending} className="flex flex-col gap-2">
+    <fieldset className="flex flex-col gap-2">
       <legend className="mb-1 text-sm text-muted-foreground">Libraries that contain anime</legend>
       {libraries.data.map((l) => (
         <Checkbox key={l.key} label={l.title} checked={l.selected} onCheckedChange={(checked) => toggle(l.key, checked === true)} />
