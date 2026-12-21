@@ -19,6 +19,7 @@ import {
   BulkHeader,
   Button,
   Card,
+  CardContent,
   Chip,
   ChipGroup,
   Collapsible,
@@ -262,39 +263,41 @@ export function Sync() {
     <div className="flex flex-col gap-6">
       <PageHeader title="Sync" description="Build a plan of what would change on AniList, then choose which changes to sync." />
       <Card size="sm">
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex flex-col gap-0.5">
-            <Heading level={2} size={3}>Plan</Heading>
-            {stored.data ? (
-              <Text tone="muted">
-                Built <Time value={stored.data.computedAt} /> · {stored.data.trigger} · {stored.data.changes.length} to change,{" "}
-                {stored.data.skipped.length} skipped
-              </Text>
-            ) : (
-              stored.isSuccess && (
-                <Text tone="muted">No plan yet. Build one to see what would change on AniList.</Text>
-              )
-            )}
+        <CardContent className="flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex flex-col gap-0.5">
+              <Heading level={2} size={3}>Plan</Heading>
+              {stored.data ? (
+                <Text tone="muted">
+                  Built <Time value={stored.data.computedAt} /> · {stored.data.trigger} · {stored.data.changes.length} to change,{" "}
+                  {stored.data.skipped.length} skipped
+                </Text>
+              ) : (
+                stored.isSuccess && (
+                  <Text tone="muted">No plan yet. Build one to see what would change on AniList.</Text>
+                )
+              )}
+            </div>
+            <Button
+              variant={stored.data ? "outline" : "primary"}
+              disabled={noAnimeLibraries}
+              loading={sync.isPending}
+              onClick={() => sync.mutate()}
+            >
+              {stored.data ? "Refresh plan" : "Build sync plan"}
+            </Button>
           </div>
-          <Button
-            variant={stored.data ? "outline" : "primary"}
-            disabled={noAnimeLibraries}
-            loading={sync.isPending}
-            onClick={() => sync.mutate()}
-          >
-            {stored.data ? "Refresh plan" : "Build sync plan"}
-          </Button>
-        </div>
-        {noAnimeLibraries ? (
-          <Alert variant="warning">
-            No Plex libraries are marked as anime, so there is nothing to plan.{" "}
-            <AppLink to="/media-sources">Choose anime libraries</AppLink>
-          </Alert>
-        ) : (
-          <Text size="xs" tone="muted">
-            Building a plan only reads AniList. Nothing is written until you sync a change below.
-          </Text>
-        )}
+          {noAnimeLibraries ? (
+            <Alert variant="warning">
+              No Plex libraries are marked as anime, so there is nothing to plan.{" "}
+              <AppLink to="/media-sources">Choose anime libraries</AppLink>
+            </Alert>
+          ) : (
+            <Text size="xs" tone="muted">
+              Building a plan only reads AniList. Nothing is written until you sync a change below.
+            </Text>
+          )}
+        </CardContent>
       </Card>
       {stored.data?.notice === "not_authorised" && (
         <Alert variant="warning">
