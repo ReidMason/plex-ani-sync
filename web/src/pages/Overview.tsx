@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { type MediaSource, type Me, useAniListStatus } from "@/api";
 import { AniListSetupNotice } from "@/components/AniListSetupNotice";
 import { ReSignInBanner } from "@/components/ReSignInBanner";
-import { SyncActivity } from "@/components/SyncActivity";
+import { SyncActivity, SyncStatus } from "@/components/SyncActivity";
 import {
   Button,
   Card,
@@ -12,7 +12,6 @@ import {
   List,
   ListItem,
   ListItemBody,
-  ListItemLeading,
   PageHeader,
   Separator,
   StatusDot,
@@ -27,47 +26,34 @@ export function Overview({ me, sources }: { me: Me; sources: MediaSource[] }) {
       <PageHeader title="Overview" description="Where your watch history comes from." />
       <ReSignInBanner me={me} />
       {aniList && !aniList.authorisationAvailable && <AniListSetupNotice />}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Card>
-          <CardContent className="flex flex-col gap-2">
+      <SyncStatus />
+      <Card>
+        <CardContent className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <Heading level={2} size={4}>
-              Plex account
+              Plex
             </Heading>
-            <Text size="lead">{me.plex?.username ?? "Linked"}</Text>
-            <Text size="sm" className="flex items-center gap-2">
-              <StatusDot variant={needsSignIn ? "warning" : "success"} aria-hidden="true" />
-              {needsSignIn ? "Needs sign-in" : "Connected"}
-            </Text>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="flex flex-col gap-2">
-            <Heading level={2} size={4}>
-              Media sources
-            </Heading>
-            <Text size="lead">
-              {sources.length} {sources.length === 1 ? "server" : "servers"}
-            </Text>
             <Link to="/media-sources" className="text-sm text-primary hover:underline">
               Manage servers
             </Link>
-          </CardContent>
-        </Card>
-      </div>
-      <List empty="No media sources yet.">
-        {sources.map((s) => (
-          <ListItem key={s.id}>
-            <ListItemLeading>
-              <StatusDot
-                variant={needsSignIn ? "warning" : "success"}
-                role="img"
-                aria-label={needsSignIn ? "Needs sign-in" : "Connected"}
-              />
-            </ListItemLeading>
-            <ListItemBody className="font-mono text-sm break-all">{s.url}</ListItemBody>
-          </ListItem>
-        ))}
-      </List>
+          </div>
+          <Text size="sm" className="flex items-center gap-2">
+            <StatusDot
+              variant={needsSignIn ? "warning" : "success"}
+              role="img"
+              aria-label={needsSignIn ? "Needs sign-in" : "Connected"}
+            />
+            {me.plex?.username ?? "Linked"} · {needsSignIn ? "Needs sign-in" : "Connected"}
+          </Text>
+          <List empty="No media sources yet.">
+            {sources.map((s) => (
+              <ListItem key={s.id}>
+                <ListItemBody className="font-mono text-sm break-all">{s.url}</ListItemBody>
+              </ListItem>
+            ))}
+          </List>
+        </CardContent>
+      </Card>
       <SyncActivity />
       <Separator />
       <div className="flex flex-wrap items-center justify-between gap-4">
