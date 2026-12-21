@@ -1,7 +1,7 @@
 import { Alert, SegmentedControl, Text, Toggle } from "@reidmason/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
-import { type ScheduleMode, saveSchedule, useSchedule } from "@/api";
+import { type Schedule, type ScheduleMode, saveSchedule, useSchedule } from "@/api";
 
 const modes: { value: ScheduleMode; label: string; description: string }[] = [
   { value: "dry_run", label: "Dry run", description: "Refresh the preview only" },
@@ -13,7 +13,10 @@ export function ScheduledSync() {
   const schedule = useSchedule();
   const save = useMutation({
     mutationFn: ({ enabled, mode }: { enabled: boolean; mode: ScheduleMode }) => saveSchedule(enabled, mode),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["schedule"] }),
+    onMutate: ({ enabled, mode }) => {
+      queryClient.setQueryData<Schedule>(["schedule"], (current) => current && { ...current, enabled, mode });
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["schedule"] }),
   });
   if (!schedule.data) return null;
   const { enabled, mode, timezone } = schedule.data;
@@ -24,13 +27,14 @@ export function ScheduledSync() {
         Runs every day at midnight ({timezone}) and replaces your sync plan. Enabling it waits for the next midnight.
       </Text>
       <label className="flex w-fit cursor-pointer items-center gap-3 text-sm has-[:disabled]:cursor-not-allowed">
-        <Toggle checked={enabled} disabled={save.isPending} onCheckedChange={(checked) => save.mutate({ enabled: checked, mode })} />
+        <Toggle checked={enabled} onCheckedChange={(checked) => save.mutate({ enabled: checked, mode })} />
         Enable scheduled sync
       </label>
       <SegmentedControl
         aria-label="Scheduled sync mode"
+        className="w-fit"
         value={mode}
-        disabled={save.isPending}
+        disabled={!enabled}
         onValueChange={(value) => save.mutate({ enabled, mode: value as ScheduleMode })}
         options={[
           { value: "dry_run", label: "Dry run" },
