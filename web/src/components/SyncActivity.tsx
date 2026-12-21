@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 
 import { type ActivityEvent, type StoredSyncPlan, useAuditRecords, useRunActivity, useSchedule, useStoredSyncPlan } from "@/api";
-import { Card, CardContent, Heading, List, ListItem, ListItemBody, ListItemTrailing, Separator, StatusDot, Text } from "@reidmason/ui";
+import { Badge, Card, CardContent, Heading, List, ListItem, ListItemBody, ListItemTrailing, Separator, StatusDot, Text } from "@reidmason/ui";
 
 const progressLabels: Record<string, string> = {
   started: "Starting",
@@ -25,22 +25,75 @@ function liveSummary(events: ActivityEvent[]) {
   return `${trigger ? `${triggerLabels[trigger]} run: ` : ""}${progressLabels[last.type]}${counts}`;
 }
 
-function lastRunSummary(plan: StoredSyncPlan | null | undefined) {
-  if (!plan) return "No sync has run yet.";
-  const outcome = plan.outcome === "failed" ? "Failed" : "Succeeded";
+function lastRunBadge(plan: StoredSyncPlan | null | undefined) {
+  if (!plan) return <Badge variant="neutral">Not run yet</Badge>;
+  return plan.outcome === "failed" ? (
+    <Badge variant="destructive" dot>
+      Failed
+    </Badge>
+  ) : (
+    <Badge variant="success" dot>
+      Succeeded
+    </Badge>
+  );
+}
+
+function lastRunDetail(plan: StoredSyncPlan) {
   const detail =
     plan.mode === "apply"
       ? `${plan.written} written${plan.failed.length > 0 ? `, ${plan.failed.length} failed` : ""}`
       : `${plan.changes.length} changes planned`;
-  return `${triggerLabels[plan.trigger]} · ${modeLabels[plan.mode]} · ${outcome} · ${detail} · ${new Date(plan.computedAt).toLocaleString()}`;
+  return `${triggerLabels[plan.trigger]} · ${modeLabels[plan.mode]} · ${detail} · ${new Date(plan.computedAt).toLocaleString()}`;
 }
 
-export function SyncActivity() {
+function pendingLabel(count: number) {
+  return `${count} pending ${count === 1 ? "change" : "changes"}`;
+}
+
+export function SyncStatus() {
   const events = useRunActivity();
   const plan = useStoredSyncPlan().data;
   const schedule = useSchedule().data;
-  const records = useAuditRecords();
   const live = liveSummary(events);
+  const pending = plan && plan.mode === "dry_run" ? plan.changes.length : 0;
+
+  return (
+    <section aria-label="Sync status">
+      <Card>
+        <CardContent className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            {lastRunBadge(plan)}
+            {schedule && (
+              <Text size="sm" tone="muted">
+                {schedule.enabled && schedule.nextRunAt ? `Next run ${new Date(schedule.nextRunAt).toLocaleString()}` : "Scheduled sync is off"}
+              </Text>
+            )}
+            {pending > 0 && (
+              <Link to="/sync" className="text-sm text-primary hover:underline">
+                {pendingLabel(pending)}
+              </Link>
+            )}
+          </div>
+          {live ? (
+            <Text size="sm" className="flex items-center gap-2">
+              <StatusDot variant="success" pulse aria-hidden="true" />
+              {live}
+            </Text>
+          ) : (
+            plan && (
+              <Text size="sm" tone="muted">
+                {lastRunDetail(plan)}
+              </Text>
+            )
+          )}
+        </CardContent>
+      </Card>
+    </section>
+  );
+}
+
+export function SyncActivity() {
+  const records = useAuditRecords();
   const recent = records.data?.slice(0, recentCount) ?? [];
 
   return (
@@ -49,21 +102,6 @@ export function SyncActivity() {
         <Heading level={2} size={4}>
           Sync activity
         </Heading>
-        {live ? (
-          <Text size="sm" className="flex items-center gap-2">
-            <StatusDot variant="success" pulse aria-hidden="true" />
-            {live}
-          </Text>
-        ) : (
-          <Text size="sm">{lastRunSummary(plan)}</Text>
-        )}
-        {schedule && (
-          <Text size="sm" tone="muted">
-            {schedule.enabled && schedule.nextRunAt
-              ? `Next scheduled run ${new Date(schedule.nextRunAt).toLocaleString()}`
-              : "Scheduled sync is off"}
-          </Text>
-        )}
         <Separator />
         <div className="flex items-center justify-between gap-4">
           <Heading level={3} size={4}>
