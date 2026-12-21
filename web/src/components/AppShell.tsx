@@ -3,7 +3,8 @@ import { Link, Outlet } from "@tanstack/react-router";
 
 import type { Me } from "@/api";
 import { Brand } from "@/components/Brand";
-import { Button, NavItem, Sidebar, SidebarBrand, SidebarFooter, SidebarNav } from "@reidmason/ui";
+import { buildVersion } from "@/buildVersion";
+import { Banner, Button, NavItem, Sidebar, SidebarBrand, SidebarFooter, SidebarNav } from "@reidmason/ui";
 
 const navLinks = [
   { to: "/", label: "Overview", exact: true },
@@ -47,6 +48,9 @@ export function AppShell({ me }: { me: Me }) {
       </Sidebar>
       <main className="min-w-0 flex-1 p-6 md:p-10">
         <div className="mx-auto flex max-w-5xl flex-col gap-6">
+          {me.version !== buildVersion && (
+            <Banner action={<Button onClick={() => window.location.reload()}>Reload</Button>}>A new version is available.</Banner>
+          )}
           <Outlet />
         </div>
       </main>
