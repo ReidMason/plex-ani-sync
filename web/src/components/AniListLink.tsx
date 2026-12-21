@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 
 import { linkAniList, unlinkAniList, useAniListStatus } from "@/api";
 import { AniListSetupNotice } from "@/components/AniListSetupNotice";
-import { Alert, Button, Input } from "@reidmason/ui";
+import { Alert, Button, Field, Input } from "@reidmason/ui";
 
 const outcomeMessages: Record<string, string> = {
   denied: "AniList authorisation was denied. Your Tracker is unchanged",
@@ -93,15 +93,14 @@ export function AniListLink({ returnTo }: { returnTo: "setup" | "settings" }) {
           link.mutate();
         }}
       >
-        <label htmlFor="anilist-username" className="text-sm font-medium">
-          {linked ? "Change AniList username" : "AniList username"}
-        </label>
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <Input id="anilist-username" placeholder={linked ?? undefined} value={username} onChange={(e) => setUsername(e.target.value)} />
-          <Button type="submit" disabled={link.isPending || username.trim() === ""} className="shrink-0">
-            {link.isPending ? "Checking username" : linked ? "Change" : "Link"}
-          </Button>
-        </div>
+        <Field label={linked ? "Change AniList username" : "AniList username"}>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Input placeholder={linked ?? undefined} value={username} onChange={(e) => setUsername(e.target.value)} />
+            <Button type="submit" disabled={link.isPending || username.trim() === ""} className="shrink-0">
+              {link.isPending ? "Checking username" : linked ? "Change" : "Link"}
+            </Button>
+          </div>
+        </Field>
         {link.isError && <Alert variant="destructive">{link.error.message}</Alert>}
         {unlink.isError && <Alert variant="destructive">{unlink.error.message}</Alert>}
       </form>

@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type ReactNode, useReducer, useState } from "react";
+import { useReducer, useState } from "react";
 
 import {
   type ApplyResult,
@@ -11,7 +11,7 @@ import {
   useHasAnimeLibraries,
   useStoredSyncPlan,
 } from "@/api";
-import { Alert, Button, Card, Input, PageHeader } from "@reidmason/ui";
+import { Alert, Badge, Button, Card, Checkbox, Chip, ChipGroup, Heading, Input, PageHeader } from "@reidmason/ui";
 
 type Change = SyncPlan["changes"][number];
 
@@ -48,32 +48,12 @@ const statusLabels: Record<string, string> = {
   REPEATING: "Rewatching",
 };
 
-function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={`rounded-full border px-3 py-1 text-xs transition-colors ${
-        active
-          ? "border-primary/40 bg-primary/10 font-medium text-foreground"
-          : "border-border text-muted-foreground hover:bg-accent"
-      }`}
-    >
-      {children}
-    </button>
-  );
-}
-
 function State({ state, proposed }: { state: Change["current"]; proposed?: boolean }) {
-  const chip = "rounded border px-1.5 py-0.5 text-xs";
-  if (!state) return <span className={`${chip} border-dashed border-border text-muted-foreground`}>Not on list</span>;
+  if (!state) return <Badge size="sm">Not on list</Badge>;
   return (
-    <span
-      className={`${chip} ${proposed ? "border-primary/40 bg-primary/10 font-medium" : "border-border text-muted-foreground"}`}
-    >
+    <Badge size="sm" variant={proposed ? "primary" : "neutral"}>
       {statusLabels[state.status] ?? state.status}, {state.progress} {state.progress === 1 ? "episode" : "episodes"}
-    </span>
+    </Badge>
   );
 }
 
@@ -162,33 +142,36 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
       />
       {plan.changes.length > 0 && (
         <div className="-mt-3 flex flex-wrap items-center gap-2">
-          <Chip active={listing === "all"} onClick={() => setListing("all")}>
-            All
-          </Chip>
-          <Chip active={listing === "new"} onClick={() => setListing(listing === "new" ? "all" : "new")}>
-            New to list
-          </Chip>
-          <Chip active={listing === "existing"} onClick={() => setListing(listing === "existing" ? "all" : "existing")}>
-            Already on list
-          </Chip>
-          {statuses.length > 1 && <span aria-hidden className="mx-1 h-4 border-l border-border" />}
-          {statuses.length > 1 &&
-            statuses.map((st) => (
-              <Chip key={st} active={status === st} onClick={() => setStatus(status === st ? null : st)}>
-                Becomes {(statusLabels[st] ?? st).toLowerCase()}
-              </Chip>
-            ))}
+          <ChipGroup
+            type="single"
+            aria-label="Show"
+            value={listing}
+            onValueChange={(value) => setListing((value as typeof listing | undefined) ?? "all")}
+          >
+            <Chip value="all">All</Chip>
+            <Chip value="new">New to list</Chip>
+            <Chip value="existing">Already on list</Chip>
+          </ChipGroup>
+          {statuses.length > 1 && (
+            <>
+              <span aria-hidden className="mx-1 h-4 border-l border-border" />
+              <ChipGroup type="single" aria-label="Status" value={status ?? undefined} onValueChange={(value) => setStatus(value ?? null)}>
+                {statuses.map((st) => (
+                  <Chip key={st} value={st}>
+                    Becomes {(statusLabels[st] ?? st).toLowerCase()}
+                  </Chip>
+                ))}
+              </ChipGroup>
+            </>
+          )}
         </div>
       )}
       <section className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-4">
-          <h2 className="text-lg font-semibold">Changes ({changes.length})</h2>
+          <Heading level={2} size={3}>Changes ({changes.length})</Heading>
           {changes.length > 0 && (
             <div className="flex items-center gap-3">
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={allSelected} disabled={!authorised || busy} onChange={toggleAll} />
-                Select all
-              </label>
+              <Checkbox label="Select all" checked={allSelected} disabled={!authorised || busy} onCheckedChange={toggleAll} />
               <Button
                 size="sm"
                 variant="outline"
@@ -224,13 +207,12 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
                 const outcome = outcomes[c.anilistId];
                 return (
                   <li key={c.anilistId} className="flex items-start gap-4 px-4 py-3">
-                    <input
-                      type="checkbox"
-                      className="mt-1.5"
+                    <Checkbox
+                      className="mt-0.5"
                       aria-label={`Select ${c.title}`}
                       checked={selected.has(c.anilistId)}
                       disabled={!authorised || busy}
-                      onChange={() => toggle(c.anilistId)}
+                      onCheckedChange={() => toggle(c.anilistId)}
                     />
                     <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                       <p className="font-medium">
@@ -305,7 +287,7 @@ export function Sync() {
       <Card className="mb-6 gap-3 p-4">
         <div className="flex items-center justify-between gap-4">
           <div className="flex flex-col gap-0.5">
-            <h2 className="text-lg font-semibold">Sync plan</h2>
+            <Heading level={2} size={3}>Sync plan</Heading>
             {stored.data ? (
               <p className="text-sm text-muted-foreground" title={new Date(stored.data.computedAt).toLocaleString()}>
                 Built {relativeTime(new Date(stored.data.computedAt))} · {stored.data.trigger} · {stored.data.changes.length} to
