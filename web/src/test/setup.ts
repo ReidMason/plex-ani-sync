@@ -10,8 +10,16 @@ class SilentEventSource {
   close() {}
 }
 
+class NoopResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+
 beforeEach(() => {
   vi.stubGlobal("EventSource", SilentEventSource);
+  // @reidmason/ui 0.3.0 observes element sizes; jsdom has no ResizeObserver
+  vi.stubGlobal("ResizeObserver", NoopResizeObserver);
   // jsdom does not implement scrollTo
   window.scrollTo = () => {};
 });
