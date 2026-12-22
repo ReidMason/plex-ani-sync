@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { type DiscoveredServer, type ServerConnection, addMediaSource, removeMediaSource, useDiscoveredServers } from "@/api";
-import { Alert, Button, Field, Input, InlineCode, List, ListItem, ListItemBody, ListItemTrailing, Text, Tooltip } from "@reidmason/ui";
+import { Alert, Button, Field, Input, InlineCode, List, ListItem, ListItemBody, ListItemTrailing, Skeleton, SwapFade, Text, Tooltip } from "@reidmason/ui";
 
 export function AddServer({ onAdded }: { onAdded: () => void }) {
   const [url, setUrl] = useState("");
@@ -111,18 +111,19 @@ function DiscoveredServers({
           {servers.isFetching ? "Scanning…" : "Rescan"}
         </Button>
       </div>
-      <List>
-        {servers.isPending && (
-          <ListItem>
-            <Text size="sm" tone="muted">
-              Checking…
-            </Text>
-          </ListItem>
-        )}
-        {servers.data?.map((server) => (
-          <ServerOption key={server.id} server={server} disabled={disabled} onAdd={onAdd} onRemove={onRemove} />
-        ))}
-      </List>
+      {servers.isPending ? (
+        <div role="status" aria-label="Checking for Plex servers">
+          <Skeleton className="h-16 w-full" />
+        </div>
+      ) : (
+        <SwapFade swapKey="ready">
+          <List>
+            {servers.data?.map((server) => (
+              <ServerOption key={server.id} server={server} disabled={disabled} onAdd={onAdd} onRemove={onRemove} />
+            ))}
+          </List>
+        </SwapFade>
+      )}
     </div>
   );
 }

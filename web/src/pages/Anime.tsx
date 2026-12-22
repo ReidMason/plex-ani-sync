@@ -1,4 +1,5 @@
 import { AppLink } from "@/components/AppLink";
+import { AutoHeight } from "@/components/AutoHeight";
 import { type AnimeShow, useAnime } from "@/api";
 import {
   Accordion,
@@ -12,6 +13,7 @@ import {
   Progress,
   Skeleton,
   StatusDot,
+  SwapFade,
   Table,
   TableBody,
   TableCell,
@@ -173,25 +175,28 @@ export function Anime() {
   return (
     <>
       <PageHeader title="Mappings" description="Shows in your anime libraries and how they map to AniList." />
-      {anime.isPending && (
-        <div role="status" aria-label="Loading from Plex" className="flex flex-col gap-2">
-          <Skeleton className="h-10 w-full" />
-          <Skeleton className="h-10 w-full" />
-          <Skeleton className="h-10 w-full" />
-        </div>
-      )}
-      {anime.isError && <Alert variant="destructive">{anime.error.message}</Alert>}
-      {anime.isSuccess && anime.data.length === 0 && (
-        <EmptyState
-          title="No anime yet"
-          description={
-            <>
-              Pick libraries on the <AppLink to="/media-sources">Media sources</AppLink> page.
-            </>
-          }
-        />
-      )}
-      {anime.isSuccess && anime.data.length > 0 && <StatusTabs shows={anime.data} />}
+      <AutoHeight>
+        {anime.isPending ? (
+          <div role="status" aria-label="Loading from Plex">
+            <Skeleton className="h-10 w-full" />
+          </div>
+        ) : (
+          <SwapFade swapKey="ready" className="flex flex-col gap-6">
+            {anime.isError && <Alert variant="destructive">{anime.error.message}</Alert>}
+            {anime.isSuccess && anime.data.length === 0 && (
+              <EmptyState
+                title="No anime yet"
+                description={
+                  <>
+                    Pick libraries on the <AppLink to="/media-sources">Media sources</AppLink> page.
+                  </>
+                }
+              />
+            )}
+            {anime.isSuccess && anime.data.length > 0 && <StatusTabs shows={anime.data} />}
+          </SwapFade>
+        )}
+      </AutoHeight>
     </>
   );
 }

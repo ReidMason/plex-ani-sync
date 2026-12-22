@@ -30,6 +30,8 @@ import {
   ListItem,
   PageHeader,
   SearchInput,
+  Skeleton,
+  SwapFade,
   Text,
   TextLink,
   toast,
@@ -267,7 +269,9 @@ export function Sync() {
           <div className="flex items-center justify-between gap-4">
             <div className="flex flex-col gap-0.5">
               <Heading level={2} size={3}>Plan</Heading>
-              {stored.data ? (
+              {stored.isPending ? (
+                <Skeleton role="status" aria-label="Loading plan" className="h-6 w-64" />
+              ) : stored.data ? (
                 <Text tone="muted">
                   Built <Time value={stored.data.computedAt} /> · {stored.data.trigger} · {stored.data.changes.length} to change,{" "}
                   {stored.data.skipped.length} skipped
@@ -278,6 +282,9 @@ export function Sync() {
                 )
               )}
             </div>
+            {stored.isPending ? (
+              <Skeleton className="h-10 w-32" />
+            ) : (
             <Button
               variant={stored.data ? "outline" : "primary"}
               disabled={noAnimeLibraries}
@@ -286,12 +293,15 @@ export function Sync() {
             >
               {stored.data ? "Refresh plan" : "Build sync plan"}
             </Button>
+            )}
           </div>
           {noAnimeLibraries ? (
-            <Alert variant="warning">
-              No Plex libraries are marked as anime, so there is nothing to plan.{" "}
-              <AppLink to="/media-sources">Choose anime libraries</AppLink>
-            </Alert>
+            <SwapFade swapKey="no-libraries">
+              <Alert variant="warning">
+                No Plex libraries are marked as anime, so there is nothing to plan.{" "}
+                <AppLink to="/media-sources">Choose anime libraries</AppLink>
+              </Alert>
+            </SwapFade>
           ) : (
             <Text size="xs" tone="muted">
               Building a plan only reads AniList. Nothing is written until you sync a change below.
@@ -299,6 +309,9 @@ export function Sync() {
           )}
         </CardContent>
       </Card>
+      {sync.isError && <Alert variant="destructive">{sync.error.message}</Alert>}
+      {stored.data && (
+        <SwapFade swapKey="plan" className="flex flex-col gap-6">
       {stored.data?.notice === "not_authorised" && (
         <Alert variant="warning">
           The last scheduled sync could not write to AniList because it is not authorised, so it only refreshed this preview.{" "}
@@ -311,14 +324,13 @@ export function Sync() {
           {stored.data.failed.length > 0 && ` Failed: ${stored.data.failed.map((f) => f.title).join(", ")}.`}
         </Alert>
       )}
-      {sync.isError && <Alert variant="destructive">{sync.error.message}</Alert>}
-      {stored.data && (
-        <Plan
-          key={stored.data.computedAt}
-          plan={stored.data}
-          authorised={status.data?.authorised ?? false}
-          needsAuthorisation={status.isSuccess && !status.data.authorised}
-        />
+          <Plan
+            key={stored.data.computedAt}
+            plan={stored.data}
+            authorised={status.data?.authorised ?? false}
+            needsAuthorisation={status.isSuccess && !status.data.authorised}
+          />
+        </SwapFade>
       )}
     </div>
   );

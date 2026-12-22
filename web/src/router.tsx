@@ -1,5 +1,5 @@
 import { Navigate, Outlet, createRootRoute, createRoute, createRouter, useLocation } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 import { Unauthenticated, plexIsLinked, useMe, useMediaSources } from "@/api";
 import { AppShell } from "@/components/AppShell";
@@ -13,10 +13,21 @@ import { Sync } from "@/pages/Sync";
 import { SetupAniList, SetupPlex, SetupServers } from "@/pages/Setup";
 
 function Splash({ children, loading }: { children: string; loading?: boolean }) {
+  const [visible, setVisible] = useState(!loading);
+  useEffect(() => {
+    if (!loading) return;
+    const timer = setTimeout(() => setVisible(true), 400);
+    return () => clearTimeout(timer);
+  }, [loading]);
+
   return (
     <main className="flex min-h-screen items-center justify-center gap-3 text-muted-foreground">
-      {loading && <Spinner size="lg" label="Loading" />}
-      <Text>{children}</Text>
+      {visible && (
+        <>
+          {loading && <Spinner size="lg" label="Loading" />}
+          <Text>{children}</Text>
+        </>
+      )}
     </main>
   );
 }
@@ -46,17 +57,18 @@ type PageName = "overview" | "media-sources" | "setup-plex" | "setup-servers";
 
 function Gate() {
   const me = useMe();
-  const sources = useMediaSources(me.isSuccess);
+  const sources = useMediaSources(true);
   const { pathname } = useLocation();
   const unauthenticated = me.error instanceof Unauthenticated;
-
   useEffect(() => {
     if (unauthenticated) window.location.assign("/auth/login");
   }, [unauthenticated]);
 
   if (me.isError) return <Splash>{unauthenticated ? "Signing in…" : "Server is unreachable"}</Splash>;
   if (sources.isError) return <Splash>Could not load media sources</Splash>;
-  if (!me.isSuccess || !sources.isSuccess) return <Splash loading>Loading</Splash>;
+  if (!me.isSuccess || !sources.isSuccess) {
+    return pathname.startsWith("/setup") ? <Splash loading>Loading</Splash> : <AppShell me={me.data} />;
+  }
 
   const linked = plexIsLinked(me.data);
   const setupStep = linked ? "/setup/servers" : "/setup/plex";

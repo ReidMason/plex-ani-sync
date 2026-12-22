@@ -4,7 +4,7 @@ import { Link, Outlet } from "@tanstack/react-router";
 import type { Me } from "@/api";
 import { Brand } from "@/components/Brand";
 import { buildVersion } from "@/buildVersion";
-import { Banner, Button, NavItem, Sidebar, SidebarBrand, SidebarFooter, SidebarNav } from "@reidmason/ui";
+import { Banner, Button, NavItem, Sidebar, SidebarBrand, SidebarFooter, SidebarNav, Skeleton } from "@reidmason/ui";
 
 const navLinks = [
   { to: "/", label: "Overview", exact: true },
@@ -15,7 +15,7 @@ const navLinks = [
   { to: "/settings", label: "Settings" },
 ];
 
-export function AppShell({ me }: { me: Me }) {
+export function AppShell({ me }: { me?: Me }) {
   const logout = useMutation({
     mutationFn: () => fetch("/auth/logout", { method: "POST" }),
     onSuccess: () => window.location.assign("/auth/login"),
@@ -38,20 +38,20 @@ export function AppShell({ me }: { me: Me }) {
         </SidebarNav>
         <SidebarFooter>
           <p className="truncate text-sm text-muted-foreground">
-            Signed in as <span className="text-foreground">{me.displayName}</span>
+            Signed in as {me ? <span className="text-foreground">{me.displayName}</span> : <Skeleton className="inline-block h-4 w-20 align-middle" />}
           </p>
           <Button variant="outline" disabled={logout.isPending} onClick={() => logout.mutate()}>
             Sign out
           </Button>
-          <p className="text-xs text-muted-foreground">{me.version}</p>
+          <p className="text-xs text-muted-foreground">{me ? me.version : <Skeleton className="h-4 w-12" />}</p>
         </SidebarFooter>
       </Sidebar>
       <main className="min-w-0 flex-1 p-6 md:p-10">
         <div className="mx-auto flex max-w-5xl flex-col gap-6">
-          {me.version !== buildVersion && (
+          {me && me.version !== buildVersion && (
             <Banner action={<Button onClick={() => window.location.reload()}>Reload</Button>}>A new version is available.</Banner>
           )}
-          <Outlet />
+          {me && <Outlet />}
         </div>
       </main>
     </div>
