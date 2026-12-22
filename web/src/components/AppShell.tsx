@@ -1,10 +1,10 @@
 import { useMutation } from "@tanstack/react-query";
-import { Link, Outlet } from "@tanstack/react-router";
+import { Link, Outlet, useLocation } from "@tanstack/react-router";
 
 import type { Me } from "@/api";
 import { Brand } from "@/components/Brand";
 import { buildVersion } from "@/buildVersion";
-import { Banner, Button, NavItem, Sidebar, SidebarBrand, SidebarFooter, SidebarNav } from "@reidmason/ui";
+import { Banner, Button, NavItem, Sidebar, SidebarBrand, SidebarFooter, SidebarNav, SwapFade } from "@reidmason/ui";
 
 const navLinks = [
   { to: "/", label: "Overview", exact: true },
@@ -16,6 +16,7 @@ const navLinks = [
 ];
 
 export function AppShell({ me }: { me: Me }) {
+  const { pathname } = useLocation();
   const logout = useMutation({
     mutationFn: () => fetch("/auth/logout", { method: "POST" }),
     onSuccess: () => window.location.assign("/auth/login"),
@@ -51,7 +52,9 @@ export function AppShell({ me }: { me: Me }) {
           {me.version !== buildVersion && (
             <Banner action={<Button onClick={() => window.location.reload()}>Reload</Button>}>A new version is available.</Banner>
           )}
-          <Outlet />
+          <SwapFade swapKey={pathname} className="flex flex-col gap-6">
+            <Outlet />
+          </SwapFade>
         </div>
       </main>
     </div>
