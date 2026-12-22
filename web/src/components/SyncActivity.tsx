@@ -3,7 +3,7 @@ import { Time } from "@/components/Time";
 import { changeNoun } from "@/format";
 
 import { type ActivityEvent, type StoredSyncPlan, useAuditRecords, useRunActivity, useSchedule, useStoredSyncPlan } from "@/api";
-import { Badge, Card, CardContent, Heading, List, ListItem, ListItemBody, ListItemTrailing, Separator, StatusDot, Text } from "@reidmason/ui";
+import { Badge, Card, CardContent, Heading, List, ListItem, ListItemBody, ListItemTrailing, Separator, Skeleton, StatusDot, SwapFade, Text } from "@reidmason/ui";
 
 const progressLabels: Record<string, string> = {
   started: "Starting",
@@ -50,7 +50,8 @@ function lastRunDetail(plan: StoredSyncPlan) {
 
 export function SyncStatus() {
   const events = useRunActivity();
-  const plan = useStoredSyncPlan().data;
+  const storedPlan = useStoredSyncPlan();
+  const plan = storedPlan.data;
   const schedule = useSchedule().data;
   const live = liveSummary(events);
   const pending = plan && plan.mode === "dry_run" ? plan.changes.length : 0;
@@ -58,6 +59,13 @@ export function SyncStatus() {
   return (
     <section aria-label="Sync status">
       <Card>
+        {storedPlan.isPending ? (
+          <CardContent role="status" aria-label="Loading sync status" className="flex flex-col gap-3">
+            <Skeleton className="h-6 w-48" />
+            <Skeleton className="h-5 w-72" />
+          </CardContent>
+        ) : (
+        <SwapFade swapKey="ready">
         <CardContent className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             {lastRunBadge(plan)}
@@ -89,6 +97,8 @@ export function SyncStatus() {
             )
           )}
         </CardContent>
+        </SwapFade>
+        )}
       </Card>
     </section>
   );
@@ -111,6 +121,14 @@ export function SyncActivity() {
           </Heading>
           <AppLink to="/audit">View audit log</AppLink>
         </div>
+        {records.isPending ? (
+          <div role="status" aria-label="Loading recent changes" className="flex flex-col gap-2">
+            <Skeleton className="h-11 w-full" />
+            <Skeleton className="h-11 w-full" />
+            <Skeleton className="h-11 w-full" />
+          </div>
+        ) : (
+        <SwapFade swapKey="ready">
         <List
           empty={
             <Text size="sm" tone="muted">
@@ -130,6 +148,8 @@ export function SyncActivity() {
             </ListItem>
           ))}
         </List>
+        </SwapFade>
+        )}
       </CardContent>
     </Card>
   );
