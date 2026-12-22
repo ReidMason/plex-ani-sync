@@ -126,10 +126,8 @@ export function SyncActivity() {
         </div>
         <AutoHeight>
         {records.isPending ? (
-          <div role="status" aria-label="Loading recent changes" className="flex flex-col gap-2">
-            <Skeleton className="h-11 w-full" />
-            <Skeleton className="h-11 w-full" />
-            <Skeleton className="h-11 w-full" />
+          <div role="status" aria-label="Loading recent changes">
+            <Skeleton className="h-5 w-full" />
           </div>
         ) : (
         <SwapFade swapKey="ready">
