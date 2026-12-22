@@ -17,10 +17,12 @@ export function LibraryPicker({ mediaSourceId }: { mediaSourceId: number }) {
 
   if (libraries.isPending)
     return (
-      <div role="status" aria-label="Loading libraries" className="flex flex-col gap-2">
-        <Skeleton className="h-5 w-48" />
-        <Skeleton className="h-6 w-40" />
-        <Skeleton className="h-6 w-32" />
+      <div className="flex flex-col gap-2">
+        <p className="mb-1 text-sm text-muted-foreground">Libraries that contain anime</p>
+        <div role="status" aria-label="Loading libraries" className="flex flex-col gap-2">
+          <Skeleton className="h-6 w-40" />
+          <Skeleton className="h-6 w-32" />
+        </div>
       </div>
     );
   if (libraries.isError) return <Alert variant="destructive">{libraries.error.message}</Alert>;

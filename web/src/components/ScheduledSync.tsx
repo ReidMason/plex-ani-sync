@@ -18,28 +18,25 @@ export function ScheduledSync() {
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["schedule"] }),
   });
-  if (!schedule.data) {
-    return (
-      <SwapFade swapKey="loading" role="status" aria-label="Loading schedule" className="flex flex-col gap-3">
-        <Skeleton className="h-10 w-full" />
-        <Skeleton className="h-5 w-40" />
-        <Skeleton className="h-9 w-40" />
-        <Skeleton className="h-5 w-56" />
-        <Skeleton className="h-4 w-80" />
-      </SwapFade>
-    );
-  }
-  const { enabled, mode, timezone } = schedule.data;
+  const loading = !schedule.data;
+  const { enabled = false, mode = "dry_run", timezone } = schedule.data ?? {};
 
   return (
-    <SwapFade swapKey="ready" className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3">
       <Text tone="muted">
-        Runs every day at midnight ({timezone}) and replaces your sync plan. Enabling it waits for the next midnight.
+        Runs every day at midnight ({timezone ?? <Skeleton className="inline-block h-4 w-10 align-middle" />}) and replaces your sync plan. Enabling it waits for the next midnight.
       </Text>
       <label className="flex w-fit cursor-pointer items-center gap-3 text-sm has-[:disabled]:cursor-not-allowed">
-        <Toggle checked={enabled} onCheckedChange={(checked) => save.mutate({ enabled: checked, mode })} />
+        {loading ? <Skeleton className="h-6 w-11 rounded-full" /> : <SwapFade swapKey="ready"><Toggle checked={enabled} onCheckedChange={(checked) => save.mutate({ enabled: checked, mode })} /></SwapFade>}
         Enable scheduled sync
       </label>
+      {loading ? (
+        <div role="status" aria-label="Loading schedule" className="flex flex-col gap-3">
+          <Skeleton className="h-9 w-40" />
+          <Skeleton className="h-6 w-56" />
+        </div>
+      ) : (
+      <SwapFade swapKey="ready" className="flex flex-col gap-3">
       <SegmentedControl
         aria-label="Scheduled sync mode"
         className="w-fit"
@@ -52,10 +49,12 @@ export function ScheduledSync() {
         ]}
       />
       <Text>{modes.find((m) => m.value === mode)?.description}</Text>
+      </SwapFade>
+      )}
       <Text size="xs" tone="muted">
         Apply needs AniList to be authorised, otherwise it behaves as a dry run.
       </Text>
       {save.error && <Alert variant="destructive">{save.error.message}</Alert>}
-    </SwapFade>
+    </div>
   );
 }

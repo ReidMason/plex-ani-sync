@@ -33,17 +33,8 @@ export function AddServer({ onAdded }: { onAdded: () => void }) {
   const busy = add.isPending || remove.isPending;
   const hasDiscovery = !servers.isError && !(servers.data && servers.data.length === 0);
 
-  if (servers.isPending)
-    return (
-      <div role="status" aria-label="Checking for Plex servers" className="flex flex-col gap-4">
-        <Skeleton className="h-8 w-full" />
-        <Skeleton className="h-16 w-full" />
-        <Skeleton className="h-8 w-52" />
-      </div>
-    );
-
   return (
-    <SwapFade swapKey="ready" className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4">
       {hasDiscovery && (
         <DiscoveredServers
           servers={servers}
@@ -76,7 +67,7 @@ export function AddServer({ onAdded }: { onAdded: () => void }) {
           {add.isError && <Alert variant="destructive">{add.error.message}</Alert>}
         </form>
       )}
-    </SwapFade>
+    </div>
   );
 }
 
@@ -120,11 +111,19 @@ function DiscoveredServers({
           {servers.isFetching ? "Scanning…" : "Rescan"}
         </Button>
       </div>
-      <List>
-        {servers.data?.map((server) => (
-          <ServerOption key={server.id} server={server} disabled={disabled} onAdd={onAdd} onRemove={onRemove} />
-        ))}
-      </List>
+      {servers.isPending ? (
+        <div role="status" aria-label="Checking for Plex servers">
+          <Skeleton className="h-16 w-full" />
+        </div>
+      ) : (
+        <SwapFade swapKey="ready">
+          <List>
+            {servers.data?.map((server) => (
+              <ServerOption key={server.id} server={server} disabled={disabled} onAdd={onAdd} onRemove={onRemove} />
+            ))}
+          </List>
+        </SwapFade>
+      )}
     </div>
   );
 }
