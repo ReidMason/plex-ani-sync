@@ -1,4 +1,5 @@
 import { AppLink } from "@/components/AppLink";
+import { AutoHeight } from "@/components/AutoHeight";
 import { Time } from "@/components/Time";
 import { changeNoun } from "@/format";
 
@@ -59,6 +60,7 @@ export function SyncStatus() {
   return (
     <section aria-label="Sync status">
       <Card>
+        <AutoHeight>
         {storedPlan.isPending ? (
           <CardContent role="status" aria-label="Loading sync status" className="flex flex-col gap-3">
             <Skeleton className="h-6 w-48" />
@@ -99,6 +101,7 @@ export function SyncStatus() {
         </CardContent>
         </SwapFade>
         )}
+        </AutoHeight>
       </Card>
     </section>
   );
@@ -121,6 +124,7 @@ export function SyncActivity() {
           </Heading>
           <AppLink to="/audit">View audit log</AppLink>
         </div>
+        <AutoHeight>
         {records.isPending ? (
           <div role="status" aria-label="Loading recent changes" className="flex flex-col gap-2">
             <Skeleton className="h-11 w-full" />
@@ -150,6 +154,7 @@ export function SyncActivity() {
         </List>
         </SwapFade>
         )}
+        </AutoHeight>
       </CardContent>
     </Card>
   );
