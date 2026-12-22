@@ -273,8 +273,8 @@ export function Sync() {
                 <Skeleton role="status" aria-label="Loading plan" className="h-6 w-64" />
               ) : stored.data ? (
                 <Text tone="muted">
-                  Built <Time value={stored.data.computedAt} /> · {stored.data.trigger} · {stored.data.changes.length} to change,{" "}
-                  {stored.data.skipped.length} skipped
+                  Built <Time value={stored.data.computedAt} /> · {stored.data.trigger} · {stored.data.written > 0 && `${stored.data.written} applied, `}
+                  {stored.data.changes.length} to change, {stored.data.skipped.length} skipped
                 </Text>
               ) : (
                 stored.isSuccess && (
