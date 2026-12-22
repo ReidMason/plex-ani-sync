@@ -56,7 +56,7 @@ describe("setup: choose your server", () => {
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
     expect(screen.queryByLabelText("Plex server address")).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Server not listed? Add by address" }));
+    await user.click(await screen.findByRole("button", { name: "Server not listed? Add by address" }));
     expect(await screen.findByLabelText("Plex server address")).toBeInTheDocument();
   });
 

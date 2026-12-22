@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { type DiscoveredServer, type ServerConnection, addMediaSource, removeMediaSource, useDiscoveredServers } from "@/api";
-import { Alert, Button, Field, Input, InlineCode, List, ListItem, ListItemBody, ListItemTrailing, Text, Tooltip } from "@reidmason/ui";
+import { Alert, Button, Field, Input, InlineCode, List, ListItem, ListItemBody, ListItemTrailing, Skeleton, SwapFade, Text, Tooltip } from "@reidmason/ui";
 
 export function AddServer({ onAdded }: { onAdded: () => void }) {
   const [url, setUrl] = useState("");
@@ -33,8 +33,17 @@ export function AddServer({ onAdded }: { onAdded: () => void }) {
   const busy = add.isPending || remove.isPending;
   const hasDiscovery = !servers.isError && !(servers.data && servers.data.length === 0);
 
+  if (servers.isPending)
+    return (
+      <div role="status" aria-label="Checking for Plex servers" className="flex flex-col gap-4">
+        <Skeleton className="h-8 w-full" />
+        <Skeleton className="h-16 w-full" />
+        <Skeleton className="h-8 w-52" />
+      </div>
+    );
+
   return (
-    <div className="flex flex-col gap-4">
+    <SwapFade swapKey="ready" className="flex flex-col gap-4">
       {hasDiscovery && (
         <DiscoveredServers
           servers={servers}
@@ -67,7 +76,7 @@ export function AddServer({ onAdded }: { onAdded: () => void }) {
           {add.isError && <Alert variant="destructive">{add.error.message}</Alert>}
         </form>
       )}
-    </div>
+    </SwapFade>
   );
 }
 
@@ -112,13 +121,6 @@ function DiscoveredServers({
         </Button>
       </div>
       <List>
-        {servers.isPending && (
-          <ListItem>
-            <Text size="sm" tone="muted">
-              Checking…
-            </Text>
-          </ListItem>
-        )}
         {servers.data?.map((server) => (
           <ServerOption key={server.id} server={server} disabled={disabled} onAdd={onAdd} onRemove={onRemove} />
         ))}

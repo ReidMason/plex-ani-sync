@@ -1,4 +1,4 @@
-import { Alert, Checkbox, Spinner, Text } from "@reidmason/ui";
+import { Alert, Checkbox, Skeleton, SwapFade, Text } from "@reidmason/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { type Library, setAnimeLibraries, useLibraries } from "@/api";
@@ -16,7 +16,13 @@ export function LibraryPicker({ mediaSourceId }: { mediaSourceId: number }) {
   });
 
   if (libraries.isPending)
-    return <Spinner label="Loading libraries" />;
+    return (
+      <div role="status" aria-label="Loading libraries" className="flex flex-col gap-2">
+        <Skeleton className="h-5 w-48" />
+        <Skeleton className="h-6 w-40" />
+        <Skeleton className="h-6 w-32" />
+      </div>
+    );
   if (libraries.isError) return <Alert variant="destructive">{libraries.error.message}</Alert>;
   if (libraries.data.length === 0)
     return (
@@ -31,6 +37,7 @@ export function LibraryPicker({ mediaSourceId }: { mediaSourceId: number }) {
   };
 
   return (
+    <SwapFade swapKey="ready">
     <fieldset className="flex flex-col gap-2">
       <legend className="mb-1 text-sm text-muted-foreground">Libraries that contain anime</legend>
       {libraries.data.map((l) => (
@@ -38,5 +45,6 @@ export function LibraryPicker({ mediaSourceId }: { mediaSourceId: number }) {
       ))}
       {save.isError && <Alert variant="destructive">{save.error.message}</Alert>}
     </fieldset>
+    </SwapFade>
   );
 }
