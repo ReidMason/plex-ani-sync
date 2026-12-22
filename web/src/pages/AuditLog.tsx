@@ -1,12 +1,14 @@
 import { useState } from "react";
 
 import { type AuditRecord, useAuditRecords } from "@/api";
+import { AutoHeight } from "@/components/AutoHeight";
 import { Time } from "@/components/Time";
 import { describeChanges } from "@/pages/auditChanges";
 import {
   Alert,
   Badge,
   PageHeader,
+  Skeleton,
   SortableHead,
   type SortDirection,
   Table,
@@ -29,6 +31,8 @@ const outcomeVariants = {
   failed: "destructive",
   not_attempted: "neutral",
 } as const;
+
+const rowFade = "motion-safe:animate-[swap-in_350ms_cubic-bezier(0.22,1,0.36,1)_both]";
 
 const showTitle = (r: AuditRecord) => r.title || `AniList #${r.anilistId}`;
 
@@ -72,7 +76,8 @@ export function AuditLog() {
     <>
       <PageHeader title="Audit log" description="Every change written, or attempted, on your AniList list." />
       {records.isError && <Alert variant="destructive">Could not load the audit log</Alert>}
-      {records.isSuccess && (
+      {!records.isError && (
+        <AutoHeight>
         <Table aria-label="Audit log">
           <TableHeader>
             <TableRow>
@@ -84,11 +89,20 @@ export function AuditLog() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {records.data.length === 0 && (
+            {records.isPending && (
+              <TableRow>
+                <TableCell colSpan={columns.length}>
+                  <div role="status" aria-label="Loading audit log">
+                    <Skeleton className="h-5 w-full" />
+                  </div>
+                </TableCell>
+              </TableRow>
+            )}
+            {records.data?.length === 0 && (
               <TableEmpty colSpan={columns.length}>Nothing has been synced yet.</TableEmpty>
             )}
-            {sorted(records.data).map((r) => (
-              <TableRow key={r.id}>
+            {sorted(records.data ?? []).map((r) => (
+              <TableRow key={r.id} className={rowFade}>
                 <TableCell className="whitespace-nowrap"><Time value={r.createdAt} /></TableCell>
                 <TableCell>
                   <span className="font-medium">{showTitle(r)}</span>
@@ -119,6 +133,7 @@ export function AuditLog() {
             ))}
           </TableBody>
         </Table>
+        </AutoHeight>
       )}
     </>
   );
