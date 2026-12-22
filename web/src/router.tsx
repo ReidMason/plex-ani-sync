@@ -1,7 +1,9 @@
 import { Navigate, Outlet, createRootRoute, createRoute, createRouter, useLocation } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
-import { Unauthenticated, plexIsLinked, useMe, useMediaSources } from "@/api";
+import { useQuery } from "@tanstack/react-query";
+
+import { Unauthenticated, aniListStatusQuery, plexIsLinked, scheduleQuery, useMe, useMediaSources } from "@/api";
 import { AppShell } from "@/components/AppShell";
 import { Spinner, Text } from "@reidmason/ui";
 import { Anime } from "@/pages/Anime";
@@ -13,10 +15,21 @@ import { Sync } from "@/pages/Sync";
 import { SetupAniList, SetupPlex, SetupServers } from "@/pages/Setup";
 
 function Splash({ children, loading }: { children: string; loading?: boolean }) {
+  const [visible, setVisible] = useState(!loading);
+  useEffect(() => {
+    if (!loading) return;
+    const timer = setTimeout(() => setVisible(true), 400);
+    return () => clearTimeout(timer);
+  }, [loading]);
+
   return (
     <main className="flex min-h-screen items-center justify-center gap-3 text-muted-foreground">
-      {loading && <Spinner size="lg" label="Loading" />}
-      <Text>{children}</Text>
+      {visible && (
+        <>
+          {loading && <Spinner size="lg" label="Loading" />}
+          <Text>{children}</Text>
+        </>
+      )}
     </main>
   );
 }
@@ -49,6 +62,15 @@ function Gate() {
   const sources = useMediaSources(me.isSuccess);
   const { pathname } = useLocation();
   const unauthenticated = me.error instanceof Unauthenticated;
+  const onSettings = pathname === "/settings";
+  const schedule = useQuery({ ...scheduleQuery, enabled: onSettings, retry: false, retryOnMount: false });
+  const aniList = useQuery({ ...aniListStatusQuery, enabled: onSettings, retry: false, retryOnMount: false });
+  const [pageDataSettled, setPageDataSettled] = useState(false);
+  const pageDataPending = onSettings && !pageDataSettled && (schedule.isPending || aniList.isPending);
+  const settledNow = onSettings && !schedule.isPending && !aniList.isPending;
+  useEffect(() => {
+    if (settledNow) setPageDataSettled(true);
+  }, [settledNow]);
 
   useEffect(() => {
     if (unauthenticated) window.location.assign("/auth/login");
@@ -56,7 +78,7 @@ function Gate() {
 
   if (me.isError) return <Splash>{unauthenticated ? "Signing in…" : "Server is unreachable"}</Splash>;
   if (sources.isError) return <Splash>Could not load media sources</Splash>;
-  if (!me.isSuccess || !sources.isSuccess) return <Splash loading>Loading</Splash>;
+  if (!me.isSuccess || !sources.isSuccess || pageDataPending) return <Splash loading>Loading</Splash>;
 
   const linked = plexIsLinked(me.data);
   const setupStep = linked ? "/setup/servers" : "/setup/plex";

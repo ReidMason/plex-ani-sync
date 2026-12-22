@@ -159,11 +159,13 @@ export async function unlinkAniList(): Promise<void> {
 
 export type AniListStatus = { username: string | null; authorised: boolean; authorisationAvailable: boolean; previousUsername: string | null };
 
+export const aniListStatusQuery = {
+  queryKey: ["anilist"],
+  queryFn: (): Promise<AniListStatus> => requestJSON("/api/trackers/anilist", { failure: "Could not load AniList" }),
+};
+
 export function useAniListStatus() {
-  return useQuery({
-    queryKey: ["anilist"],
-    queryFn: (): Promise<AniListStatus> => requestJSON("/api/trackers/anilist", { failure: "Could not load AniList" }),
-  });
+  return useQuery(aniListStatusQuery);
 }
 
 export interface ServerConnection {
@@ -348,11 +350,13 @@ export function useAuditRecords() {
 export type ScheduleMode = "dry_run" | "apply";
 export type Schedule = { enabled: boolean; mode: ScheduleMode; timezone: string; nextRunAt?: string };
 
+export const scheduleQuery = {
+  queryKey: ["schedule"],
+  queryFn: (): Promise<Schedule> => requestJSON("/api/schedule", { failure: "Could not load the schedule" }),
+};
+
 export function useSchedule() {
-  return useQuery({
-    queryKey: ["schedule"],
-    queryFn: (): Promise<Schedule> => requestJSON("/api/schedule", { failure: "Could not load the schedule" }),
-  });
+  return useQuery(scheduleQuery);
 }
 
 export async function saveSchedule(enabled: boolean, mode: ScheduleMode): Promise<void> {
