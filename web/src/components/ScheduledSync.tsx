@@ -1,4 +1,4 @@
-import { Alert, SegmentedControl, Text, Toggle } from "@reidmason/ui";
+import { Alert, SegmentedControl, Skeleton, SwapFade, Text, Toggle } from "@reidmason/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { type Schedule, type ScheduleMode, saveSchedule, useSchedule } from "@/api";
@@ -18,11 +18,21 @@ export function ScheduledSync() {
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["schedule"] }),
   });
-  if (!schedule.data) return null;
+  if (!schedule.data) {
+    return (
+      <SwapFade swapKey="loading" role="status" aria-label="Loading schedule" className="flex flex-col gap-3">
+        <Skeleton className="h-10 w-full" />
+        <Skeleton className="h-5 w-40" />
+        <Skeleton className="h-9 w-40" />
+        <Skeleton className="h-5 w-56" />
+        <Skeleton className="h-4 w-80" />
+      </SwapFade>
+    );
+  }
   const { enabled, mode, timezone } = schedule.data;
 
   return (
-    <div className="flex flex-col gap-3">
+    <SwapFade swapKey="ready" className="flex flex-col gap-3">
       <Text tone="muted">
         Runs every day at midnight ({timezone}) and replaces your sync plan. Enabling it waits for the next midnight.
       </Text>
@@ -46,6 +56,6 @@ export function ScheduledSync() {
         Apply needs AniList to be authorised, otherwise it behaves as a dry run.
       </Text>
       {save.error && <Alert variant="destructive">{save.error.message}</Alert>}
-    </div>
+    </SwapFade>
   );
 }

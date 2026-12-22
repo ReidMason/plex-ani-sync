@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 
 import { linkAniList, unlinkAniList, useAniListStatus } from "@/api";
 import { AniListSetupNotice } from "@/components/AniListSetupNotice";
-import { Alert, Button, Field, Input, Text, TextLink } from "@reidmason/ui";
+import { Alert, Button, Field, Input, Skeleton, SwapFade, Text, TextLink } from "@reidmason/ui";
 
 const outcomeMessages: Record<string, string> = {
   denied: "AniList authorisation was denied. Your Tracker is unchanged",
@@ -71,9 +71,20 @@ export function AniListLink({ returnTo, guided = false }: { returnTo: "setup" | 
     </>
   );
 
+  if (current.isPending) {
+    return (
+      <SwapFade swapKey="loading" role="status" aria-label="Loading AniList account" className="flex flex-col gap-3">
+        <Skeleton className="h-8 w-full" />
+        <Skeleton className="h-4 w-72" />
+        <Skeleton className="h-10 w-48" />
+        <Skeleton className="h-[66px] w-full" />
+      </SwapFade>
+    );
+  }
+
   if (guided) {
     return (
-      <div className="flex flex-col gap-4">
+      <SwapFade swapKey="ready" className="flex flex-col gap-4">
         {outcomeNotices}
         {linked ? (
           <>
@@ -128,12 +139,12 @@ export function AniListLink({ returnTo, guided = false }: { returnTo: "setup" | 
         )}
         {errors}
         {current.data && !canAuthorise && <AniListSetupNotice />}
-      </div>
+      </SwapFade>
     );
   }
 
   return (
-    <div className="flex flex-col gap-3">
+    <SwapFade swapKey="ready" className="flex flex-col gap-3">
       {outcome && <Alert variant={outcome.error ? "destructive" : "success"}>{outcome.message}</Alert>}
       {previous && outcome && !outcome.error && (
         <Text size="sm" tone="muted">
@@ -188,6 +199,6 @@ export function AniListLink({ returnTo, guided = false }: { returnTo: "setup" | 
         {link.isError && <Alert variant="destructive">{link.error.message}</Alert>}
         {unlink.isError && <Alert variant="destructive">{unlink.error.message}</Alert>}
       </form>
-    </div>
+    </SwapFade>
   );
 }

@@ -101,7 +101,7 @@ describe("setup: link AniList", () => {
 
     expect(await screen.findByRole("heading", { level: 1, name: "Link AniList" })).toBeInTheDocument();
     expect(screen.getByText("Step 3 of 3")).toBeInTheDocument();
-    expect(screen.getByLabelText("AniList username")).toBeInTheDocument();
+    expect(await screen.findByLabelText("AniList username")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Link" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Authorise on AniList" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Skip for now" })).toBeInTheDocument();
