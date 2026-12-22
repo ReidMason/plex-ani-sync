@@ -1,6 +1,5 @@
 @import "tailwindcss";
 @import "@reidmason/ui/theme.css";
-@source "../node_modules/@reidmason/ui/dist";
 @import "./base.css";
 
 body {
