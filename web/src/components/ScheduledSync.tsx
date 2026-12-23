@@ -23,7 +23,7 @@ export function ScheduledSync() {
 
   return (
     <div className="flex flex-col gap-3">
-      <Text tone="muted">
+      <Text as="div" tone="muted">
         Runs every day at midnight ({timezone ?? <Skeleton className="inline-block h-4 w-10 align-middle" />}) and replaces your sync plan. Enabling it waits for the next midnight.
       </Text>
       <label className="flex w-fit cursor-pointer items-center gap-3 text-sm has-[:disabled]:cursor-not-allowed">
