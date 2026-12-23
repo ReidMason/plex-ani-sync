@@ -171,7 +171,7 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
         ) : (
           <List
             header={
-              <BulkHeader selection={selection}>
+              <BulkHeader selection={selection} className="h-auto min-h-12 flex-wrap gap-y-1 py-2">
                 <Button
                   size="sm"
                   variant="outline"

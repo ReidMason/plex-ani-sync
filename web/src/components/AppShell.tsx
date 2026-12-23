@@ -37,13 +37,13 @@ export function AppShell({ me }: { me?: Me }) {
           ))}
         </SidebarNav>
         <SidebarFooter>
-          <p className="truncate text-sm text-muted-foreground">
+          <div className="truncate text-sm text-muted-foreground">
             Signed in as {me ? <span className="text-foreground">{me.displayName}</span> : <Skeleton className="inline-block h-4 w-20 align-middle" />}
-          </p>
+          </div>
           <Button variant="outline" disabled={logout.isPending} onClick={() => logout.mutate()}>
             Sign out
           </Button>
-          <p className="text-xs text-muted-foreground">{me ? me.version : <Skeleton className="h-4 w-12" />}</p>
+          <div className="text-xs text-muted-foreground">{me ? me.version : <Skeleton className="h-4 w-12" />}</div>
         </SidebarFooter>
       </Sidebar>
       <main className="min-w-0 flex-1 p-6 md:p-10">
