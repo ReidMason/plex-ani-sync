@@ -7,4 +7,4 @@ on:
 
 jobs:
   ci:
-    uses: ReidMason/devkit/.github/workflows/ci.yml@v2
+    uses: ReidMason/devkit/.github/workflows/ci.yml@v3

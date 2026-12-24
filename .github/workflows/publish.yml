@@ -7,11 +7,8 @@ on:
     paths-ignore: ["docs/**", ".scratch/**", ".claude/**", "**.md"]
 
 jobs:
-  ci:
-    uses: ReidMason/devkit/.github/workflows/ci.yml@v2
   publish:
-    needs: ci
     permissions:
       contents: write
       packages: write
-    uses: ReidMason/devkit/.github/workflows/publish.yml@v2
+    uses: ReidMason/devkit/.github/workflows/publish.yml@v3
