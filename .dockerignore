@@ -1,8 +1,11 @@
-.git
-.scratch
+*
+!go.mod
+!go.sum
+!cmd
+!internal
+!web
+**/*_test.go
+**/testdata
 web/node_modules
 web/dist
-node_modules
-docs
-.claude
-.github
+web/tsconfig.tsbuildinfo
