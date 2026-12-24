@@ -2,6 +2,25 @@
 @import "@reidmason/ui/theme.css";
 @import "./base.css";
 
+.dark {
+  --theme-hue: 255;
+  --theme-chroma: 0.15;
+  --radius: 0.75rem;
+  --background: oklch(0.17 0.028 258);
+  --card: oklch(0.22 0.034 258);
+  --field: oklch(0.17 0.028 258);
+  --popover: oklch(0.29 0.044 258);
+  --well: oklch(0.27 0.038 258);
+  --primary: oklch(0.76 0.135 238);
+  --primary-foreground: oklch(0.16 0.03 250);
+  --ring: oklch(0.76 0.135 238);
+  --info: oklch(0.76 0.1 190);
+  --muted: oklch(0.26 0.038 258);
+  --secondary: oklch(0.28 0.042 258);
+  --accent: oklch(0.34 0.055 256);
+  --tint: oklch(0.36 0.075 250);
+}
+
 body {
   background: var(--background);
   color: var(--foreground);
