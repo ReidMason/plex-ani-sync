@@ -109,7 +109,7 @@ func (s *Service) insertJellyfin(ctx context.Context, userID int64, serverURL st
 	return src, err
 }
 
-var errUnusableJellyfinSignIn = errors.New("stored jellyfin sign-in unusable")
+var errUnusableJellyfinSignIn = fmt.Errorf("stored jellyfin sign-in unusable: %w", media.ErrNoAccess)
 
 // jellyfinConnector uses the sign-in that belongs to each Jellyfin Media Source.
 type jellyfinConnector struct {

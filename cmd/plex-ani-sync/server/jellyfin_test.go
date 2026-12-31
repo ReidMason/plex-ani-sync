@@ -344,6 +344,25 @@ func TestAJellyfinSourceNeedsSignInWhenItsStoredTokenCannotBeRead(t *testing.T) 
 	}
 }
 
+func TestReadingASourceWhoseStoredTokenCannotBeReadIsRefusedLikeARejectedSignIn(t *testing.T) {
+	t.Parallel()
+	p, b, srv := jellyfinOnly(t, withFourEntries)
+	src := b.addJellyfinAnime(srv)
+	linkedToList(p, b)
+	b.app = startApp(t, restartOf(p), withEncryptionKey(bytes.Repeat([]byte{7}, 32)))
+
+	libraries, _ := b.libraries(src.ID)
+	choosing := b.selectAnimeLibraries(src.ID, []string{jellyfinAnime})
+	sync, plan := b.syncNow()
+
+	if libraries != http.StatusForbidden || choosing != http.StatusForbidden {
+		t.Errorf("libraries %d, choosing %d, want 403", libraries, choosing)
+	}
+	if sync != http.StatusForbidden || plan.Error != "no_access" {
+		t.Errorf("sync %d %q, want 403 no_access", sync, plan.Error)
+	}
+}
+
 func TestAnotherUserCannotSeeOrRemoveAJellyfinSource(t *testing.T) {
 	t.Parallel()
 	p := startApp(t)
