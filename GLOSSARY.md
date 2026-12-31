@@ -21,7 +21,7 @@ A User's connection to one server that holds their watch history, such as a Plex
 _Avoid_: Integration, server connection
 
 **Unavailable**:
-A Media Source state: it could not be read during a run, because the server is down or its sign-in no longer works. The run continues with the other Media Sources, and fails only if all are Unavailable.
+A Media Source state: it could not be read when its watch history was needed, for a run or to list Shows on the mappings page, because the server is down, its sign-in no longer works or its response is unreadable. The read continues with the other Media Sources, and fails only if all are Unavailable.
 _Avoid_: Offline, broken
 
 **Discovered Server**:
