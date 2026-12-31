@@ -70,7 +70,6 @@ func (f FalsePlays) Correct(serverIdentity string, tvdbID int64, seasons []media
 	}
 }
 
-// readCopy is a copy with the Episode it was read as.
 type readCopy struct {
 	serverIdentity string
 	tvdbID         int64

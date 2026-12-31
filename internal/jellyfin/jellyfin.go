@@ -59,7 +59,7 @@ type Client interface {
 	Shows(ctx context.Context, serverURL string, s SignIn, libraryKey string) ([]media.Show, error)
 	// PlayState fails like Libraries, or returns media.ErrItemGone.
 	PlayState(ctx context.Context, serverURL string, s SignIn, itemID string) (media.PlayState, error)
-	// MarkPlayed marks an item as played, with the server's current time unless playedAt is given, and returns the play date the server shows afterwards.
-	// Repeating it changes the play date or raises the play count. It fails like Libraries, or returns media.ErrItemGone, or media.ErrUnconfirmed when the item may have been marked.
+	// MarkPlayed returns the play date the server then shows, which is its current time without a playedAt, and repeating it can change that date or raise the play count.
+	// It fails like Libraries, or returns media.ErrItemGone, or media.ErrUnconfirmed when the item may have been marked.
 	MarkPlayed(ctx context.Context, serverURL string, s SignIn, itemID string, playedAt *time.Time) (*time.Time, error)
 }

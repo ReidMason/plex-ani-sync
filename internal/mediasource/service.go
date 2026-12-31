@@ -212,8 +212,7 @@ type OpenSource interface {
 	Shows(ctx context.Context, libraryKey string) ([]media.Show, error)
 	// PlayState can also return media.ErrItemGone.
 	PlayState(ctx context.Context, itemID string) (media.PlayState, error)
-	// MarkPlayed marks an item as played and returns the play date the server shows afterwards. That is the server's current time, unless playedAt is given
-	// and the server supports it. Repeating it can change the date and raise the play count.
+	// MarkPlayed returns the play date the server then shows, which can differ from playedAt, and repeating it can raise the play count.
 	// It can also return media.ErrItemGone, or media.ErrUnconfirmed when the item may have been marked.
 	MarkPlayed(ctx context.Context, itemID string, playedAt *time.Time) (*time.Time, error)
 }

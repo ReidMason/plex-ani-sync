@@ -211,7 +211,6 @@ func (sy *syncer) falsePlays(ctx context.Context, userID int64) (mirror.FalsePla
 	return mirror.NewFalsePlays(plays), nil
 }
 
-// check settles the copies that must not be written, and returns the rest by Media Source.
 func (f freshPool) check(approved []*approvedChange) map[int64][]*approvedCopy {
 	writable := map[int64][]*approvedCopy{}
 	for _, a := range approved {
@@ -504,7 +503,6 @@ func describeMarkFailure(err error) (outcome, failure string) {
 	return mirrorFailed, failureServerError
 }
 
-// settle takes what was written or not needed out of the plan and saves it.
 func (sy *syncer) settle(ctx context.Context, userID int64, plan MirrorPlan, approved []*approvedChange, unavailable []unavailableSource) (MirrorApplied, error) {
 	out := MirrorApplied{Unavailable: toUnavailableJSON(unavailable)}
 	for _, a := range approved {

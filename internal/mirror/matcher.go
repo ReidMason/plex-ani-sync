@@ -86,7 +86,6 @@ type serverPair struct{ a, b int }
 
 func pairOf(a, b int) serverPair { return serverPair{min(a, b), max(a, b)} }
 
-// matcher finds the same Episode among the items of one Show.
 type matcher struct {
 	servers             int
 	byID                map[externalID][]*heldEpisode
@@ -142,7 +141,6 @@ func (m matcher) isNumberedAlike(a, b int) bool {
 	return true
 }
 
-// candidates are the other items' Episodes sharing an ID or a position with e.
 func (m matcher) candidates(e *heldEpisode) []*heldEpisode {
 	var out []*heldEpisode
 	add := func(found []*heldEpisode) {
