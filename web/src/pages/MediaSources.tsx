@@ -30,6 +30,8 @@ export function MediaSources({ me, sources }: { me: Me; sources: MediaSourceStat
   const onChanged = () => refreshAll(queryClient);
   const plex = plexInUse(me, sources);
   const [kindToAdd, setKindToAdd] = useState<MediaSource["kind"]>(plex ? "plex" : "jellyfin");
+  const [adding, setAdding] = useState(sources.length === 0);
+  const formOpen = adding || sources.length === 0;
   const remove = useMutation({
     mutationFn: removeMediaSource,
     onSuccess: onChanged,
@@ -60,13 +62,27 @@ export function MediaSources({ me, sources }: { me: Me; sources: MediaSourceStat
         ))}
       </List>
       {remove.isError && <Alert variant="destructive">{remove.error.message}</Alert>}
-      <Card>
-        <CardContent className="flex flex-col gap-6">
-          <MediaSourceKindPicker value={kindToAdd} onChange={setKindToAdd} />
-          {kindToAdd === "jellyfin" && <AddJellyfinServer onAdded={onChanged} />}
-          {kindToAdd === "plex" && (plex ? <AddServer onAdded={onChanged} /> : <PlexSignIn onLinked={onChanged} />)}
-        </CardContent>
-      </Card>
+      {sources.length > 0 && (
+        <Button variant="outline" className="self-start" aria-expanded={formOpen} onClick={() => setAdding(!adding)}>
+          {formOpen ? "Close" : "Add a server"}
+        </Button>
+      )}
+      {formOpen && (
+        <Card>
+          <CardContent className="flex flex-col gap-6">
+            <MediaSourceKindPicker value={kindToAdd} onChange={setKindToAdd} />
+            {kindToAdd === "jellyfin" && (
+              <AddJellyfinServer
+                onAdded={() => {
+                  setAdding(false);
+                  onChanged();
+                }}
+              />
+            )}
+            {kindToAdd === "plex" && (plex ? <AddServer onAdded={onChanged} /> : <PlexSignIn onLinked={onChanged} />)}
+          </CardContent>
+        </Card>
+      )}
     </>
   );
 }

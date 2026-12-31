@@ -137,7 +137,8 @@ describe("adding a Jellyfin server", () => {
   type User = Awaited<ReturnType<typeof renderApp>>["user"];
 
   const enterAddress = async (user: User) => {
-    await user.click(await screen.findByRole("radio", { name: "Jellyfin" }));
+    await user.click(await screen.findByRole("button", { name: "Add a server" }));
+    await user.click(screen.getByRole("radio", { name: "Jellyfin" }));
     await user.type(screen.getByLabelText("Jellyfin server address"), "den:8096/jellyfin");
     await user.click(screen.getByRole("button", { name: "Continue" }));
   };
@@ -172,8 +173,13 @@ describe("adding a Jellyfin server", () => {
       username: "reid",
       password: "hunter2",
     });
-    expect(screen.getByLabelText("Jellyfin server address")).toHaveValue("");
+    expect(screen.queryByLabelText("Jellyfin server address")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Add a server" }));
+    expect(screen.getByLabelText("Jellyfin server address")).toHaveValue("");
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByLabelText("Jellyfin server address")).not.toBeInTheDocument();
   });
 
   it("offers only the password when Quick Connect is disabled", async () => {
@@ -374,11 +380,15 @@ describe("adding a Jellyfin server", () => {
       },
       "/media-sources",
     );
-    expect(await screen.findByLabelText("Jellyfin server address")).toBeVisible();
+    await user.click(await screen.findByRole("button", { name: "Add a server" }));
+    expect(screen.getByLabelText("Jellyfin server address")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Close" }));
 
     await user.click((await rowOf("http://den:8096/jellyfin")).getByRole("button", { name: "Remove" }));
 
     await waitFor(() => expect(screen.queryByText("http://den:8096/jellyfin")).not.toBeInTheDocument());
+    expect(screen.getByLabelText("Jellyfin server address")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Close" })).not.toBeInTheDocument();
   });
 });
 
@@ -558,7 +568,8 @@ describe("adding Plex to a Jellyfin setup", () => {
       },
       "/media-sources",
     );
-    expect(await screen.findByLabelText("Jellyfin server address")).toBeVisible();
+    await user.click(await screen.findByRole("button", { name: "Add a server" }));
+    expect(screen.getByLabelText("Jellyfin server address")).toBeVisible();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Sign in to Plex" })).not.toBeInTheDocument();
 
