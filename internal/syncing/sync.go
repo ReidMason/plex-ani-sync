@@ -22,8 +22,9 @@ type skippedJSON struct {
 }
 
 type SyncPlan struct {
-	Changes []planChange  `json:"changes"`
-	Skipped []skippedJSON `json:"skipped"`
+	Changes     []planChange      `json:"changes"`
+	Skipped     []skippedJSON     `json:"skipped"`
+	Unavailable []unavailableJSON `json:"unavailableMediaSources"`
 }
 
 type StoredPlan struct {
@@ -96,6 +97,9 @@ func (sy *syncer) StoredPlan(ctx context.Context, userID int64) (StoredPlan, err
 	if err != nil {
 		return StoredPlan{}, err
 	}
+	if out.Unavailable == nil {
+		out.Unavailable = []unavailableJSON{}
+	}
 	return out, nil
 }
 
@@ -116,8 +120,8 @@ func (sy *syncer) runSync(ctx context.Context, userID int64, username string, tr
 }
 
 func (sy *syncer) computeSyncPlan(ctx context.Context, run *runActivity, userID int64, username string, trigger syncTrigger, mode syncMode) (plan SyncPlan, err error) {
-	run.readingPlex()
-	shows, lookup, err := sy.userShows(ctx, userID)
+	run.readingMediaSources()
+	read, err := sy.userShows(ctx, userID)
 	if err != nil {
 		return SyncPlan{}, MediaError{err}
 	}
@@ -129,15 +133,17 @@ func (sy *syncer) computeSyncPlan(ctx context.Context, run *runActivity, userID 
 	if err != nil {
 		return SyncPlan{}, err
 	}
-	plan = sy.planFor(ctx, shows, lookup, list)
+	plan = sy.planFor(ctx, read, list)
+	run.unavailable = plan.Unavailable
 	if err := sy.storePlan(ctx, userID, plan, trigger, mode); err != nil {
 		return SyncPlan{}, err
 	}
-	sy.logger.Info("sync plan computed", "user_id", userID, "trigger", trigger, "mode", mode, "plex_shows", len(shows), "anilist_entries", len(list), "changes", len(plan.Changes), "skipped", len(plan.Skipped))
+	sy.logger.Info("sync plan computed", "user_id", userID, "trigger", trigger, "mode", mode, "shows", len(read.shows), "unavailable_media_sources", len(read.unavailable), "anilist_entries", len(list), "changes", len(plan.Changes), "skipped", len(plan.Skipped))
 	return plan, nil
 }
 
-func (sy *syncer) planFor(ctx context.Context, shows []show, lookup mediaLookup, list []anilist.ListEntry) SyncPlan {
+func (sy *syncer) planFor(ctx context.Context, read mediaRead, list []anilist.ListEntry) SyncPlan {
+	shows, lookup := read.shows, read.lookup
 	current := map[int64]listState{}
 	totals := map[int64]*int{}
 	for _, e := range list {
@@ -147,7 +153,7 @@ func (sy *syncer) planFor(ctx context.Context, shows []show, lookup mediaLookup,
 
 	unresolved := sy.reassessMapped(ctx, shows, lookup, totals)
 
-	plan := SyncPlan{Changes: []planChange{}, Skipped: []skippedJSON{}}
+	plan := SyncPlan{Changes: []planChange{}, Skipped: []skippedJSON{}, Unavailable: toUnavailableJSON(read.unavailable)}
 	for _, show := range shows {
 		if show.status != statusMapped {
 			plan.Skipped = append(plan.Skipped, skippedJSON{Title: show.title, Status: show.status, Reason: show.reason})
@@ -167,9 +173,15 @@ func (sy *syncer) planFor(ctx context.Context, shows []show, lookup mediaLookup,
 		if state, ok := current[f.anilistID]; ok {
 			cur = &state
 		}
-		if change, ok := planEntry(f, cur); ok {
-			plan.Changes = append(plan.Changes, change)
+		change, ok := planEntry(f, cur)
+		if !ok {
+			continue
 		}
+		if plan.holdsBack(change.Proposed.Status) {
+			plan.Skipped = append(plan.Skipped, skippedJSON{Title: f.title, Status: statusMapped, Reason: "Would be marked " + heldBackStatuses[change.Proposed.Status] + ", held back until every media source can be read"})
+			continue
+		}
+		plan.Changes = append(plan.Changes, change)
 	}
 	return plan
 }

@@ -20,6 +20,10 @@ _Avoid_: Plex login, Plex user
 A User's connection to one server that holds their watch history, such as a Plex server at a given address. A User can have several, and a Plex one uses the User's Plex Account.
 _Avoid_: Integration, server connection
 
+**Unavailable**:
+A Media Source state: it could not be read when its watch history was needed, for a run or to list Shows on the mappings page, because the server is down, its sign-in no longer works or its response is unreadable. The read continues with the other Media Sources, and fails only if all are Unavailable.
+_Avoid_: Offline, broken
+
 **Discovered Server**:
 A Plex server the User's Plex Account can access, found through plex.tv and not yet a Media Source. It may be owned by the User or shared with them. Relay Connections are never used.
 _Avoid_: Detected server, available server
@@ -82,7 +86,7 @@ The number of an Entry's Episodes that are Watched, counted across every Season 
 _Avoid_: Position, last episode
 
 **Sync Plan**:
-The changes a sync would make to a User's Tracker, each with the Entry's current and proposed state and a reason, plus the Shows skipped and why. It has at most one change per Entry, however many Media Sources contributed. The latest one is kept with when and how it was computed; a manual run or a Scheduled Sync replaces it. The User then chooses which of its changes to Sync.
+The changes a sync would make to a User's Tracker, each with the Entry's current and proposed state and a reason, plus the Shows skipped and why. It has at most one change per Entry, however many Media Sources contributed. The latest one is kept with when and how it was computed; a manual run or a Scheduled Sync replaces it. While any Media Source is Unavailable, changes that would set an Entry to paused or dropped are held back and listed as skipped. The User then chooses which of its changes to Sync.
 _Avoid_: Diff, preview
 
 **Sync**:
@@ -90,7 +94,7 @@ Writing a chosen change from a Sync Plan to the User's Authorised Tracker, one E
 _Avoid_: Push
 
 **Scheduled Sync**:
-A run the project makes for a User every day at midnight, once enabled. It always pulls the Tracker afresh, replaces the latest Sync Plan, and, in Apply mode, Syncs every change in it. A failed run retries until one succeeds. A User who enabled it after the most recent midnight waits for the next.
+A run the project makes for a User every day at midnight, once enabled. It always pulls the Tracker afresh, replaces the latest Sync Plan, and, in Apply mode, Syncs every change in it. A failed run retries until one succeeds; a run that only missed an Unavailable Media Source counts as succeeded, with a warning. A User who enabled it after the most recent midnight waits for the next.
 _Avoid_: Auto sync, background sync
 
 **Dry run**:

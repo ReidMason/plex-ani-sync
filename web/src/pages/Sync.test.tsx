@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { fakeMe } from "@/test/fakeApi";
 import { renderApp } from "@/test/renderApp";
 
 const change = (anilistId: number, title: string, current: { status: string; progress: number } | null = null) => ({
@@ -15,6 +16,7 @@ const change = (anilistId: number, title: string, current: { status: string; pro
 const plan = {
   changes: [change(1, "Frieren"), change(2, "Bleach"), change(3, "Naruto", { status: "PLANNING", progress: 0 })],
   skipped: [{ title: "Mystery Show", status: "unmapped", reason: "No mapping found" }],
+  unavailableMediaSources: [],
   computedAt: new Date().toISOString(),
   trigger: "manual",
   outcome: "succeeded",
@@ -118,10 +120,120 @@ describe("Sync page selection", () => {
     expect(screen.getByRole("checkbox", { name: "Select Frieren" })).not.toBeChecked();
   });
 
+  it("explains when a newer plan holds the change back", async () => {
+    const { user } = await openSync([{ status: 409, body: { error: "changes_held_back" } }]);
+    await user.click(screen.getByRole("button", { name: "Sync all (3)" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Nothing was synced. A newer plan holds back changes to paused or dropped until every media source can be read. Reload the page to see it",
+    );
+    expect(screen.getByText("Frieren")).toBeInTheDocument();
+  });
+
   it("lists skipped shows inside a collapsible", async () => {
     const { user } = await openSync();
     expect(screen.queryByText("No mapping found")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Skipped \(1\)/ }));
     expect(await screen.findByText("No mapping found")).toBeVisible();
+  });
+});
+
+describe("Sync page with an Unavailable Media Source", () => {
+  const unavailable = (id: number, url: string, needsSignIn = false) => ({ id, url, kind: "plex", needsSignIn });
+
+  it("warns about each source the plan is missing and that changes were held back", async () => {
+    const unavailableMediaSources = [unavailable(1, "http://attic:32400"), unavailable(2, "http://cabin:32400")];
+    await renderApp({ ...routes, "GET /api/sync/plan": { ...plan, unavailableMediaSources } }, "/sync");
+
+    const warning = (await screen.findByText(/http:\/\/attic:32400/)).closest("[role]");
+    expect(warning).toHaveTextContent("http://cabin:32400");
+    expect(warning).toHaveTextContent(/Changes to paused or dropped are held back/);
+  });
+
+  it("tells an expired sign-in apart from a source that could not be reached", async () => {
+    const unavailableMediaSources = [unavailable(1, "http://attic:32400"), unavailable(2, "http://cabin:32400", true)];
+    await renderApp(
+      { ...routes, "GET /api/media-sources": unavailableMediaSources, "GET /api/sync/plan": { ...plan, unavailableMediaSources } },
+      "/sync",
+    );
+
+    const expired = await screen.findByText(/sign-in has expired/);
+    expect(expired).toHaveTextContent("http://cabin:32400");
+    expect(expired).not.toHaveTextContent("http://attic:32400");
+    expect(within(expired).getByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/media-sources");
+    expect(expired.closest("[role]")).toHaveTextContent("Could not read http://attic:32400.");
+  });
+
+  it("no longer blames the sign-in once the User has signed in again", async () => {
+    const unavailableMediaSources = [unavailable(1, "http://attic:32400", true)];
+    await renderApp(
+      {
+        ...routes,
+        "GET /api/media-sources": [unavailable(1, "http://attic:32400")],
+        "GET /api/sync/plan": { ...plan, unavailableMediaSources },
+      },
+      "/sync",
+    );
+
+    expect(await screen.findByText(/Could not read http:\/\/attic:32400/)).toHaveTextContent(/Changes to paused or dropped are held back/);
+    expect(screen.queryByText(/[Ss]ign.in/)).not.toBeInTheDocument();
+  });
+
+  it("does not mention sign-in when no source needs it", async () => {
+    const unavailableMediaSources = [unavailable(1, "http://attic:32400")];
+    await renderApp({ ...routes, "GET /api/sync/plan": { ...plan, unavailableMediaSources } }, "/sync");
+
+    await screen.findByText(/http:\/\/attic:32400/);
+    expect(screen.queryByText(/[Ss]ign.in/)).not.toBeInTheDocument();
+  });
+
+  it("drops the warning once a refreshed plan reaches every source", async () => {
+    let current = { ...plan, unavailableMediaSources: [unavailable(1, "http://attic:32400")] };
+    const { user } = await renderApp(
+      {
+        ...routes,
+        "GET /api/sync/plan": () => current,
+        "POST /api/sync": () => (current = { ...plan, computedAt: new Date(Date.now() + 1000).toISOString() }),
+      },
+      "/sync",
+    );
+    await screen.findByText(/http:\/\/attic:32400/);
+
+    await user.click(screen.getByRole("button", { name: "Refresh plan" }));
+
+    await waitFor(() => expect(screen.queryByText(/http:\/\/attic:32400/)).not.toBeInTheDocument());
+  });
+
+  it.each([
+    ["misses a source", { status: 200, body: plan }],
+    ["fails", { status: 403, body: { error: "no_access" } }],
+  ])("asks to sign in again on the media sources page after a sync that %s", async (_, response) => {
+    let expired = false;
+    const { user } = await renderApp(
+      {
+        ...routes,
+        "GET /api/plex/servers": [],
+        "GET /api/me": () => fakeMe(expired),
+        "GET /api/media-sources": () => [unavailable(1, "http://attic:32400", expired)],
+        "POST /api/sync": () => {
+          expired = true;
+          return response;
+        },
+      },
+      "/sync",
+    );
+    await user.click(await screen.findByRole("button", { name: "Refresh plan" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Refresh plan" })).toBeEnabled());
+
+    await user.click(screen.getByRole("link", { name: "Media sources" }));
+
+    expect(await screen.findByText("Needs sign-in")).toBeVisible();
+    expect(screen.getByRole("alert")).toHaveTextContent("Plex rejected your sign-in");
+  });
+
+  it("shows no warning when every source was read", async () => {
+    await openSync();
+
+    expect(screen.queryByText(/Could not read/)).not.toBeInTheDocument();
   });
 });

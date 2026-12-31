@@ -1,6 +1,8 @@
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
+import { refreshSignIn } from "@/refresh";
+
 export class Unauthenticated extends Error {}
 class AlreadyRemoved extends Error {}
 
@@ -14,6 +16,10 @@ export interface MediaSource {
   id: number;
   url: string;
   kind: "plex";
+}
+
+export interface MediaSourceStatus extends MediaSource {
+  needsSignIn: boolean;
 }
 
 export interface Library {
@@ -46,6 +52,11 @@ export interface AnimeShow {
   externalIds: Record<string, string>;
   mappings: AnimeMapping[];
   seasons: { number: number; episodes: AnimeEpisode[] }[];
+}
+
+interface AnimeList {
+  shows: AnimeShow[];
+  unavailableMediaSources: MediaSourceStatus[];
 }
 
 interface Pin {
@@ -101,7 +112,7 @@ async function fetchMe(): Promise<Me> {
   });
 }
 
-function fetchMediaSources(): Promise<MediaSource[]> {
+function fetchMediaSources(): Promise<MediaSourceStatus[]> {
   return requestJSON("/api/media-sources", { failure: "Listing media sources failed" });
 }
 
@@ -231,9 +242,11 @@ export async function setAnimeLibraries(mediaSourceId: number, keys: string[]): 
 }
 
 export function useAnime() {
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: ["anime"],
-    queryFn: (): Promise<AnimeShow[]> => requestJSON("/api/anime", { failure: "Could not load anime" }),
+    queryFn: (): Promise<AnimeList> =>
+      requestJSON<AnimeList>("/api/anime", { failure: "Could not load anime" }).finally(() => refreshSignIn(queryClient)),
   });
 }
 
@@ -252,7 +265,8 @@ export interface SyncPlan {
     proposed: PlanState;
     reason: string;
   }[];
-  skipped: { title: string; status: "needs_review" | "unmapped"; reason: string }[];
+  skipped: { title: string; status: "mapped" | "needs_review" | "unmapped"; reason: string }[];
+  unavailableMediaSources: MediaSourceStatus[];
 }
 
 export interface StoredSyncPlan extends SyncPlan {
@@ -308,6 +322,8 @@ export interface ApplyResult {
 const applyErrors: Record<string, string> = {
   anilist_not_authorised: "Authorise AniList to sync changes",
   sync_in_progress: "A sync is already running",
+  changes_held_back:
+    "Nothing was synced. A newer plan holds back changes to paused or dropped until every media source can be read. Reload the page to see it",
   invalid_status: "That status is not valid on AniList",
   invalid_progress: "That progress is outside the episodes AniList has for this entry",
   invalid_items: "Nothing valid to sync",
@@ -360,7 +376,7 @@ export async function saveSchedule(enabled: boolean, mode: ScheduleMode): Promis
 }
 
 export interface ActivityEvent {
-  type: "started" | "reading_plex" | "reading_anilist" | "change_written" | "change_failed" | "finished" | "failed";
+  type: "started" | "reading_media_sources" | "reading_anilist" | "change_written" | "change_failed" | "finished" | "failed";
   at: string;
   trigger?: "scheduled" | "manual";
   mode?: "dry_run" | "apply";
@@ -370,6 +386,7 @@ export interface ActivityEvent {
   failed?: number;
   reason?: string;
   until?: string;
+  unavailableMediaSources?: MediaSourceStatus[];
 }
 
 export function useRunActivity(): ActivityEvent[] {
@@ -383,6 +400,7 @@ export function useRunActivity(): ActivityEvent[] {
       if (e.type === "finished" || e.type === "failed") {
         void queryClient.invalidateQueries({ queryKey: ["sync-plan"] });
         void queryClient.invalidateQueries({ queryKey: ["audit-records"] });
+        refreshSignIn(queryClient);
       }
     };
     return () => source.close();

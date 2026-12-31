@@ -32,6 +32,7 @@ var (
 	ErrNotLinked      = errors.New("plex account not linked")
 	ErrAlreadyAdded   = errors.New("media source already added")
 	ErrUnknownLibrary = errors.New("unknown library")
+	ErrUnusableSignIn = errors.New("stored plex sign-in unusable")
 )
 
 // UpstreamError marks a failure of a plex.tv request.
@@ -157,6 +158,10 @@ func (s *Service) refreshUsername(ctx context.Context, userID int64, tokenEncryp
 	if name, ok := s.usernames.fresh(userID); ok {
 		return name, false
 	}
+	return s.lookUpUsername(ctx, userID, tokenEncrypted)
+}
+
+func (s *Service) lookUpUsername(ctx context.Context, userID int64, tokenEncrypted []byte) (string, bool) {
 	token, err := s.box.Open(tokenEncrypted)
 	if err != nil {
 		s.logger.Warn("open plex token failed", "error", err)
@@ -177,10 +182,28 @@ func (s *Service) refreshUsername(ctx context.Context, userID int64, tokenEncryp
 	return username, false
 }
 
+// RecheckSignIn asks plex.tv whether the user has to sign in to Plex again. An unanswered check reports false.
+func (s *Service) RecheckSignIn(ctx context.Context, userID int64) (needsSignIn bool, err error) {
+	return s.needsSignIn(ctx, userID, s.lookUpUsername)
+}
+
+func (s *Service) needsSignIn(ctx context.Context, userID int64, lookUp func(context.Context, int64, []byte) (string, bool)) (bool, error) {
+	tokenEncrypted, err := s.db.PlexAccountToken(ctx, userID)
+	if errors.Is(err, store.ErrNotFound) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	_, needsSignIn := lookUp(ctx, userID, tokenEncrypted)
+	return needsSignIn, nil
+}
+
 type MediaSource struct {
-	ID   int64  `json:"id"`
-	URL  string `json:"url"`
-	Kind Kind   `json:"kind"`
+	ID          int64  `json:"id"`
+	URL         string `json:"url"`
+	Kind        Kind   `json:"kind"`
+	NeedsSignIn bool   `json:"needsSignIn"`
 }
 
 func (s *Service) RemoveMediaSource(ctx context.Context, id, userID int64) (deleted bool, err error) {
@@ -193,8 +216,16 @@ func (s *Service) ListMediaSources(ctx context.Context, userID int64) ([]MediaSo
 		return nil, err
 	}
 	out := make([]MediaSource, 0, len(rows))
+	if len(rows) == 0 {
+		return out, nil
+	}
+	plexNeedsSignIn, err := s.needsSignIn(ctx, userID, s.refreshUsername)
+	if err != nil {
+		return nil, err
+	}
 	for _, row := range rows {
-		out = append(out, MediaSource{ID: row.ID, URL: row.URL, Kind: Kind(row.Kind)})
+		kind := Kind(row.Kind)
+		out = append(out, MediaSource{ID: row.ID, URL: row.URL, Kind: kind, NeedsSignIn: kind == KindPlex && plexNeedsSignIn})
 	}
 	return out, nil
 }
@@ -222,6 +253,7 @@ func (s *Service) AddMediaSource(ctx context.Context, userID int64, rawURL strin
 	return MediaSource{ID: row.ID, URL: row.URL, Kind: Kind(row.Kind)}, nil
 }
 
+// AccountToken returns ErrNotLinked without a Plex Account and ErrUnusableSignIn when its stored credential can't be opened.
 func (s *Service) AccountToken(ctx context.Context, userID int64) (string, error) {
 	sealed, err := s.db.PlexAccountToken(ctx, userID)
 	if errors.Is(err, store.ErrNotFound) {
@@ -231,7 +263,10 @@ func (s *Service) AccountToken(ctx context.Context, userID int64) (string, error
 		return "", err
 	}
 	token, err := s.box.Open(sealed)
-	return string(token), err
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", ErrUnusableSignIn, err)
+	}
+	return string(token), nil
 }
 
 type Library struct {

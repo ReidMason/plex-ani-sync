@@ -41,11 +41,14 @@ type planSkip struct {
 	Reason string `json:"reason"`
 }
 
+type unavailableMediaSource = mediaSource
+
 type syncPlan struct {
-	Changes []planChange `json:"changes"`
-	Skipped []planSkip   `json:"skipped"`
-	Error   string       `json:"error"`
-	Until   time.Time    `json:"until"`
+	Changes     []planChange             `json:"changes"`
+	Skipped     []planSkip               `json:"skipped"`
+	Unavailable []unavailableMediaSource `json:"unavailableMediaSources"`
+	Error       string                   `json:"error"`
+	Until       time.Time                `json:"until"`
 }
 
 func (b *browser) syncNow() (int, syncPlan) {

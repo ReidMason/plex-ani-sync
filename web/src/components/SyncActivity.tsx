@@ -8,7 +8,7 @@ import { Badge, Card, CardContent, Heading, List, ListItem, ListItemBody, ListIt
 
 const progressLabels: Record<string, string> = {
   started: "Starting",
-  reading_plex: "Reading Plex",
+  reading_media_sources: "Reading media sources",
   reading_anilist: "Reading AniList",
   change_written: "Writing changes",
   change_failed: "Writing changes",

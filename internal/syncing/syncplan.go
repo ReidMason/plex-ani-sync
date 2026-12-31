@@ -71,9 +71,9 @@ func planEntry(f entryFacts, current *listState) (planChange, bool) {
 func changeReason(f entryFacts, current *listState, proposed listState) string {
 	switch {
 	case current == nil:
-		return "Not on your AniList list; " + episodes(f.watched) + " watched in Plex"
+		return "Not on your AniList list; " + episodes(f.watched) + " watched"
 	case proposed.Progress > current.Progress:
-		return episodes(f.watched) + " watched in Plex, AniList has " + episodes(current.Progress)
+		return episodes(f.watched) + " watched, AniList has " + episodes(current.Progress)
 	default:
 		return "Progress " + strconv.Itoa(proposed.Progress) + " suggests " + proposed.Status + " instead of " + current.Status
 	}

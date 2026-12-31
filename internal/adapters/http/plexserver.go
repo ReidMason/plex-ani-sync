@@ -1,11 +1,13 @@
 package httpadapter
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -69,20 +71,24 @@ func (c *PlexServer) Source(clientID string) *Source {
 }
 
 func (s *Source) Libraries(ctx context.Context, conn media.Connection) ([]media.Library, error) {
-	var body struct {
-		MediaContainer struct {
-			Directory []struct {
-				Key   string `json:"key"`
-				Type  string `json:"type"`
-				Title string `json:"title"`
-			} `json:"Directory"`
-		} `json:"MediaContainer"`
+	type directories struct {
+		Size      int `json:"size"`
+		Directory []struct {
+			Key   string `json:"key"`
+			Type  string `json:"type"`
+			Title string `json:"title"`
+		} `json:"Directory"`
 	}
-	if err := s.getJSON(ctx, conn, "/library/sections", nil, &body); err != nil {
+	const path = "/library/sections"
+	sections, err := getContainer[directories](ctx, s, conn, path, nil)
+	if err != nil {
 		return nil, err
 	}
+	if len(sections.Directory) < sections.Size {
+		return nil, missingItems(path, len(sections.Directory), sections.Size)
+	}
 	var out []media.Library
-	for _, d := range body.MediaContainer.Directory {
+	for _, d := range sections.Directory {
 		if d.Type == "show" {
 			out = append(out, media.Library{Key: d.Key, Title: d.Title})
 		}
@@ -137,50 +143,92 @@ type showMeta struct {
 	} `json:"Guid"`
 }
 
-type container[T any] struct {
-	MediaContainer struct {
-		TotalSize int `json:"totalSize"`
-		Metadata  []T `json:"Metadata"`
-	} `json:"MediaContainer"`
+type itemsPage[T any] struct {
+	Size      int  `json:"size"`
+	TotalSize *int `json:"totalSize"`
+	Metadata  []T  `json:"Metadata"`
 }
 
 func pageThrough[T any](ctx context.Context, s *Source, conn media.Connection, path string) ([]T, error) {
-	first, total, err := fetchPage[T](ctx, s, conn, path, 0)
+	first, err := fetchPage[T](ctx, s, conn, path, 0, nil)
 	if err != nil {
 		return nil, err
 	}
-	if len(first) == 0 || len(first) >= total {
-		return first, nil
+	if first.TotalSize == nil {
+		return pageUntilShort(ctx, s, conn, path, first.Metadata)
 	}
-	starts := make([]int, 0, total/leavesPageSize)
-	for start := len(first); start < total; start += leavesPageSize {
+	var starts []int
+	for start := max(len(first.Metadata), leavesPageSize); start < *first.TotalSize; start += leavesPageSize {
 		starts = append(starts, start)
 	}
 	pages := make([][]T, len(starts))
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(maxConcurrentPages)
 	for i, start := range starts {
-		g.Go(func() (err error) {
-			pages[i], _, err = fetchPage[T](gctx, s, conn, path, start)
+		g.Go(func() error {
+			page, err := fetchPage[T](gctx, s, conn, path, start, first.TotalSize)
+			pages[i] = page.Metadata
 			return err
 		})
 	}
 	if err := g.Wait(); err != nil {
 		return nil, err
 	}
-	return slices.Concat(append([][]T{first}, pages...)...), nil
+	return slices.Concat(append([][]T{first.Metadata}, pages...)...), nil
 }
 
-func fetchPage[T any](ctx context.Context, s *Source, conn media.Connection, path string, start int) ([]T, int, error) {
-	var body container[T]
-	page := http.Header{
+func pageUntilShort[T any](ctx context.Context, s *Source, conn media.Connection, path string, first []T) ([]T, error) {
+	all, last := first, first
+	for len(last) == leavesPageSize {
+		page, err := fetchPage[T](ctx, s, conn, path, len(all), nil)
+		if err != nil {
+			return nil, err
+		}
+		// A server that ignores paging repeats the same page forever.
+		if reflect.DeepEqual(page.Metadata, last) {
+			break
+		}
+		last = page.Metadata
+		all = slices.Concat(all, last)
+	}
+	return all, nil
+}
+
+func fetchPage[T any](ctx context.Context, s *Source, conn media.Connection, path string, start int, knownTotal *int) (itemsPage[T], error) {
+	header := http.Header{
 		"X-Plex-Container-Start": {strconv.Itoa(start)},
 		"X-Plex-Container-Size":  {strconv.Itoa(leavesPageSize)},
 	}
-	if err := s.getJSON(ctx, conn, path, page, &body); err != nil {
-		return nil, 0, err
+	page, err := getContainer[itemsPage[T]](ctx, s, conn, path, header)
+	if err != nil {
+		return itemsPage[T]{}, err
 	}
-	return body.MediaContainer.Metadata, body.MediaContainer.TotalSize, nil
+	want := page.Size
+	// Each page is held to its own total, as items can come and go between requests.
+	if total := cmp.Or(page.TotalSize, knownTotal); total != nil {
+		want = min(leavesPageSize, *total-start)
+	}
+	if len(page.Metadata) < want {
+		return itemsPage[T]{}, missingItems(path, len(page.Metadata), want)
+	}
+	return page, nil
+}
+
+func missingItems(path string, got, want int) error {
+	return fmt.Errorf("%w: GET %s returned %d of %d items", plex.ErrNotPlexServer, path, got, want)
+}
+
+func getContainer[T any](ctx context.Context, s *Source, conn media.Connection, path string, header http.Header) (T, error) {
+	var body struct {
+		MediaContainer *T `json:"MediaContainer"`
+	}
+	if err := s.getJSON(ctx, conn, path, header, &body); err != nil {
+		return *new(T), err
+	}
+	if body.MediaContainer == nil {
+		return *new(T), fmt.Errorf("%w: GET %s returned no MediaContainer", plex.ErrNotPlexServer, path)
+	}
+	return *body.MediaContainer, nil
 }
 
 func externalIDsOf(guids []struct {

@@ -1,5 +1,5 @@
-import { screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 
 import { fakeMe } from "@/test/fakeApi";
 import { renderApp } from "@/test/renderApp";
@@ -10,6 +10,7 @@ const plan = (overrides = {}) => ({
     { anilistId: 2, seasons: [1], title: "B", current: null, proposed: { status: "CURRENT", progress: 1 }, reason: "" },
   ],
   skipped: [],
+  unavailableMediaSources: [],
   computedAt: "2026-01-01T10:00:00Z",
   trigger: "scheduled",
   outcome: "succeeded",
@@ -56,6 +57,59 @@ describe("overview sync status", () => {
   });
 });
 
+describe("overview with an Unavailable Media Source", () => {
+  const attic = { id: 2, url: "http://attic:32400", kind: "plex", needsSignIn: false };
+
+  it("warns that the latest sync missed the source, and names it", async () => {
+    await renderApp({ ...baseRoutes, "GET /api/sync/plan": plan({ unavailableMediaSources: [attic] }) });
+
+    expect(await screen.findByText(/Could not read http:\/\/attic:32400/)).toHaveTextContent("The latest sync plan only covers your other media sources");
+  });
+
+  it("drops the warning once a new sync reaches every source", async () => {
+    let current = plan({ unavailableMediaSources: [attic] });
+    const { user } = await renderApp({ ...baseRoutes, "GET /api/sync/plan": () => current });
+    await screen.findByText(/Could not read/);
+    current = plan();
+
+    await user.click(screen.getByRole("link", { name: "Settings" }));
+    await screen.findByRole("heading", { level: 1, name: "Settings" });
+    await user.click(screen.getByRole("link", { name: "Overview" }));
+
+    await screen.findByRole("region", { name: "Sync status" });
+    await waitFor(() => expect(screen.queryByText(/Could not read/)).not.toBeInTheDocument());
+  });
+
+  it("stops blaming the sign-in as soon as the User has signed in again", async () => {
+    vi.stubGlobal("open", vi.fn(() => null));
+    let expired = true;
+    const { user } = await renderApp({
+      ...baseRoutes,
+      "GET /api/me": () => fakeMe(expired),
+      "GET /api/media-sources": () => [{ ...attic, needsSignIn: expired }],
+      "GET /api/sync/plan": plan({ unavailableMediaSources: [{ ...attic, needsSignIn: true }] }),
+      "POST /api/plex/pins": { id: 1, code: "abc", authUrl: "http://plex.test/auth" },
+      "POST /api/plex/pins/1/poll": () => {
+        expired = false;
+        return { status: 200, body: { status: "linked" } };
+      },
+    });
+    expect(await screen.findByText(/sign-in has expired/)).toHaveTextContent("http://attic:32400");
+
+    await user.click(screen.getByRole("button", { name: "Sign in to Plex" }));
+
+    await waitFor(() => expect(screen.queryByText(/sign-in has expired/)).not.toBeInTheDocument(), { timeout: 4000 });
+    expect(screen.getByText(/Could not read http:\/\/attic:32400/)).toBeInTheDocument();
+  });
+
+  it("shows no warning before the first sync", async () => {
+    await renderApp({ ...baseRoutes, "GET /api/sync/plan": { status: 404 } });
+
+    await screen.findByText("Not run yet");
+    expect(screen.queryByText(/Could not read/)).not.toBeInTheDocument();
+  });
+});
+
 describe("overview connection status", () => {
   it("shows server status once rather than per server", async () => {
     await renderApp({
@@ -76,5 +130,45 @@ describe("overview connection status", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Plex rejected your sign-in");
     expect(screen.getAllByRole("img", { name: "Needs sign-in" })).toHaveLength(1);
+  });
+});
+
+describe("overview when a run finds the sign-in expired", () => {
+  const source = (needsSignIn: boolean) => ({ id: 1, url: "http://attic:32400", kind: "plex", needsSignIn });
+
+  function controllableActivity() {
+    let send: ((event: MessageEvent) => void) | null = null;
+    vi.stubGlobal(
+      "EventSource",
+      class {
+        set onmessage(handler: (event: MessageEvent) => void) {
+          send = handler;
+        }
+        close() {}
+      },
+    );
+    return (event: object) => act(() => send?.(new MessageEvent("message", { data: JSON.stringify(event) })));
+  }
+
+  it.each(["finished", "failed"])("asks to sign in again once the run has %s", async (type) => {
+    const emit = controllableActivity();
+    let expired = false;
+    const { user } = await renderApp({
+      ...baseRoutes,
+      "GET /api/me": () => fakeMe(expired),
+      "GET /api/media-sources": () => [source(expired)],
+      "GET /api/media-sources/1/libraries": [],
+      "GET /api/plex/servers": [],
+      "GET /api/sync/plan": plan(),
+    });
+    await screen.findByText("Succeeded");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    expired = true;
+    emit({ type, at: "2026-01-01T10:00:00Z" });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Plex rejected your sign-in");
+    await user.click(screen.getByRole("link", { name: "Manage servers" }));
+    expect(await screen.findByText("Needs sign-in")).toBeVisible();
   });
 });

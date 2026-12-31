@@ -15,6 +15,7 @@ const (
 	codeInvalidStatus        errorCode = "invalid_status"
 	codeInvalidProgress      errorCode = "invalid_progress"
 	codeSyncInProgress       errorCode = "sync_in_progress"
+	codeChangesHeldBack      errorCode = "changes_held_back"
 	codeInternal             errorCode = "internal_error"
 	codeBodyTooLarge         errorCode = "body_too_large"
 	codeInvalidLoginState    errorCode = "invalid_login_state"

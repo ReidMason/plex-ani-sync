@@ -74,14 +74,6 @@ describe("media sources", () => {
     expect(within(items[1]).getByText("http://plex.other:32400")).toBeInTheDocument();
   });
 
-  it("marks each source as needing sign-in when Plex rejected the sign-in", async () => {
-    await renderApp({ "GET /api/me": fakeMe(true), "GET /api/media-sources/1/libraries": [] }, "/media-sources");
-
-    const item = (await screen.findByText("http://plex.local:32400")).closest("li")!;
-    expect(within(item).getByRole("img", { name: "Needs sign-in" })).toBeInTheDocument();
-    expect(within(item).queryByRole("img", { name: "Connected" })).not.toBeInTheDocument();
-  });
-
   it("reports a failed re-sign-in in the banner without a nested alert", async () => {
     const { user } = await renderApp({
       "GET /api/me": fakeMe(true),
