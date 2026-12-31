@@ -61,44 +61,60 @@ func (sy *syncer) MakeMirrorPlan(userID int64) (MirrorPlan, error) {
 	if err != nil {
 		return MirrorPlan{}, err
 	}
-	raw, err := json.Marshal(content)
-	if err != nil {
-		return MirrorPlan{}, err
-	}
 	plan := MirrorPlan{mirrorPlanContent: content, MadeAt: sy.now()}
-	if err := sy.db.SaveMirrorPlan(ctx, userID, store.MirrorPlan{Plan: raw, MadeAt: plan.MadeAt}); err != nil {
+	if err := sy.saveMirrorPlan(ctx, userID, plan); err != nil {
 		return MirrorPlan{}, err
 	}
 	sy.logger.Info("mirror plan made", "user_id", userID, "shows", len(plan.Shows), "skipped", len(plan.Skipped), "unavailable_media_sources", len(plan.Unavailable))
 	return plan, nil
 }
 
+func (sy *syncer) saveMirrorPlan(ctx context.Context, userID int64, plan MirrorPlan) error {
+	raw, err := json.Marshal(plan.mirrorPlanContent)
+	if err != nil {
+		return err
+	}
+	return sy.db.SaveMirrorPlan(ctx, userID, store.MirrorPlan{Plan: raw, MadeAt: plan.MadeAt})
+}
+
 func (sy *syncer) computeMirrorPlan(ctx context.Context, userID int64) (mirrorPlanContent, error) {
-	pool, err := sy.mirrorPool(ctx, userID)
+	pool, err := sy.readMirrorPool(ctx, userID, minMirrorSources)
 	if err != nil {
 		return mirrorPlanContent{}, err
 	}
-	if len(pool) < minMirrorSources {
-		return mirrorPlanContent{}, ErrMirrorPoolTooSmall
-	}
-	reads, unavailable, err := sy.readSources(ctx, userID, pool, readFresh)
-	if err != nil {
-		return mirrorPlanContent{}, err
-	}
-	if len(reads) < minMirrorSources {
-		return mirrorPlanContent{}, TooFewReachableError{Unavailable: toUnavailableJSON(unavailable)}
-	}
-	sources, err := sy.mirrorSources(ctx, userID, reads)
-	if err != nil {
-		return mirrorPlanContent{}, err
-	}
-	content := mirrorPlanContent{Plan: mirror.NewPlan(sources), Unavailable: toUnavailableJSON(unavailable), WithoutLibraries: []mediaSourceJSON{}}
-	for _, read := range reads {
+	content := mirrorPlanContent{Plan: mirror.NewPlan(pool.sources), Unavailable: toUnavailableJSON(pool.unavailable), WithoutLibraries: []mediaSourceJSON{}}
+	for _, read := range pool.reads {
 		if len(read.keys) == 0 {
 			content.WithoutLibraries = append(content.WithoutLibraries, toMediaSourceJSON(read.source))
 		}
 	}
 	return content, nil
+}
+
+type mirrorPoolRead struct {
+	reads       []sourceRead
+	unavailable []unavailableSource
+	sources     []mirror.Source
+}
+
+// readMirrorPool returns ErrMirrorPoolTooSmall or a TooFewReachableError when there are fewer Media Sources than atLeast.
+func (sy *syncer) readMirrorPool(ctx context.Context, userID int64, atLeast int) (out mirrorPoolRead, err error) {
+	pool, err := sy.mirrorPool(ctx, userID)
+	if err != nil {
+		return out, err
+	}
+	if len(pool) < atLeast {
+		return out, ErrMirrorPoolTooSmall
+	}
+	out.reads, out.unavailable, err = sy.readSources(ctx, userID, pool, readFresh)
+	if err != nil {
+		return out, err
+	}
+	if len(out.reads) < atLeast {
+		return out, TooFewReachableError{Unavailable: toUnavailableJSON(out.unavailable)}
+	}
+	out.sources, err = sy.mirrorSources(ctx, userID, out.reads)
+	return out, err
 }
 
 func (sy *syncer) mirrorPool(ctx context.Context, userID int64) ([]selection, error) {

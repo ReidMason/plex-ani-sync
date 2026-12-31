@@ -3,7 +3,6 @@ package syncing
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -176,20 +175,12 @@ type freshPool struct {
 }
 
 func (sy *syncer) rereadMirrorPool(ctx context.Context, userID int64) (freshPool, error) {
-	pool, err := sy.mirrorPool(ctx, userID)
+	pool, err := sy.readMirrorPool(ctx, userID, 0)
 	if err != nil {
 		return freshPool{}, err
 	}
-	reads, unavailable, err := sy.readSources(ctx, userID, pool, readFresh)
-	if err != nil {
-		return freshPool{}, err
-	}
-	sources, err := sy.mirrorSources(ctx, userID, reads)
-	if err != nil {
-		return freshPool{}, err
-	}
-	out := freshPool{readable: map[int64]selection{}, unavailable: unavailable, Comparison: mirror.Compare(sources)}
-	for _, read := range reads {
+	out := freshPool{readable: map[int64]selection{}, unavailable: pool.unavailable, Comparison: mirror.Compare(pool.sources)}
+	for _, read := range pool.reads {
 		out.readable[read.source.ID] = read.selection
 	}
 	return out, nil
@@ -531,11 +522,7 @@ func (sy *syncer) settle(ctx context.Context, userID int64, plan MirrorPlan, app
 	}
 	plan.Plan = withoutSettled(plan.Plan)
 	out.Plan = plan
-	raw, err := json.Marshal(plan.mirrorPlanContent)
-	if err != nil {
-		return MirrorApplied{}, err
-	}
-	if err := sy.db.SaveMirrorPlan(ctx, userID, store.MirrorPlan{Plan: raw, MadeAt: plan.MadeAt}); err != nil {
+	if err := sy.saveMirrorPlan(ctx, userID, plan); err != nil {
 		return MirrorApplied{}, err
 	}
 	sy.logger.Info("mirror plan applied", "user_id", userID, "written", out.Written, "not_needed", out.NotNeeded, "failed", out.Failed, "unavailable_media_sources", len(unavailable))
