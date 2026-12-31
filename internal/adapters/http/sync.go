@@ -72,6 +72,8 @@ func (h *handlers) applySync(w http.ResponseWriter, r *http.Request, s store.Ses
 		writeError(w, http.StatusBadRequest, codeInvalidStatus)
 	case errors.Is(err, syncing.ErrInvalidProgress):
 		writeError(w, http.StatusBadRequest, codeInvalidProgress)
+	case errors.Is(err, syncing.ErrHeldBack):
+		writeError(w, http.StatusConflict, codeChangesHeldBack)
 	case errors.Is(err, syncing.ErrMetadataUnavailable):
 		writeError(w, http.StatusServiceUnavailable, codeAniListUnavailable)
 	case errors.Is(err, trackers.ErrNotAuthorised):

@@ -320,6 +320,8 @@ export interface ApplyResult {
 const applyErrors: Record<string, string> = {
   anilist_not_authorised: "Authorise AniList to sync changes",
   sync_in_progress: "A sync is already running",
+  changes_held_back:
+    "Nothing was synced. A newer plan holds back changes to paused or dropped until every media source can be read. Reload the page to see it",
   invalid_status: "That status is not valid on AniList",
   invalid_progress: "That progress is outside the episodes AniList has for this entry",
   invalid_items: "Nothing valid to sync",

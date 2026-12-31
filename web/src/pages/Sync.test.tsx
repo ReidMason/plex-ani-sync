@@ -119,6 +119,16 @@ describe("Sync page selection", () => {
     expect(screen.getByRole("checkbox", { name: "Select Frieren" })).not.toBeChecked();
   });
 
+  it("explains when a newer plan holds the change back", async () => {
+    const { user } = await openSync([{ status: 409, body: { error: "changes_held_back" } }]);
+    await user.click(screen.getByRole("button", { name: "Sync all (3)" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Nothing was synced. A newer plan holds back changes to paused or dropped until every media source can be read. Reload the page to see it",
+    );
+    expect(screen.getByText("Frieren")).toBeInTheDocument();
+  });
+
   it("lists skipped shows inside a collapsible", async () => {
     const { user } = await openSync();
     expect(screen.queryByText("No mapping found")).not.toBeInTheDocument();

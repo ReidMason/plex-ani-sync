@@ -177,8 +177,8 @@ func (sy *syncer) planFor(ctx context.Context, read userShows, list []anilist.Li
 		if !ok {
 			continue
 		}
-		if label, ok := heldBackStatuses[change.Proposed.Status]; ok && len(read.outages) > 0 {
-			plan.Skipped = append(plan.Skipped, skippedJSON{Title: f.title, Status: statusMapped, Reason: "Would be marked " + label + ", held back until every media source can be read"})
+		if plan.holdsBack(change.Proposed.Status) {
+			plan.Skipped = append(plan.Skipped, skippedJSON{Title: f.title, Status: statusMapped, Reason: "Would be marked " + heldBackStatuses[change.Proposed.Status] + ", held back until every media source can be read"})
 			continue
 		}
 		plan.Changes = append(plan.Changes, change)

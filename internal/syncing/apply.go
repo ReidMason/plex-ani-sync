@@ -46,6 +46,7 @@ var (
 	ErrInvalidStatus       = errors.New("invalid list status")
 	ErrInvalidProgress     = errors.New("invalid progress")
 	ErrMetadataUnavailable = errors.New("cached anilist metadata unavailable")
+	ErrHeldBack            = errors.New("changes held back while a media source is unavailable")
 )
 
 // WriteError marks a failure of the AniList write itself.
@@ -74,21 +75,20 @@ func (sy *syncer) Apply(ctx context.Context, userID int64, items []ApplyItem) (A
 	}
 	defer release()
 
-	// Cached data only: queueing a fetch here could take the request slot the write needs.
-	var plan SyncPlan
-	planLoaded := false
-	storedPlan := func() SyncPlan {
-		if !planLoaded {
-			plan, planLoaded = sy.storedPlanOrEmpty(ctx, userID), true
-		}
-		return plan
+	stored, err := sy.StoredPlan(ctx, userID)
+	if err != nil && !errors.Is(err, ErrNoPlan) {
+		return ApplyResponse{}, err
 	}
+	// Cached data only: queueing a fetch here could take the request slot the write needs.
 	list, err := sy.lists.get(ctx, aniListListKey(*username), func() ([]anilist.ListEntry, error) { return nil, errListNotCached })
 	if err != nil {
-		list = listFromPlan(storedPlan())
+		list = listFromPlan(stored.SyncPlan)
 	}
 	if err := sy.validateApplyItems(ctx, list, items); err != nil {
 		return ApplyResponse{}, err
+	}
+	if slices.ContainsFunc(items, func(item ApplyItem) bool { return stored.holdsBack(item.Status) }) {
+		return ApplyResponse{}, ErrHeldBack
 	}
 	entries := make([]anilist.SaveEntry, len(items))
 	for i, item := range items {
@@ -96,7 +96,7 @@ func (sy *syncer) Apply(ctx context.Context, userID int64, items []ApplyItem) (A
 	}
 	run := sy.activity.begin(userID, triggerManual, scheduleModeApply)
 	sy.logger.Info("manual apply started", "user_id", userID, "items", len(items))
-	written, err := sy.writeEntries(ctx, writeBatch{run: run, userID: userID, trigger: triggerManual, token: token, username: *username, list: list, entries: entries, titles: planTitles(storedPlan())})
+	written, err := sy.writeEntries(ctx, writeBatch{run: run, userID: userID, trigger: triggerManual, token: token, username: *username, list: list, entries: entries, titles: planTitles(stored.SyncPlan)})
 	switch {
 	case errors.Is(err, anilist.ErrUnauthorised):
 		run.failed(err)
@@ -114,23 +114,6 @@ func (sy *syncer) Apply(ctx context.Context, userID int64, items []ApplyItem) (A
 }
 
 var errListNotCached = errors.New("anilist list not cached")
-
-func (sy *syncer) storedPlanOrEmpty(ctx context.Context, userID int64) SyncPlan {
-	plan, ok := sy.loadStoredPlan(ctx, userID)
-	if !ok {
-		sy.logger.Warn("stored plan unavailable for manual sync")
-	}
-	return plan
-}
-
-func (sy *syncer) loadStoredPlan(ctx context.Context, userID int64) (SyncPlan, bool) {
-	var plan SyncPlan
-	row, err := sy.db.SyncPlan(ctx, userID)
-	if err != nil || json.Unmarshal(row.Plan, &plan) != nil {
-		return SyncPlan{}, false
-	}
-	return plan, true
-}
 
 func listFromPlan(plan SyncPlan) []anilist.ListEntry {
 	var list []anilist.ListEntry

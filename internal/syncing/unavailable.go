@@ -18,6 +18,11 @@ type outage struct {
 	needsSignIn bool
 }
 
+func (p SyncPlan) holdsBack(status string) bool {
+	_, mayBeWrong := heldBackStatuses[status]
+	return mayBeWrong && len(p.Unavailable) > 0
+}
+
 type unavailableJSON struct {
 	mediaSourceJSON
 	NeedsSignIn bool `json:"needsSignIn"`

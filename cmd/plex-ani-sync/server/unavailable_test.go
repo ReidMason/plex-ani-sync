@@ -261,6 +261,46 @@ func TestAPlanStoredBeforeUnavailableMediaSourcesWereRecordedStillLoads(t *testi
 	}
 }
 
+func TestApplyRefusesPausedAndDroppedFromAnOlderPlanWhileTheStoredPlanHasUnavailableMediaSources(t *testing.T) {
+	t.Parallel()
+	p, b, _, failing := readableAndFailing(t, withAniListCredentials())
+	authorisedOnList(p, b)
+	_, older := b.syncNow()
+	failing.SetDown(true)
+	b.syncNow()
+	current := applyItem{AniListID: 10, Status: "CURRENT", Progress: 2}
+
+	for _, id := range []int{20, 30} {
+		proposed := older.change(id).Proposed
+		status, out := b.applySync(current, applyItem{AniListID: int64(id), Status: proposed.Status, Progress: proposed.Progress})
+		if status != http.StatusConflict || out.Error != "changes_held_back" {
+			t.Errorf("%s: status %d %+v", proposed.Status, status, out)
+		}
+	}
+	if p.anilist.Writes() != 0 {
+		t.Errorf("%d writes, want none", p.anilist.Writes())
+	}
+	if status, out := b.applySyncSteppingClock(current); status != http.StatusOK || out.result(10).Result != "synced" {
+		t.Errorf("a change that isn't held back: status %d %+v", status, out)
+	}
+}
+
+func TestApplyWritesPausedAndDroppedAgainOnceEveryMediaSourceIsReadable(t *testing.T) {
+	t.Parallel()
+	p, b, _, failing := readableAndFailing(t, withAniListCredentials())
+	authorisedOnList(p, b)
+	failing.SetDown(true)
+	b.syncNow()
+	failing.SetDown(false)
+	b.syncNow()
+
+	status, out := b.applySyncSteppingClock(applyItem{AniListID: 20, Status: "PAUSED", Progress: 2}, applyItem{AniListID: 30, Status: "DROPPED", Progress: 2})
+
+	if status != http.StatusOK || out.result(20).Result != "synced" || out.result(30).Result != "synced" {
+		t.Errorf("status %d %+v", status, out)
+	}
+}
+
 func TestAnApplyRunMissingAMediaSourceWritesOnlyWhatWasNotHeldBackAndIsNotRetried(t *testing.T) {
 	t.Parallel()
 	p, b, _, failing := readableAndFailing(t, withAniListCredentials())
