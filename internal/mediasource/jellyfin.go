@@ -67,7 +67,7 @@ func (s *Service) saveJellyfin(ctx context.Context, userID int64, serverURL stri
 		s.jellyfin.revoke(context.WithoutCancel(ctx), serverURL, signIn)
 		return MediaSource{}, err
 	}
-	return MediaSource{ID: src.ID, URL: src.URL, Kind: Kind(src.Kind)}, nil
+	return mediaSourceOf(src), nil
 }
 
 // sourceSignedInWith returns ErrAlreadyAdded when the server's Media Source uses another sign-in.
@@ -88,10 +88,6 @@ func (s *Service) sourceSignedInWith(ctx context.Context, userID int64, serverUR
 }
 
 func (s *Service) insertJellyfin(ctx context.Context, userID int64, serverURL string, signIn jellyfin.SignIn, confirm func(context.Context) error) (src store.MediaSource, err error) {
-	sealed, err := s.jellyfin.box.Seal([]byte(signIn.Token))
-	if err != nil {
-		return src, err
-	}
 	err = s.db.InTx(ctx, func(tx store.Store) error {
 		src, err = tx.InsertMediaSource(ctx, userID, serverURL, string(KindJellyfin))
 		if errors.Is(err, store.ErrNotFound) {
@@ -104,7 +100,7 @@ func (s *Service) insertJellyfin(ctx context.Context, userID int64, serverURL st
 		if err := confirm(ctx); err != nil {
 			return err
 		}
-		return tx.SaveJellyfinSignIn(ctx, src.ID, store.JellyfinSignIn{TokenEncrypted: sealed, DeviceID: signIn.DeviceID, JellyfinUserID: signIn.UserID})
+		return s.jellyfin.save(ctx, tx, src.ID, signIn)
 	})
 	return src, err
 }
@@ -148,7 +144,16 @@ func (j jellyfinConnector) recheckSignIns(ctx context.Context, userID int64, rej
 }
 
 func (j jellyfinConnector) signOut(ctx context.Context, src store.MediaSource) {
-	signIn, _, err := j.signIn(ctx, src)
+	stored, err := j.db.JellyfinSignIn(ctx, src.ID)
+	if err != nil {
+		j.logger.Warn("jellyfin sign-in to revoke not found", "media_source_id", src.ID, "error", err)
+		return
+	}
+	j.revokeStored(ctx, src, stored)
+}
+
+func (j jellyfinConnector) revokeStored(ctx context.Context, src store.MediaSource, stored store.JellyfinSignIn) {
+	signIn, err := j.unseal(stored)
 	if err != nil {
 		j.logger.Warn("jellyfin sign-out skipped", "media_source_id", src.ID, "error", err)
 		return
@@ -173,6 +178,14 @@ func (j jellyfinConnector) signIn(ctx context.Context, src store.MediaSource) (s
 	}
 	signIn, err = j.unseal(stored)
 	return signIn, stored.Rejected, err
+}
+
+func (j jellyfinConnector) save(ctx context.Context, tx store.Store, sourceID int64, signIn jellyfin.SignIn) error {
+	sealed, err := j.box.Seal([]byte(signIn.Token))
+	if err != nil {
+		return err
+	}
+	return tx.SaveJellyfinSignIn(ctx, sourceID, store.JellyfinSignIn{TokenEncrypted: sealed, DeviceID: signIn.DeviceID, JellyfinUserID: signIn.UserID})
 }
 
 func (j jellyfinConnector) unseal(stored store.JellyfinSignIn) (jellyfin.SignIn, error) {

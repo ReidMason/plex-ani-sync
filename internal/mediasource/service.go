@@ -81,6 +81,10 @@ type MediaSource struct {
 	NeedsSignIn bool   `json:"needsSignIn"`
 }
 
+func mediaSourceOf(row store.MediaSource) MediaSource {
+	return MediaSource{ID: row.ID, URL: row.URL, Kind: Kind(row.Kind)}
+}
+
 func (s *Service) List(ctx context.Context, userID int64) ([]MediaSource, error) {
 	rows, err := s.db.ListMediaSources(ctx, userID)
 	if err != nil {
@@ -92,7 +96,9 @@ func (s *Service) List(ctx context.Context, userID int64) ([]MediaSource, error)
 	}
 	out := make([]MediaSource, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, MediaSource{ID: row.ID, URL: row.URL, Kind: Kind(row.Kind), NeedsSignIn: needed[row.ID]})
+		src := mediaSourceOf(row)
+		src.NeedsSignIn = needed[row.ID]
+		out = append(out, src)
 	}
 	return out, nil
 }

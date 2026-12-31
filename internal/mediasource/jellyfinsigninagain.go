@@ -101,15 +101,11 @@ func (s *Service) replaceJellyfinSignIn(ctx context.Context, userID int64, src s
 	if replaced != nil {
 		s.jellyfin.revokeStored(ctx, src, *replaced)
 	}
-	return MediaSource{ID: src.ID, URL: src.URL, Kind: Kind(src.Kind)}, nil
+	return mediaSourceOf(src), nil
 }
 
 // swapJellyfinSignIn returns the sign-in it replaced, or nil when there was none or signIn was already saved, as repeated Quick Connect polls get the same one.
 func (s *Service) swapJellyfinSignIn(ctx context.Context, userID, sourceID int64, signIn jellyfin.SignIn, replaces *string) (replaced *store.JellyfinSignIn, err error) {
-	sealed, err := s.jellyfin.box.Seal([]byte(signIn.Token))
-	if err != nil {
-		return nil, err
-	}
 	err = s.db.InTx(ctx, func(tx store.Store) error {
 		if _, err := tx.LockMediaSource(ctx, sourceID, userID); err != nil {
 			return err
@@ -126,7 +122,7 @@ func (s *Service) swapJellyfinSignIn(ctx context.Context, userID, sourceID int64
 		case !missing:
 			replaced = &current
 		}
-		return tx.SaveJellyfinSignIn(ctx, sourceID, store.JellyfinSignIn{TokenEncrypted: sealed, DeviceID: signIn.DeviceID, JellyfinUserID: signIn.UserID})
+		return s.jellyfin.save(ctx, tx, sourceID, signIn)
 	})
 	return replaced, err
 }
@@ -134,13 +130,4 @@ func (s *Service) swapJellyfinSignIn(ctx context.Context, userID, sourceID int64
 func (j jellyfinConnector) isSaved(ctx context.Context, sourceID int64, signIn jellyfin.SignIn) bool {
 	saved, err := j.db.JellyfinSignIn(ctx, sourceID)
 	return err == nil && saved.DeviceID == signIn.DeviceID
-}
-
-func (j jellyfinConnector) revokeStored(ctx context.Context, src store.MediaSource, stored store.JellyfinSignIn) {
-	signIn, err := j.unseal(stored)
-	if err != nil {
-		j.logger.Warn("jellyfin sign-out skipped", "media_source_id", src.ID, "error", err)
-		return
-	}
-	j.revoke(ctx, src.URL, signIn)
 }

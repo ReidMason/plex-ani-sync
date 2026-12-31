@@ -27,7 +27,7 @@ func (s *Service) AddPlex(ctx context.Context, userID int64, rawURL string) (Med
 	if err != nil {
 		return MediaSource{}, err
 	}
-	return MediaSource{ID: row.ID, URL: row.URL, Kind: Kind(row.Kind)}, nil
+	return mediaSourceOf(row), nil
 }
 
 // plexConnector reads every Plex Media Source of a User with their one Plex Account.
