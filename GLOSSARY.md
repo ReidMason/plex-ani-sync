@@ -70,6 +70,10 @@ _Avoid_: Sync Plan
 A permanent note of one attempt to mark an Episode as played on a Media Source: which User, Episode and server, whether it worked, the play date the server then showed and the real one, if known. Kept after the Media Source is removed, so a date Mirror created is never taken for a real one.
 _Avoid_: Audit Record (that is a change on a Tracker)
 
+**False Play**:
+A play Mirror put on a server that carries a date the User didn't watch on, or may do because the server didn't confirm it. Its date is replaced by the real one, or by none if that isn't known, before it is used. A later play of the Episode is a real one.
+_Avoid_: Fake play, mirrored date
+
 **Tracker**:
 A site a User's watch progress is tracked on, such as AniList. A User links one by their public username, and may then Authorise it so syncs can change their list. Added after Media Sources.
 _Avoid_: Destination, target, sink
