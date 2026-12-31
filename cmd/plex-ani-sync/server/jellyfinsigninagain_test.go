@@ -541,7 +541,8 @@ func TestCheckingASourceSaysHowItCanBeSignedInToAgain(t *testing.T) {
 	offStatus, off := check()
 	startStatus, _ := b.postJSON(jellyfinPath(src.ID, "quick-connect"), nil)
 
-	if onStatus != http.StatusOK || on != `{"quickConnectEnabled":true}` || offStatus != http.StatusOK || off != `{"quickConnectEnabled":false}` {
+	answer := func(enabled bool) string { return fmt.Sprintf(`{"url":%q,"quickConnectEnabled":%t}`, srv.URL, enabled) }
+	if onStatus != http.StatusOK || on != answer(true) || offStatus != http.StatusOK || off != answer(false) {
 		t.Errorf("on %d %s, off %d %s", onStatus, on, offStatus, off)
 	}
 	if startStatus != http.StatusConflict {

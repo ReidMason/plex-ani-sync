@@ -47,8 +47,8 @@ Open <http://localhost:8080>.
 Each User connects their own servers, during setup or later on the media sources page. Plex and Jellyfin work together or alone.
 
 - **Plex**: sign in with a Plex account, then pick from the servers it can access or add one by address.
-- **Jellyfin**: needs version 12.0 or newer. Enter the server's address, including any sub-path, then sign in to each server in one of two ways:
-  - **Quick Connect**: approve a code in Jellyfin. Offered when the server has Quick Connect enabled.
+- **Jellyfin**: needs version 12.0 or newer. Enter the server's address, including any sub-path (without `http://` or `https://`, `https` is tried first), then sign in to each server in one of two ways:
+  - **Quick Connect**: approve a code in Jellyfin, with a link that opens the right page. Offered when the server has Quick Connect enabled.
   - **Username and password**: the password is used once to sign in and never stored.
 
 Addresses must be reachable from inside the container, so not `localhost`.

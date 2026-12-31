@@ -67,8 +67,13 @@ type Request struct {
 // New starts a fake Jellyfin 12.4.0 server without users.
 func New(t *testing.T) *Server { return NewAt(t, "") }
 
+// NewTLS starts one that only answers over https.
+func NewTLS(t *testing.T) *Server { return start(t, "", httptest.NewTLSServer) }
+
 // NewAt starts one that only answers below a sub-path, such as "/jellyfin".
-func NewAt(t *testing.T, subPath string) *Server {
+func NewAt(t *testing.T, subPath string) *Server { return start(t, subPath, httptest.NewServer) }
+
+func start(t *testing.T, subPath string, serve func(http.Handler) *httptest.Server) *Server {
 	t.Helper()
 	s := &Server{version: "12.4.0", users: map[string]user{}, sessions: map[string]Session{}, quickConnects: map[string]*quickConnect{}}
 	mux := http.NewServeMux()
@@ -82,7 +87,7 @@ func NewAt(t *testing.T, subPath string) *Server {
 	mux.HandleFunc("POST /QuickConnect/Initiate", s.startQuickConnect)
 	mux.HandleFunc("GET /QuickConnect/Connect", s.pollQuickConnect)
 	mux.HandleFunc("POST /Users/AuthenticateWithQuickConnect", s.signInWithQuickConnect)
-	srv := httptest.NewServer(s.record(http.StripPrefix(subPath, mux)))
+	srv := serve(s.record(http.StripPrefix(subPath, mux)))
 	t.Cleanup(srv.Close)
 	s.URL = srv.URL + subPath
 	return s

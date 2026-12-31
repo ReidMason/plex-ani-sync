@@ -43,14 +43,35 @@ func (s *Service) checkNewJellyfin(ctx context.Context, userID int64, rawURL str
 	if err != nil {
 		return "", err
 	}
+	return serverURL, s.checkNewJellyfinAt(ctx, userID, serverURL)
+}
+
+func (s *Service) checkNewJellyfinAt(ctx context.Context, userID int64, candidates ...string) error {
 	existing, err := s.db.ListMediaSources(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(existing, func(src store.MediaSource) bool { return slices.Contains(candidates, src.URL) }) {
+		return ErrAlreadyAdded
+	}
+	return s.jellyfin.client.CheckServer(ctx, candidates[0])
+}
+
+func (s *Service) findNewJellyfin(ctx context.Context, userID int64, rawURL string) (string, error) {
+	candidates, err := media.ServerURLCandidates(rawURL)
 	if err != nil {
 		return "", err
 	}
-	if slices.ContainsFunc(existing, func(src store.MediaSource) bool { return src.URL == serverURL }) {
-		return "", ErrAlreadyAdded
+	err = s.checkNewJellyfinAt(ctx, userID, candidates...)
+	mayAnswerElsewhere := errors.Is(err, media.ErrUnreachable) || errors.Is(err, jellyfin.ErrNotJellyfin)
+	if len(candidates) == 1 || !mayAnswerElsewhere {
+		return candidates[0], err
 	}
-	return serverURL, s.jellyfin.client.CheckServer(ctx, serverURL)
+	fallbackErr := s.jellyfin.client.CheckServer(ctx, candidates[1])
+	if errors.Is(fallbackErr, media.ErrUnreachable) {
+		return "", err
+	}
+	return candidates[1], fallbackErr
 }
 
 func (s *Service) saveJellyfin(ctx context.Context, userID int64, serverURL string, signIn jellyfin.SignIn, confirm func(context.Context) error) (MediaSource, error) {

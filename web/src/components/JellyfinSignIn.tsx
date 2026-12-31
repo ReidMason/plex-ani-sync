@@ -1,7 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { type JellyfinTarget, signInToJellyfin } from "@/api";
+import { type JellyfinServer, type JellyfinTarget, signInToJellyfin } from "@/api";
 import { JellyfinQuickConnect } from "@/components/JellyfinQuickConnect";
 import { Alert, Button, Field, Input } from "@reidmason/ui";
 
@@ -11,10 +11,10 @@ interface SignInProps {
   onSignedIn: () => void;
 }
 
-export function JellyfinSignIn({ quickConnectEnabled, ...signIn }: SignInProps & { quickConnectEnabled: boolean }) {
+export function JellyfinSignIn({ server, ...signIn }: SignInProps & { server: JellyfinServer }) {
   const [prefersPassword, setPrefersPassword] = useState(false);
   const [disabledNotice, setDisabledNotice] = useState<string>();
-  if (!quickConnectEnabled) return <PasswordSignIn {...signIn} />;
+  if (!server.quickConnectEnabled) return <PasswordSignIn {...signIn} />;
   if (disabledNotice)
     return (
       <>
@@ -27,7 +27,7 @@ export function JellyfinSignIn({ quickConnectEnabled, ...signIn }: SignInProps &
       {prefersPassword ? (
         <PasswordSignIn {...signIn} />
       ) : (
-        <JellyfinQuickConnect target={signIn.target} onApproved={signIn.onSignedIn} onDisabled={setDisabledNotice} />
+        <JellyfinQuickConnect target={signIn.target} serverUrl={server.url} onApproved={signIn.onSignedIn} onDisabled={setDisabledNotice} />
       )}
       <Button variant="ghost" size="sm" className="self-start text-muted-foreground" onClick={() => setPrefersPassword((v) => !v)}>
         {prefersPassword ? "Use Quick Connect instead" : "Use a password instead"}

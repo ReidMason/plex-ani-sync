@@ -7,7 +7,7 @@ import { Alert, Button, Field, Input } from "@reidmason/ui";
 
 export function AddJellyfinServer({ onAdded }: { onAdded: () => void }) {
   const [url, setUrl] = useState("");
-  const check = useMutation({ mutationFn: checkJellyfinServer });
+  const check = useMutation({ mutationFn: checkJellyfinServer, onSuccess: (server) => setUrl(server.url) });
   const changeUrl = (next: string) => {
     setUrl(next);
     check.reset();
@@ -37,7 +37,7 @@ export function AddJellyfinServer({ onAdded }: { onAdded: () => void }) {
         )}
       </form>
       {check.data && (
-        <JellyfinSignIn target={{ url }} quickConnectEnabled={check.data.quickConnectEnabled} submitLabel="Add server" onSignedIn={finish} />
+        <JellyfinSignIn target={{ url: check.data.url }} server={check.data} submitLabel="Add server" onSignedIn={finish} />
       )}
     </div>
   );

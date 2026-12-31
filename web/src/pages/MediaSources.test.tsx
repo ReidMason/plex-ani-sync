@@ -103,7 +103,7 @@ describe("adding a Jellyfin server", () => {
   const checks = (quickConnectEnabled: boolean) => ({
     ...routes,
     "GET /api/media-sources": plexOnly,
-    "POST /api/media-sources/jellyfin/check": { quickConnectEnabled },
+    "POST /api/media-sources/jellyfin/check": { url: "https://den:8096/jellyfin", quickConnectEnabled },
   });
 
   type User = Awaited<ReturnType<typeof renderApp>>["user"];
@@ -140,7 +140,7 @@ describe("adding a Jellyfin server", () => {
     expect((await rowOf("http://den:8096/jellyfin")).getByText("Jellyfin")).toBeVisible();
     expect((await rowOf("http://attic:32400")).getByText("Plex")).toBeVisible();
     expect(await api.requestsTo("POST", "/api/media-sources/jellyfin")[0].json()).toEqual({
-      url: "den:8096/jellyfin",
+      url: "https://den:8096/jellyfin",
       username: "reid",
       password: "hunter2",
     });
@@ -172,13 +172,17 @@ describe("adding a Jellyfin server", () => {
 
     await enterAddress(user);
     expect(await screen.findByText("482913")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open Quick Connect in Jellyfin" })).toHaveAttribute(
+      "href",
+      "https://den:8096/jellyfin/web/#/quickconnect?code=482913",
+    );
     expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
     await waitFor(() => expect(api.requestsTo("POST", `${quickConnectPath}/poll`)).not.toHaveLength(0));
     approved = true;
 
     expect((await screen.findByText("http://den:8096/jellyfin", undefined, { timeout: 4000 })).closest("li")).toBeVisible();
     expect(screen.queryByText("482913")).not.toBeInTheDocument();
-    expect(await api.requestsTo("POST", `${quickConnectPath}/poll`)[0].json()).toEqual({ url: "den:8096/jellyfin", request: "sealed" });
+    expect(await api.requestsTo("POST", `${quickConnectPath}/poll`)[0].json()).toEqual({ url: "https://den:8096/jellyfin", request: "sealed" });
   });
 
   it("replaces an expired code with a new one", async () => {
@@ -363,7 +367,7 @@ describe("signing in to a Jellyfin server again", () => {
         "GET /api/media-sources": () => [source(1, "http://attic:32400", false), den(!state.signedIn)],
         "GET /api/media-sources/2/libraries": () =>
           state.signedIn ? [{ key: "a", title: "Anime", selected: true }] : { status: 403, body: { error: "no_access" } },
-        [`POST ${signInPath}/check`]: { quickConnectEnabled },
+        [`POST ${signInPath}/check`]: { url: "http://den:8096", quickConnectEnabled },
       },
     };
   };
@@ -400,6 +404,7 @@ describe("signing in to a Jellyfin server again", () => {
 
     await user.click(await screen.findByRole("button", { name: "Sign in again" }));
     expect(await (await rowOf("http://den:8096")).findByText("482913")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open Quick Connect in Jellyfin" })).toHaveAttribute("href", "http://den:8096/web/#/quickconnect?code=482913");
     await waitFor(() => expect(api.requestsTo("POST", `${signInPath}/quick-connect/poll`)).not.toHaveLength(0));
     approved = true;
 
@@ -463,7 +468,7 @@ describe("signing in to a Jellyfin server again", () => {
   it("can be tried again when the server can't be reached", async () => {
     let down = true;
     const { user } = await renderApp(
-      { ...expired(false).routes, [`POST ${signInPath}/check`]: () => (down ? { status: 502, body: { error: "unreachable" } } : { quickConnectEnabled: false }) },
+      { ...expired(false).routes, [`POST ${signInPath}/check`]: () => (down ? { status: 502, body: { error: "unreachable" } } : { url: "http://den:8096", quickConnectEnabled: false }) },
       "/media-sources",
     );
 

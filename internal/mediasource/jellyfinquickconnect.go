@@ -13,7 +13,8 @@ import (
 
 // JellyfinServerInfo is what a User needs to know to sign in to a Jellyfin server.
 type JellyfinServerInfo struct {
-	QuickConnectEnabled bool `json:"quickConnectEnabled"`
+	URL                 string `json:"url"`
+	QuickConnectEnabled bool   `json:"quickConnectEnabled"`
 }
 
 // QuickConnect is a code for the User to approve in Jellyfin, with the encrypted request that checks on it.
@@ -37,9 +38,9 @@ type quickConnectRequest struct {
 	Secret   string
 }
 
-// CheckJellyfin returns ErrAlreadyAdded or the jellyfin.Client errors when the server cannot be added.
+// CheckJellyfin tries https then http for an address without a scheme, and reports the one that answered. It returns ErrAlreadyAdded or the jellyfin.Client errors when the server cannot be added.
 func (s *Service) CheckJellyfin(ctx context.Context, userID int64, rawURL string) (JellyfinServerInfo, error) {
-	serverURL, err := s.checkNewJellyfin(ctx, userID, rawURL)
+	serverURL, err := s.findNewJellyfin(ctx, userID, rawURL)
 	if err != nil {
 		return JellyfinServerInfo{}, err
 	}
@@ -48,7 +49,7 @@ func (s *Service) CheckJellyfin(ctx context.Context, userID int64, rawURL string
 
 func (j jellyfinConnector) serverInfo(ctx context.Context, serverURL string) (JellyfinServerInfo, error) {
 	enabled, err := j.client.QuickConnectEnabled(ctx, serverURL)
-	return JellyfinServerInfo{QuickConnectEnabled: enabled}, err
+	return JellyfinServerInfo{URL: serverURL, QuickConnectEnabled: enabled}, err
 }
 
 // StartJellyfinQuickConnect returns the same errors as CheckJellyfin, or jellyfin.ErrQuickConnectDisabled.

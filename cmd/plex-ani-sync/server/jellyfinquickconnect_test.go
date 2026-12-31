@@ -88,6 +88,44 @@ func TestCheckingAJellyfinServerSaysWhetherQuickConnectIsEnabled(t *testing.T) {
 	}
 }
 
+func TestAnAddressWithoutASchemeIsTriedOverHTTPSThenHTTP(t *testing.T) {
+	t.Parallel()
+	p := startApp(t)
+	b := p.signedIn("sub-alice", "Alice")
+	secure, plain, old := jellyfinservertest.NewTLS(t), newJellyfin(t), jellyfinservertest.NewTLS(t)
+	secure.AddUser("alice", jellyfinPassword)
+	old.SetVersion("10.10.7")
+	bare := func(serverURL string) string {
+		_, rest, _ := strings.Cut(serverURL, "://")
+		return rest
+	}
+
+	for name, srv := range map[string]*jellyfinservertest.Server{"https": secure, "http": plain} {
+		status, got := b.checkJellyfin(bare(srv.URL))
+		if status != http.StatusOK || got["url"] != srv.URL {
+			t.Errorf("%s: check = %d %v, want %s", name, status, got, srv.URL)
+		}
+		b.mustAddJellyfin(srv)
+		if status, got := b.checkJellyfin(bare(srv.URL)); status != http.StatusConflict || got["error"] != "already_added" {
+			t.Errorf("%s: check once added = %d %v", name, status, got)
+		}
+	}
+	for name, c := range map[string]struct {
+		url    string
+		status int
+		code   string
+	}{
+		"too old over https": {bare(old.URL), http.StatusUnprocessableEntity, "jellyfin_too_old"},
+		"unreachable":        {bare(plexservertest.NewUnreachable(t)), http.StatusBadGateway, "unreachable"},
+		"not Jellyfin":       {bare(plexservertest.NewNotPlex(t)), http.StatusUnprocessableEntity, "not_jellyfin_server"},
+		"http asked for":     {"http://" + bare(secure.URL), http.StatusUnprocessableEntity, "not_jellyfin_server"},
+	} {
+		if status, got := b.checkJellyfin(c.url); status != c.status || got["error"] != c.code {
+			t.Errorf("%s: check = %d %v, want %d %q", name, status, got, c.status, c.code)
+		}
+	}
+}
+
 func TestAnUnusableServerIsRefusedBeforeQuickConnectStarts(t *testing.T) {
 	t.Parallel()
 	p := startApp(t)

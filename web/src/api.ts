@@ -179,7 +179,12 @@ export function signInToJellyfin(target: JellyfinTarget, credentials: { username
     : jellyfinRequest(target, "/sign-in", "Signing in failed", { body: credentials });
 }
 
-export function checkJellyfinServer(target: JellyfinTarget): Promise<{ quickConnectEnabled: boolean }> {
+export interface JellyfinServer {
+  url: string;
+  quickConnectEnabled: boolean;
+}
+
+export function checkJellyfinServer(target: JellyfinTarget): Promise<JellyfinServer> {
   return jellyfinRequest(target, "/check", "Checking the server failed");
 }
 

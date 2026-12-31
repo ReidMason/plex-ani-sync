@@ -36,7 +36,7 @@ export function JellyfinSignInAgain({ mediaSourceId }: { mediaSourceId: number }
       {check.data ? (
         <JellyfinSignIn
           target={{ mediaSourceId }}
-          quickConnectEnabled={check.data.quickConnectEnabled}
+          server={check.data}
           submitLabel="Sign in"
           onSignedIn={() => void finish()}
         />

@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 
 import { type JellyfinTarget, pollQuickConnect, QuickConnectDisabled, startQuickConnect } from "@/api";
-import { Alert, Button, Skeleton, Text } from "@reidmason/ui";
+import { Alert, Button, Skeleton, Text, TextLink } from "@reidmason/ui";
 
 const pollIntervalMs = 2000;
 
@@ -34,11 +34,12 @@ function useQuickConnect(target: JellyfinTarget, onApproved: () => void) {
 
 interface JellyfinQuickConnectProps {
   target: JellyfinTarget;
+  serverUrl: string;
   onApproved: () => void;
   onDisabled: (explanation: string) => void;
 }
 
-export function JellyfinQuickConnect({ target, onApproved, onDisabled }: JellyfinQuickConnectProps) {
+export function JellyfinQuickConnect({ target, serverUrl, onApproved, onDisabled }: JellyfinQuickConnectProps) {
   const { started, poll } = useQuickConnect(target, onApproved);
   const error = started.error ?? poll.error;
   useEffect(() => {
@@ -62,6 +63,16 @@ export function JellyfinQuickConnect({ target, onApproved, onDisabled }: Jellyfi
         <output className="font-mono text-3xl font-semibold tracking-widest">{started.data.code}</output>
       ) : (
         <Skeleton className="h-9 w-40" role="status" aria-label="Getting a code" />
+      )}
+      {started.data && (
+        <TextLink
+          className="self-start"
+          href={`${serverUrl}/web/#/quickconnect?${new URLSearchParams({ code: started.data.code }).toString()}`}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Open Quick Connect in Jellyfin
+        </TextLink>
       )}
       {started.data && (
         <Text size="sm" tone="muted" role="status">

@@ -98,7 +98,7 @@ describe("setup with only Jellyfin", () => {
       ...denLibraries,
       "GET /api/me": noPlex,
       "GET /api/media-sources": () => (added ? [den] : []),
-      "POST /api/media-sources/jellyfin/check": { quickConnectEnabled },
+      "POST /api/media-sources/jellyfin/check": { url: "http://den:8096", quickConnectEnabled },
       "POST /api/media-sources/jellyfin": add(den),
       "POST /api/media-sources/jellyfin/quick-connect": { code: "482913", request: "sealed" },
       "POST /api/media-sources/jellyfin/quick-connect/poll": add({ status: "approved", mediaSource: den }),
