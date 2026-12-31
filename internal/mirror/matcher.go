@@ -2,6 +2,7 @@ package mirror
 
 import (
 	"slices"
+	"time"
 
 	"github.com/ReidMason/plex-ani-sync/internal/media"
 )
@@ -27,7 +28,8 @@ type heldEpisode struct {
 	ids        media.ExternalIDs
 	watched    bool
 	// played stays as the server reported it, while watched is also set once the Episode is proposed.
-	played bool
+	played       bool
+	lastPlayedAt *time.Time
 }
 
 type externalID struct{ provider, value string }
@@ -178,6 +180,16 @@ func (m matcher) isPlayedOnItsServer(e *heldEpisode) bool {
 	return e.played || slices.ContainsFunc(m.candidates(e), func(c *heldEpisode) bool {
 		return c.played && c.source == e.source && m.isMatch(e, c)
 	})
+}
+
+func (m matcher) lastPlayedAt(e *heldEpisode) *time.Time {
+	latest := e.lastPlayedAt
+	for _, c := range m.candidates(e) {
+		if c.watched && m.isMatch(e, c) {
+			latest = media.Later(latest, c.lastPlayedAt)
+		}
+	}
+	return latest
 }
 
 // hasOtherNumberOn means e was found by ID on the server, at another position.

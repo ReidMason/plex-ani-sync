@@ -143,6 +143,47 @@ type MirrorPlan struct {
 	MadeAt time.Time
 }
 
+// MirrorRecord is one attempt to mark an item as played on a Media Source, which may since have been removed.
+type MirrorRecord struct {
+	UserID          int64
+	AttemptedAt     time.Time
+	MediaSourceURL  string
+	MediaSourceKind string
+	ItemID          string
+	ShowTitle       string
+	Episode         MirroredEpisode
+	EpisodeTitle    string
+	// RealPlayedAt is when the Episode was last played, as far as was known at the time.
+	RealPlayedAt *time.Time
+	Result       MirrorResult
+}
+
+// MirroredEpisode has a LastNumber only when the item holds several Episodes, and then the IDs are those of the first.
+type MirroredEpisode struct {
+	ShowTVDBID int64
+	Season     int
+	Number     *int
+	LastNumber *int
+	TVDBID     string
+	TMDBID     string
+	IMDBID     string
+}
+
+type MirrorResult struct {
+	Outcome string
+	// Failure is empty when the item was marked.
+	Failure string
+	// ShownPlayedAt is the play date the server gave afterwards.
+	ShownPlayedAt *time.Time
+}
+
+// FalsePlay is a mirrored play whose date on the server isn't the real one. RealPlayedAt is nil when that wasn't known.
+type FalsePlay struct {
+	Episode       MirroredEpisode
+	ShownPlayedAt time.Time
+	RealPlayedAt  *time.Time
+}
+
 type TrackerStatus struct {
 	Username   string
 	Authorised bool
@@ -213,6 +254,10 @@ type Store interface {
 	// SaveMirrorPlan replaces the user's earlier plan.
 	SaveMirrorPlan(ctx context.Context, userID int64, p MirrorPlan) error
 	MirrorPlan(ctx context.Context, userID int64) (MirrorPlan, error)
+	InsertMirrorRecord(ctx context.Context, r MirrorRecord) (id int64, err error)
+	FinishMirrorRecord(ctx context.Context, id int64, result MirrorResult) error
+	// ListFalsePlays returns the oldest first.
+	ListFalsePlays(ctx context.Context, userID int64) ([]FalsePlay, error)
 
 	UpsertTracker(ctx context.Context, userID int64, kind, username string) error
 	UpsertAuthorisedTracker(ctx context.Context, userID int64, kind, username string, tokenEncrypted []byte) error

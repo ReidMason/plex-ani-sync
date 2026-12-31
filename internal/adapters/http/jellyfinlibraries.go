@@ -38,10 +38,21 @@ type jellyfinItem struct {
 	IndexNumber       *int
 	IndexNumberEnd    *int
 	ProviderIDs       map[string]string
-	UserData          *struct {
-		Played         *bool
-		LastPlayedDate *time.Time
+	UserData          *jellyfinUserData
+}
+
+type jellyfinUserData struct {
+	Played         *bool
+	LastPlayedDate *time.Time
+}
+
+func (d *jellyfinUserData) isPlayed() bool { return d != nil && d.Played != nil && *d.Played }
+
+func (d *jellyfinUserData) playedAt() *time.Time {
+	if !d.isPlayed() || d.LastPlayedDate == nil || d.LastPlayedDate.IsZero() {
+		return nil
 	}
+	return d.LastPlayedDate
 }
 
 type jellyfinItems struct {
@@ -287,7 +298,7 @@ func (s jellyfinShow) add(item jellyfinItem) {
 }
 
 func withJellyfinFile(e media.Episode, item jellyfinItem, number int) media.Episode {
-	held := media.Copy{ItemID: item.ID, Watched: *item.UserData.Played}
+	held := media.Copy{ItemID: item.ID, Watched: item.UserData.isPlayed(), LastWatchedAt: item.UserData.playedAt()}
 	// Jellyfin gives a file holding several Episodes the IDs of the first.
 	if number == *item.IndexNumber {
 		held.ExternalIDs = jellyfinExternalIDs(item.ProviderIDs)
@@ -295,13 +306,8 @@ func withJellyfinFile(e media.Episode, item jellyfinItem, number int) media.Epis
 	e.Copies = append(e.Copies, held)
 	e.Number = number
 	e.Title = cmp.Or(e.Title, item.Name)
-	if !*item.UserData.Played {
-		return e
-	}
-	e.Watched = true
-	if at := item.UserData.LastPlayedDate; at != nil && !at.IsZero() && (e.LastWatchedAt == nil || at.After(*e.LastWatchedAt)) {
-		e.LastWatchedAt = at
-	}
+	e.Watched = e.Watched || held.Watched
+	e.LastWatchedAt = media.Later(e.LastWatchedAt, held.LastWatchedAt)
 	return e
 }
 

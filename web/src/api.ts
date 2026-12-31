@@ -388,7 +388,7 @@ export function useStoredSyncPlan() {
   });
 }
 
-const runInProgress = "A sync or Mirror plan is already running";
+const runInProgress = "A sync or Mirror is already running";
 
 const syncErrors: Record<string, string> = {
   anilist_not_linked: "Link your AniList username in Settings first",
@@ -445,12 +445,18 @@ export interface MirrorEpisode {
   title: string;
 }
 
+export interface MirrorPlanEpisode extends MirrorEpisode {
+  itemIds: string[];
+  /** Why it was approved but not marked as played. */
+  failure?: string;
+}
+
 export interface MirrorPlan {
   madeAt: string;
   shows: {
     tvdbId: number;
     title: string;
-    mediaSources: (MediaSource & { episodes: (MirrorEpisode & { itemIds: string[] })[] })[];
+    mediaSources: (MediaSource & { episodes: MirrorPlanEpisode[] })[];
   }[];
   /** A skipped item without episodes is a whole show. */
   skipped: { title: string; mediaSource: MediaSource; reason: string; episodes: MirrorEpisode[] }[];
@@ -479,6 +485,9 @@ export class TooFewReachable extends Error {
 const mirrorErrors: Record<string, string> = {
   mirror_pool_too_small: "Include at least two media sources in Mirror first",
   sync_in_progress: runInProgress,
+  no_plan: "There is no plan to apply. Make a new one",
+  changes_not_in_plan: "The plan has changed since you opened it, so nothing was marked. Check the plan and try again",
+  mirror_kind_unsupported: "Nothing was marked, because episodes on Plex servers can't be marked yet",
 };
 
 export function makeMirrorPlan(): Promise<MirrorPlan> {
@@ -491,6 +500,25 @@ export function makeMirrorPlan(): Promise<MirrorPlan> {
       return body.error === "too_few_reachable" ? new TooFewReachable(body.unavailableMediaSources) : explainWith(mirrorErrors, failure)(res);
     },
   });
+}
+
+export interface MirrorChange {
+  mediaSourceId: number;
+  itemIds: string[];
+}
+
+/** Counts are of episodes. Failed ones are still in the plan. */
+export interface MirrorApplied {
+  plan: MirrorPlan;
+  written: number;
+  notNeeded: number;
+  failed: number;
+  unavailableMediaSources: MediaSourceStatus[];
+}
+
+export function applyMirrorPlan(changes: MirrorChange[]): Promise<MirrorApplied> {
+  const failure = "Marking episodes as played failed";
+  return requestJSON("/api/mirror/plan/apply", { method: "POST", body: { changes }, failure, explain: explainWith(mirrorErrors, failure) });
 }
 
 interface AuditState {

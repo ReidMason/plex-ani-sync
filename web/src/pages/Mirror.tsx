@@ -1,6 +1,17 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 
-import { type MirrorEpisode, type MirrorPlan, TooFewReachable, makeMirrorPlan, useMediaSources, useMirrorPlan } from "@/api";
+import {
+  type MirrorChange,
+  type MirrorEpisode,
+  type MirrorPlan,
+  type MirrorPlanEpisode,
+  TooFewReachable,
+  applyMirrorPlan,
+  makeMirrorPlan,
+  useMediaSources,
+  useMirrorPlan,
+} from "@/api";
 import { AppLink } from "@/components/AppLink";
 import { MediaSourceKind } from "@/components/MediaSourceKind";
 import { Time } from "@/components/Time";
@@ -16,6 +27,7 @@ import {
   Button,
   Card,
   CardContent,
+  Checkbox,
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
@@ -26,6 +38,7 @@ import {
   Skeleton,
   SwapFade,
   Text,
+  toast,
 } from "@reidmason/ui";
 
 type ShowChanges = MirrorPlan["shows"][number];
@@ -44,73 +57,155 @@ const heldBy = ({ number, lastNumber }: MirrorEpisode) => (number === null || la
 
 const episodeCount = (episodes: MirrorEpisode[]) => episodes.reduce((total, e) => total + heldBy(e), 0);
 
-function Episodes({ episodes }: { episodes: MirrorEpisode[] }) {
+function Place({ episode }: { episode: MirrorEpisode }) {
   return (
-    <ul className="flex flex-col gap-1 text-sm">
-      {episodes.map((e, i) => (
-        <li key={i}>
-          <span className="text-muted-foreground">
-            {placeOf(e)}
-            {e.title && ": "}
+    <>
+      <span className="text-muted-foreground">
+        {placeOf(episode)}
+        {episode.title && ": "}
+      </span>
+      {episode.title}
+    </>
+  );
+}
+
+const changeId = (server: ServerChanges, { itemIds }: MirrorPlanEpisode) => `${server.id} ${itemIds.join(" ")}`;
+
+const canApprove = (server: ServerChanges) => server.kind !== "plex";
+
+const approvableIds = (servers: ServerChanges[]) => servers.filter(canApprove).flatMap((server) => server.episodes.map((e) => changeId(server, e)));
+
+interface Rejections {
+  rejected: Set<string>;
+  setRejected: (ids: string[], rejected: boolean) => void;
+  disabled: boolean;
+}
+
+function tickOf(ids: string[], rejected: Set<string>) {
+  const ticked = ids.filter((id) => !rejected.has(id)).length;
+  if (ticked === 0) return false;
+  return ticked === ids.length || "indeterminate";
+}
+
+function GroupCheckbox({ servers, label, rejections, className }: { servers: ServerChanges[]; label: string; rejections: Rejections; className?: string }) {
+  const ids = approvableIds(servers);
+  return (
+    <Checkbox
+      aria-label={label}
+      className={className}
+      checked={tickOf(ids, rejections.rejected)}
+      disabled={rejections.disabled || ids.length === 0}
+      onCheckedChange={(checked) => rejections.setRejected(ids, checked === false)}
+    />
+  );
+}
+
+function Failures({ episodes }: { episodes: MirrorPlanEpisode[] }) {
+  const reasons = [...new Set(episodes.flatMap((e) => e.failure ?? []))];
+  return reasons.map((reason) => (
+    <Text key={reason} size="sm" className="pb-2 text-destructive">
+      {countOf(episodeCount(episodes.filter((e) => e.failure === reason)), "episode")} not marked: {reason}
+    </Text>
+  ));
+}
+
+function Server({ show, server, rejections }: { show: ShowChanges; server: ServerChanges; rejections: Rejections }) {
+  return (
+    <div className="flex items-start gap-3">
+      <GroupCheckbox servers={[server]} label={`${show.title} on ${server.url}`} rejections={rejections} className="mt-4" />
+      <AccordionItem value={String(server.id)} className="min-w-0 flex-1">
+        <AccordionTrigger>
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1 whitespace-normal">
+            <MediaSourceKind kind={server.kind} />{" "}
+            <span className="min-w-0 font-mono text-sm font-normal break-all">{server.url}</span>{" "}
+            <Text as="span" size="sm" tone="muted" className="font-normal">
+              {countOf(episodeCount(server.episodes), "episode")}
+            </Text>
           </span>
-          {e.title}
-        </li>
-      ))}
-    </ul>
+        </AccordionTrigger>
+        <Failures episodes={server.episodes} />
+        <AccordionContent>
+          <ul className="flex flex-col gap-2 text-sm">
+            {server.episodes.map((e) => {
+              const id = changeId(server, e);
+              return (
+                <li key={id}>
+                  <Checkbox
+                    label={<Place episode={e} />}
+                    checked={canApprove(server) && !rejections.rejected.has(id)}
+                    disabled={rejections.disabled || !canApprove(server)}
+                    onCheckedChange={(checked) => rejections.setRejected([id], checked === false)}
+                  />
+                </li>
+              );
+            })}
+          </ul>
+        </AccordionContent>
+      </AccordionItem>
+    </div>
   );
 }
 
-function Server({ server }: { server: ServerChanges }) {
+function ShowsToChange({ shows, busy, marking, onApprove }: { shows: ShowChanges[]; busy: boolean; marking: boolean; onApprove: (changes: MirrorChange[]) => void }) {
+  const [rejected, setAllRejected] = useState<Set<string>>(new Set());
+  const rejections: Rejections = {
+    rejected,
+    setRejected: (ids, isRejected) => setAllRejected((prev) => new Set(isRejected ? [...prev, ...ids] : [...prev].filter((id) => !ids.includes(id)))),
+    disabled: busy,
+  };
+  const servers = shows.flatMap((show) => show.mediaSources);
+  const approved = servers
+    .filter(canApprove)
+    .flatMap((server) => server.episodes.filter((e) => !rejected.has(changeId(server, e))).map((episode) => ({ server, episode })));
   return (
-    <AccordionItem value={String(server.id)}>
-      <AccordionTrigger>
-        <span className="flex flex-wrap items-center gap-x-3 gap-y-1 whitespace-normal">
-          <MediaSourceKind kind={server.kind} />{" "}
-          <span className="min-w-0 font-mono text-sm font-normal break-all">{server.url}</span>{" "}
-          <Text as="span" size="sm" tone="muted" className="font-normal">
-            {countOf(episodeCount(server.episodes), "episode")}
-          </Text>
-        </span>
-      </AccordionTrigger>
-      <AccordionContent>
-        <Episodes episodes={server.episodes} />
-      </AccordionContent>
-    </AccordionItem>
-  );
-}
-
-function Changes({ plan }: { plan: MirrorPlan }) {
-  const incomplete = plan.mediaSourcesWithoutAnimeLibraries.length > 0;
-  if (plan.shows.length === 0) {
-    if (plan.skipped.length > 0) return <Text tone="muted">Nothing to mark as played, apart from what was skipped.</Text>;
-    if (incomplete) return <Text tone="muted">Nothing to mark as played on the servers that could be compared.</Text>;
-    return (
-      <Text tone="muted">
-        {plan.unavailableMediaSources.length > 0 ? "The servers that could be read already agree." : "Every included server already agrees."} There is
-        nothing to mark as played.
-      </Text>
-    );
-  }
-  return (
-    <section className="flex flex-col gap-2">
-      <Heading level={2} size={3}>
-        Shows to change ({plan.shows.length})
-      </Heading>
+    <section className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <Heading level={2} size={3}>
+          Shows to change ({shows.length})
+        </Heading>
+        <Button
+          size="sm"
+          disabled={busy || approved.length === 0}
+          loading={marking}
+          onClick={() => onApprove(approved.map(({ server, episode }) => ({ mediaSourceId: server.id, itemIds: episode.itemIds })))}
+        >
+          Mark {countOf(episodeCount(approved.map((a) => a.episode)), "episode")} as played
+        </Button>
+      </div>
+      {!servers.every(canApprove) && (
+        <Alert variant="info">
+          Episodes on Plex servers can't be marked yet, because Plex would show them as watched today, which could change your AniList statuses.
+        </Alert>
+      )}
       <List>
-        {plan.shows.map((show) => (
+        {shows.map((show) => (
           <ListItem key={show.tvdbId} className="flex-col items-stretch gap-2">
-            <Heading level={3} size={4}>
-              {show.title}
-            </Heading>
+            <div className="flex items-center gap-3">
+              <GroupCheckbox servers={show.mediaSources} label={show.title} rejections={rejections} />
+              <Heading level={3} size={4}>
+                {show.title}
+              </Heading>
+            </div>
             <Accordion type="multiple">
               {show.mediaSources.map((server) => (
-                <Server key={server.id} server={server} />
+                <Server key={server.id} show={show} server={server} rejections={rejections} />
               ))}
             </Accordion>
           </ListItem>
         ))}
       </List>
     </section>
+  );
+}
+
+function NothingToChange({ plan }: { plan: MirrorPlan }) {
+  if (plan.skipped.length > 0) return <Text tone="muted">Nothing to mark as played, apart from what was skipped.</Text>;
+  if (plan.mediaSourcesWithoutAnimeLibraries.length > 0) return <Text tone="muted">Nothing to mark as played on the servers that could be compared.</Text>;
+  return (
+    <Text tone="muted">
+      {plan.unavailableMediaSources.length > 0 ? "The servers that could be read already agree." : "Every included server already agrees."} There is
+      nothing to mark as played.
+    </Text>
   );
 }
 
@@ -128,7 +223,15 @@ function Skipped({ skipped }: { skipped: MirrorPlan["skipped"] }) {
                 {s.mediaSource.url}
               </Text>
               <Text size="sm">{s.reason}</Text>
-              {s.episodes.length > 0 && <Episodes episodes={s.episodes} />}
+              {s.episodes.length > 0 && (
+                <ul className="flex flex-col gap-1 text-sm">
+                  {s.episodes.map((e, n) => (
+                    <li key={n}>
+                      <Place episode={e} />
+                    </li>
+                  ))}
+                </ul>
+              )}
             </ListItem>
           ))}
         </List>
@@ -137,7 +240,7 @@ function Skipped({ skipped }: { skipped: MirrorPlan["skipped"] }) {
   );
 }
 
-function Plan({ plan }: { plan: MirrorPlan }) {
+function Plan({ plan, ...approval }: { plan: MirrorPlan; busy: boolean; marking: boolean; onApprove: (changes: MirrorChange[]) => void }) {
   const withoutLibraries = plan.mediaSourcesWithoutAnimeLibraries;
   return (
     <SwapFade swapKey={plan.madeAt} className="flex flex-col gap-6">
@@ -148,7 +251,7 @@ function Plan({ plan }: { plan: MirrorPlan }) {
           <AppLink to="/media-sources">Choose anime libraries</AppLink>
         </Alert>
       )}
-      <Changes plan={plan} />
+      {plan.shows.length > 0 ? <ShowsToChange key={plan.madeAt} shows={plan.shows} {...approval} /> : <NothingToChange plan={plan} />}
       <Skipped skipped={plan.skipped} />
     </SwapFade>
   );
@@ -172,10 +275,25 @@ export function Mirror() {
     onSuccess: (plan) => queryClient.setQueryData(["mirror-plan"], plan),
     onSettled: () => refreshSignIn(queryClient),
   });
+  const apply = useMutation({
+    mutationFn: applyMirrorPlan,
+    onSuccess: ({ plan, written, notNeeded, failed }) => {
+      queryClient.setQueryData(["mirror-plan"], plan);
+      if (written > 0) toast.success(`Marked ${countOf(written, "episode")} as played`);
+      if (notNeeded > 0) toast.info(`${countOf(notNeeded, "episode")} no longer needed marking`);
+      if (failed > 0) toast.error(`${countOf(failed, "episode")} could not be marked`);
+    },
+    onError: () => queryClient.invalidateQueries({ queryKey: ["mirror-plan"] }),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ["anime"] });
+      refreshSignIn(queryClient);
+    },
+  });
+  const busy = make.isPending || apply.isPending;
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title="Mirror" description="See which episodes watched on one media source are still unplayed on the others." />
+      <PageHeader title="Mirror" description="Mark episodes watched on one media source as played on the others." />
       <Card size="sm">
         <CardContent className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
@@ -193,9 +311,12 @@ export function Mirror() {
             </div>
             <Button
               variant={stored.data ? "outline" : "primary"}
-              disabled={stored.isPending || included === undefined || tooFewIncluded}
+              disabled={stored.isPending || included === undefined || tooFewIncluded || apply.isPending}
               loading={make.isPending}
-              onClick={() => make.mutate()}
+              onClick={() => {
+                apply.reset();
+                make.mutate();
+              }}
             >
               {stored.data ? "Make a new plan" : "Make a plan"}
             </Button>
@@ -209,7 +330,7 @@ export function Mirror() {
             </Alert>
           ) : (
             <Text size="xs" tone="muted">
-              Making a plan only reads your servers. Nothing is marked as played.
+              Making a plan only reads your servers. Nothing is marked as played until you approve it below.
             </Text>
           )}
         </CardContent>
@@ -217,7 +338,19 @@ export function Mirror() {
       {stored.isError && <Alert variant="destructive">{stored.error.message}</Alert>}
       {make.isError && <Alert variant="destructive">{make.error.message}</Alert>}
       {make.error instanceof TooFewReachable && <UnavailableWarning sources={make.error.unavailable} />}
-      {stored.data && <Plan plan={stored.data} />}
+      {apply.isError && <Alert variant="destructive">{apply.error.message}</Alert>}
+      {apply.data && <UnavailableWarning sources={apply.data.unavailableMediaSources}>Changes that could not be checked were left in the plan.</UnavailableWarning>}
+      {stored.data && (
+        <Plan
+          plan={stored.data}
+          busy={busy}
+          marking={apply.isPending}
+          onApprove={(changes) => {
+            make.reset();
+            apply.mutate(changes);
+          }}
+        />
+      )}
     </div>
   );
 }

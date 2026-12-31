@@ -9,6 +9,9 @@ import (
 var (
 	ErrUnreachable = errors.New("media source unreachable")
 	ErrNoAccess    = errors.New("media source rejected credentials")
+	ErrItemGone    = errors.New("media source no longer has the item")
+	// ErrUnconfirmed means a write may or may not have taken effect.
+	ErrUnconfirmed = errors.New("media source did not confirm the write")
 )
 
 type Connection struct {
@@ -28,6 +31,8 @@ type Copy struct {
 	Files       []string
 	ExternalIDs ExternalIDs
 	Watched     bool
+	// LastWatchedAt is only set when Watched.
+	LastWatchedAt *time.Time
 }
 
 type Episode struct {
@@ -63,4 +68,12 @@ type Source interface {
 	Libraries(ctx context.Context, c Connection) ([]Library, error)
 	// Shows includes specials.
 	Shows(ctx context.Context, c Connection, libraryKey string) ([]Show, error)
+}
+
+// Later returns the later of two dates, either of which can be unknown.
+func Later(a, b *time.Time) *time.Time {
+	if a == nil || b != nil && b.After(*a) {
+		return b
+	}
+	return a
 }

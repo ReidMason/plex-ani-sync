@@ -50,6 +50,7 @@ type syncer struct {
 	aniListClient   *anilist.Client
 	lists           *aniListListCache
 	shows           *showsCache
+	showsVersions   *showsVersions
 	store           cache.Cache
 	datasets        datasetSync
 	coordinator     *runCoordinator

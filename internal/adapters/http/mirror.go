@@ -29,3 +29,29 @@ func (h *handlers) storedMirrorPlan(w http.ResponseWriter, r *http.Request, s st
 	plan, err := h.Sync.MirrorPlan(r.Context(), s.UserID)
 	h.writeStoredPlan(w, plan, err)
 }
+
+func (h *handlers) applyMirrorPlan(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
+	var body struct {
+		Changes []syncing.MirrorChange `json:"changes"`
+	}
+	if !decodeJSON(w, r, &body, MaxMirrorApplyBodyBytes, codeInvalidItems) {
+		return
+	}
+	applied, err := h.Sync.ApplyMirrorPlan(s.UserID, body.Changes)
+	switch {
+	case errors.Is(err, syncing.ErrInvalidItems):
+		writeError(w, http.StatusBadRequest, codeInvalidItems)
+	case errors.Is(err, syncing.ErrNoPlan):
+		writeError(w, http.StatusNotFound, codeNoPlan)
+	case errors.Is(err, syncing.ErrChangesNotInPlan):
+		writeError(w, http.StatusConflict, codeChangesNotInPlan)
+	case errors.Is(err, syncing.ErrMirrorKindUnsupported):
+		writeError(w, http.StatusUnprocessableEntity, codeMirrorKindUnsupported)
+	case errors.Is(err, syncing.ErrSyncInProgress):
+		writeError(w, http.StatusConflict, codeSyncInProgress)
+	case err != nil:
+		internalError(w, h.Logger, err)
+	default:
+		writeJSON(w, applied)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/ReidMason/plex-ani-sync/internal/media"
 )
@@ -53,11 +54,24 @@ type EpisodeRef struct {
 	Title      string `json:"title"`
 }
 
+// Count is how many Episodes the item holds.
+func (r EpisodeRef) Count() int {
+	if r.Number == nil || r.LastNumber == nil {
+		return 1
+	}
+	return *r.LastNumber - *r.Number + 1
+}
+
+// IsSamePlace ignores the title.
+func (r EpisodeRef) IsSamePlace(other EpisodeRef) bool { return r.compare(other) == 0 }
+
 // EpisodeChange is one or more copies to mark as played. No item is in two changes.
 type EpisodeChange struct {
 	EpisodeRef
 	// ItemIDs are the server's own IDs.
 	ItemIDs []string `json:"itemIds"`
+	// Failure is why it was approved but not marked.
+	Failure string `json:"failure,omitempty"`
 }
 
 // Skipped has no Episodes when the whole Show was skipped.
@@ -68,9 +82,52 @@ type Skipped struct {
 	Episodes    []EpisodeRef `json:"episodes"`
 }
 
+// Standing is how an item compares with the rest of the pool.
+type Standing int
+
+const (
+	// Absent means the item wasn't read, or its Show has no TVDB ID.
+	Absent Standing = iota
+	Proposed
+	// UpToDate means the Episode is already played on the item's own server, even if by another copy.
+	UpToDate
+	// NotWatched includes an item that might be Watched, but whose identity is in doubt.
+	NotWatched
+)
+
+// Item is one item on a server, with what is known about the Episodes it holds. ExternalIDs are those of the first.
+type Item struct {
+	Standing  Standing
+	TVDBID    int64
+	ShowTitle string
+	EpisodeRef
+	ExternalIDs media.ExternalIDs
+	// LastPlayedAt is only set for a Proposed item, and is nil when no server knows the date.
+	LastPlayedAt *time.Time
+}
+
+type sourceItem struct {
+	mediaSourceID int64
+	itemID        string
+}
+
+// Comparison is a Plan together with how every item read stands.
+type Comparison struct {
+	Plan  Plan
+	items map[sourceItem]Item
+}
+
+func (c Comparison) Item(mediaSourceID int64, itemID string) Item {
+	return c.items[sourceItem{mediaSourceID, itemID}]
+}
+
 // NewPlan proposes each Episode Watched on any Source for the others that have it unplayed.
-func NewPlan(pool []Source) Plan {
+func NewPlan(pool []Source) Plan { return Compare(pool).Plan }
+
+// Compare makes the same Plan as NewPlan.
+func Compare(pool []Source) Comparison {
 	plan := Plan{Shows: []ShowChanges{}, Skipped: []Skipped{}}
+	items := map[sourceItem]Item{}
 	shows := map[int64]*pooledShow{}
 	var inOrder []*pooledShow
 	for i, source := range pool {
@@ -94,12 +151,29 @@ func NewPlan(pool []Source) Plan {
 			plan.Shows = append(plan.Shows, ShowChanges{TVDBID: s.tvdbID, Title: s.title, MediaSources: changes})
 		}
 		plan.Skipped = append(plan.Skipped, skipped...)
+		for _, i := range s.items {
+			items[sourceItem{pool[i.source].MediaSource.ID, i.id}] = s.describe(i)
+		}
 	}
 	slices.SortFunc(plan.Shows, func(a, b ShowChanges) int {
 		return cmp.Or(compareTitles(a.Title, b.Title), cmp.Compare(a.TVDBID, b.TVDBID))
 	})
 	slices.SortStableFunc(plan.Skipped, func(a, b Skipped) int { return compareTitles(a.Title, b.Title) })
-	return plan
+	return Comparison{Plan: plan, items: items}
+}
+
+func (p *pooledShow) describe(i *item) Item {
+	out := Item{Standing: NotWatched, TVDBID: p.tvdbID, ShowTitle: p.title, EpisodeRef: i.ref(), ExternalIDs: i.holds[0].ids}
+	switch {
+	case p.proposed[i]:
+		out.Standing = Proposed
+		for _, e := range i.holds {
+			out.LastPlayedAt = media.Later(out.LastPlayedAt, e.lastPlayedAt)
+		}
+	case p.isUpToDate(i):
+		out.Standing = UpToDate
+	}
+	return out
 }
 
 func compareTitles(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) }
@@ -160,15 +234,16 @@ type itemKey struct {
 }
 
 type pooledShow struct {
-	tvdbID  int64
-	title   string
-	items   []*item
-	byKey   map[itemKey]*item
-	matcher matcher
+	tvdbID   int64
+	title    string
+	items    []*item
+	byKey    map[itemKey]*item
+	matcher  matcher
+	proposed map[*item]bool
 }
 
 func newPooledShow(tvdbID int64) *pooledShow {
-	return &pooledShow{tvdbID: tvdbID, byKey: map[itemKey]*item{}}
+	return &pooledShow{tvdbID: tvdbID, byKey: map[itemKey]*item{}, proposed: map[*item]bool{}}
 }
 
 func (p *pooledShow) add(source int, s Show) {
@@ -177,7 +252,7 @@ func (p *pooledShow) add(source int, s Show) {
 		for _, e := range season.Episodes {
 			for _, held := range e.Copies {
 				p.itemOf(source, held).hold(heldEpisode{
-					source: source, at: position{season.Number, e.Number}, unnumbered: e.Unnumbered, title: e.Title, ids: held.ExternalIDs, watched: held.Watched,
+					source: source, at: position{season.Number, e.Number}, unnumbered: e.Unnumbered, title: e.Title, ids: held.ExternalIDs, watched: held.Watched, lastPlayedAt: held.LastWatchedAt,
 				})
 			}
 		}
@@ -207,12 +282,11 @@ func (p *pooledShow) compare(pool []Source) ([]SourceChanges, []Skipped) {
 	}
 	p.matcher = newMatcher(episodes, len(pool))
 	outdated := slices.DeleteFunc(slices.Clone(p.items), p.isUpToDate)
-	proposed := map[*item]bool{}
 	// An Episode about to be marked can link servers that share no provider with each other.
 	for {
 		var found []*item
 		for _, i := range outdated {
-			if !proposed[i] && p.judge(i) == (verdict{isWatched: true}) {
+			if !p.proposed[i] && p.judge(i) == (verdict{isWatched: true}) {
 				found = append(found, i)
 			}
 		}
@@ -220,12 +294,13 @@ func (p *pooledShow) compare(pool []Source) ([]SourceChanges, []Skipped) {
 			break
 		}
 		for _, i := range found {
-			proposed[i] = true
+			p.proposed[i] = true
 			for _, e := range i.holds {
 				e.watched = true
 			}
 		}
 	}
+	p.spreadDates()
 	var changes []SourceChanges
 	var skipped []Skipped
 	for source := range pool {
@@ -234,7 +309,7 @@ func (p *pooledShow) compare(pool []Source) ([]SourceChanges, []Skipped) {
 		for _, i := range outdated {
 			switch {
 			case i.source != source:
-			case proposed[i]:
+			case p.proposed[i]:
 				here = p.withChange(here, i)
 			default:
 				if reason := p.judge(i).doubt; reason != "" {
@@ -253,6 +328,20 @@ func (p *pooledShow) compare(pool []Source) ([]SourceChanges, []Skipped) {
 		}
 	}
 	return changes, skipped
+}
+
+// spreadDates repeats because servers can be linked only through another one that is proposed too.
+func (p *pooledShow) spreadDates() {
+	for changed := true; changed; {
+		changed = false
+		for i := range p.proposed {
+			for _, e := range i.holds {
+				if latest := p.matcher.lastPlayedAt(e); latest != e.lastPlayedAt {
+					e.lastPlayedAt, changed = latest, true
+				}
+			}
+		}
+	}
 }
 
 func (p *pooledShow) isUpToDate(i *item) bool {

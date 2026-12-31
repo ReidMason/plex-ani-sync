@@ -17,7 +17,7 @@ const pages = [
   {
     path: "/mirror",
     title: "Mirror",
-    description: "See which episodes watched on one media source are still unplayed on the others.",
+    description: "Mark episodes watched on one media source as played on the others.",
   },
   {
     path: "/mappings",

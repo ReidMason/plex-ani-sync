@@ -47,6 +47,8 @@ const (
 	codeNoPlan                  errorCode = "no_plan"
 	codeMirrorPoolTooSmall      errorCode = "mirror_pool_too_small"
 	codeTooFewReachable         errorCode = "too_few_reachable"
+	codeChangesNotInPlan        errorCode = "changes_not_in_plan"
+	codeMirrorKindUnsupported   errorCode = "mirror_kind_unsupported"
 	codeNotFound                errorCode = "not_found"
 	codeThrottled               errorCode = "throttled"
 	codeUserNotFound            errorCode = "user_not_found"
@@ -81,6 +83,8 @@ const (
 	maxSmallBodyBytes  = 4096
 	maxMediumBodyBytes = 65536
 	MaxApplyBodyBytes  = 1 << 20
+	// A Mirror Plan can hold every Episode of a server.
+	MaxMirrorApplyBodyBytes = 8 << 20
 )
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, v any, limit int64, invalidCode errorCode) bool {

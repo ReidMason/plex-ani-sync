@@ -220,7 +220,7 @@ func groupSelections(rows []store.AnimeLibrary) []selection {
 type libraryReader func(ctx context.Context, sourceID int64, opened mediasource.OpenSource, key string) ([]media.Show, error)
 
 func (sy *syncer) readCached(ctx context.Context, sourceID int64, opened mediasource.OpenSource, key string) ([]media.Show, error) {
-	return sy.shows.get(ctx, showsKey(sourceID, opened.SignInID(), key), func() ([]media.Show, error) {
+	return sy.shows.get(ctx, sy.showsKey(sourceID, opened.SignInID(), key), func() ([]media.Show, error) {
 		return opened.Shows(ctx, key)
 	})
 }

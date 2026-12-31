@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -230,6 +231,13 @@ func (o openJellyfin) Libraries(ctx context.Context) ([]media.Library, error) {
 func (o openJellyfin) Shows(ctx context.Context, libraryKey string) ([]media.Show, error) {
 	shows, err := o.connector.client.Shows(ctx, o.source.URL, o.signIn, libraryKey)
 	return shows, o.recordAndConvertError(ctx, err)
+}
+
+var _ PlayedMarker = openJellyfin{}
+
+func (o openJellyfin) MarkPlayed(ctx context.Context, itemID string, playedAt *time.Time) (*time.Time, error) {
+	shownAt, err := o.connector.client.MarkPlayed(ctx, o.source.URL, o.signIn, itemID, playedAt)
+	return shownAt, o.recordAndConvertError(ctx, err)
 }
 
 // A read that failed for another reason doesn't show whether the sign-in was accepted.

@@ -66,6 +66,10 @@ _Avoid_: Sync (that is writing to a Tracker), copy, two-way sync
 The Episodes a Mirror would mark as played, and on which Media Source, plus those skipped and why. The User approves which to write; one left unapproved is proposed again by the next plan.
 _Avoid_: Sync Plan
 
+**Mirror Record**:
+A permanent note of one attempt to mark an Episode as played on a Media Source: which User, Episode and server, whether it worked, the play date the server then showed and the real one, if known. Kept after the Media Source is removed, so a date Mirror created is never taken for a real one.
+_Avoid_: Audit Record (that is a change on a Tracker)
+
 **Tracker**:
 A site a User's watch progress is tracked on, such as AniList. A User links one by their public username, and may then Authorise it so syncs can change their list. Added after Media Sources.
 _Avoid_: Destination, target, sink

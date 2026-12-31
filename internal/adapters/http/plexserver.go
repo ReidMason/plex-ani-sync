@@ -132,13 +132,13 @@ func (l leaf) episode() media.Episode {
 			}
 		}
 	}
-	e := media.Episode{Copies: []media.Copy{held}, Unnumbered: l.Index == nil, Title: l.Title, Watched: held.Watched}
+	if held.Watched && l.LastViewedAt > 0 {
+		t := time.Unix(l.LastViewedAt, 0).UTC()
+		held.LastWatchedAt = &t
+	}
+	e := media.Episode{Copies: []media.Copy{held}, Unnumbered: l.Index == nil, Title: l.Title, Watched: held.Watched, LastWatchedAt: held.LastWatchedAt}
 	if l.Index != nil {
 		e.Number = *l.Index
-	}
-	if e.Watched && l.LastViewedAt > 0 {
-		t := time.Unix(l.LastViewedAt, 0).UTC()
-		e.LastWatchedAt = &t
 	}
 	return e
 }

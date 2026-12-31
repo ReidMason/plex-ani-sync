@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/ReidMason/plex-ani-sync/internal/jellyfin"
 	"github.com/ReidMason/plex-ani-sync/internal/media"
@@ -207,6 +208,16 @@ type OpenSource interface {
 	// Shows includes specials.
 	Shows(ctx context.Context, libraryKey string) ([]media.Show, error)
 }
+
+// PlayedMarker is an OpenSource that can also mark items as played.
+type PlayedMarker interface {
+	// MarkPlayed marks an item as played, with the server's current time unless playedAt is given, and returns the play date the server shows afterwards.
+	// It can also return media.ErrItemGone, or media.ErrUnconfirmed when the item may have been marked.
+	MarkPlayed(ctx context.Context, itemID string, playedAt *time.Time) (*time.Time, error)
+}
+
+// CanMarkPlayed reports whether a Media Source of this kind opens as a PlayedMarker.
+func CanMarkPlayed(kind string) bool { return Kind(kind) == KindJellyfin }
 
 // Open returns an UnknownKindError for a kind it can't read and a SignInError when the User has no usable sign-in for the Media Source. It doesn't contact the server.
 func (s *Service) Open(ctx context.Context, userID int64, src store.MediaSource) (OpenSource, error) {

@@ -35,6 +35,9 @@ type Server struct {
 	quickConnects   map[string]*quickConnect
 	keepsSessions   bool
 	held            *heldResponses
+	failingMarks    map[string]bool
+
+	goesDownOnMark, carriesOutLastMark bool
 }
 
 type heldResponses struct {
@@ -83,6 +86,7 @@ func start(t *testing.T, subPath string, serve func(http.Handler) *httptest.Serv
 	mux.HandleFunc("GET /Users/Me", s.currentUser)
 	mux.HandleFunc("GET /UserViews", s.asUser(s.userViews))
 	mux.HandleFunc("GET /Items", s.asUser(s.items))
+	mux.HandleFunc("POST "+markPath+"{item}", s.asUser(s.markPlayed))
 	mux.HandleFunc("GET /QuickConnect/Enabled", s.quickConnectEnabled)
 	mux.HandleFunc("POST /QuickConnect/Initiate", s.startQuickConnect)
 	mux.HandleFunc("GET /QuickConnect/Connect", s.pollQuickConnect)

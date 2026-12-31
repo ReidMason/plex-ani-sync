@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/ReidMason/plex-ani-sync/internal/media"
 )
@@ -54,4 +55,7 @@ type Client interface {
 	Libraries(ctx context.Context, serverURL string, s SignIn) ([]media.Library, error)
 	// Shows returns every Episode that has a file, with the signed-in user's watched state. It includes specials, and fails like Libraries.
 	Shows(ctx context.Context, serverURL string, s SignIn, libraryKey string) ([]media.Show, error)
+	// MarkPlayed marks an item as played, with the server's current time unless playedAt is given, and returns the play date the server shows afterwards.
+	// Repeating it changes the play date or raises the play count. It fails like Libraries, or returns media.ErrItemGone, or media.ErrUnconfirmed when the item may have been marked.
+	MarkPlayed(ctx context.Context, serverURL string, s SignIn, itemID string, playedAt *time.Time) (*time.Time, error)
 }

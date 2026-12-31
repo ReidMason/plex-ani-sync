@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/ReidMason/plex-ani-sync/internal/anilist"
@@ -29,9 +30,34 @@ type showsCache = cached[[]media.Show]
 
 func aniListListKey(username string) string { return "anilist-list:" + username }
 
-// A read started with an earlier sign-in can end after signing in again.
-func showsKey(sourceID int64, signInID, libraryKey string) string {
-	return fmt.Sprintf("shows:%d:%s:%s", sourceID, signInID, libraryKey)
+// showsVersions counts the times each Media Source was written to.
+type showsVersions struct {
+	mu       sync.Mutex
+	bySource map[int64]int
+}
+
+func (v *showsVersions) of(sourceID int64) int {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.bySource[sourceID]
+}
+
+func (v *showsVersions) next(sourceID int64) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.bySource[sourceID]++
+}
+
+// A read started with an earlier sign-in, or before a write, can end after it.
+func (sy *syncer) showsKey(sourceID int64, signInID, libraryKey string) string {
+	return fmt.Sprintf("shows:%d:%d:%s:%s", sourceID, sy.showsVersions.of(sourceID), signInID, libraryKey)
+}
+
+func (sy *syncer) dropCachedShows(ctx context.Context, sel selection, signInID string) {
+	for _, key := range sel.keys {
+		sy.shows.invalidate(ctx, sy.showsKey(sel.source.ID, signInID, key))
+	}
+	sy.showsVersions.next(sel.source.ID)
 }
 
 func (c *cached[T]) invalidate(ctx context.Context, key string) {

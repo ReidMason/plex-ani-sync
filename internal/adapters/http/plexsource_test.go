@@ -97,7 +97,7 @@ func TestSourceReadsTheIDsAndFilesOfRecordedEpisodes(t *testing.T) {
 		return []media.Copy{{ItemID: itemID, Files: []string{file}, ExternalIDs: ids}}
 	}
 	played := copyOf("1004", "/media/file-2.mkv", media.ExternalIDs{TVDB: "9000002", TMDB: "9000002", IMDB: "tt9000002"})
-	played[0].Watched = true
+	played[0].Watched, played[0].LastWatchedAt = true, &playedAt
 	for name, want := range map[string][]media.Show{
 		"episodes": {
 			{Title: "Show 1", Seasons: []media.Season{{Number: 1, Episodes: []media.Episode{

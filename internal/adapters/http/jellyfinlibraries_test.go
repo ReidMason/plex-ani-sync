@@ -87,7 +87,7 @@ func TestJellyfinShowsMatchTheRecordedLibrary(t *testing.T) {
 		Seasons: []media.Season{
 			{Number: 0, Episodes: []media.Episode{{Copies: []media.Copy{{ItemID: "00000000000000000000000000000009", ExternalIDs: media.ExternalIDs{TVDB: "10117637", TMDB: "4807632"}}}, Number: 1, Title: "OO Magic Episode 1: The Magic of Saying What You Are Thinking"}}},
 			{Number: 1, Episodes: []media.Episode{
-				{Copies: []media.Copy{{ItemID: "0000000000000000000000000000000c", ExternalIDs: media.ExternalIDs{TVDB: "9350138", TMDB: "3946240", IMDB: "tt23861604"}, Watched: true}}, Number: 1, Title: "The Journey's End", Watched: true, LastWatchedAt: &playedAt},
+				{Copies: []media.Copy{{ItemID: "0000000000000000000000000000000c", ExternalIDs: media.ExternalIDs{TVDB: "9350138", TMDB: "3946240", IMDB: "tt23861604"}, Watched: true, LastWatchedAt: &playedAt}}, Number: 1, Title: "The Journey's End", Watched: true, LastWatchedAt: &playedAt},
 				{Copies: []media.Copy{{ItemID: "0000000000000000000000000000000e", ExternalIDs: media.ExternalIDs{TVDB: "9993737", TMDB: "4698536", IMDB: "tt29277814"}}}, Number: 2, Title: "It Didn't Have to Be Magic..."},
 				{Copies: []media.Copy{{ItemID: "0000000000000000000000000000000f", ExternalIDs: media.ExternalIDs{TVDB: "9993740", TMDB: "4698540", IMDB: "tt29277818"}}}, Number: 5, Title: twoInOne},
 				{Copies: []media.Copy{{ItemID: "0000000000000000000000000000000f"}}, Number: 6, Title: twoInOne},

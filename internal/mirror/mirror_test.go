@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ReidMason/plex-ani-sync/internal/media"
 	"github.com/ReidMason/plex-ani-sync/internal/mirror"
@@ -369,5 +370,62 @@ func TestAnItemHoldingSeveralEpisodesIsOneChangeNamingTheFirstAndLast(t *testing
 	}
 	if both := changes[1]; *both.Number != 5 || *both.LastNumber != 6 || !slices.Equal(both.ItemIDs, []string{"both"}) {
 		t.Errorf("item holding two: %d to %d, items %q", *both.Number, *both.LastNumber, both.ItemIDs)
+	}
+}
+
+func playedOn(day int, season media.Season) media.Season {
+	at := time.Date(2025, 1, day, 0, 0, 0, 0, time.UTC)
+	e := &season.Episodes[0]
+	e.Watched, e.LastWatchedAt = true, &at
+	e.Copies[0].Watched, e.Copies[0].LastWatchedAt = true, &at
+	return season
+}
+
+func TestAProposedItemCarriesTheLatestPlayOfItsOwnEpisodes(t *testing.T) {
+	t.Parallel()
+	const file = "file"
+	for name, c := range map[string]struct {
+		servers [][]media.Season
+		wantDay int
+	}{
+		"the latest of several servers": {[][]media.Season{
+			{playedOn(3, episode("a", "1x1", watched))}, {playedOn(9, episode("b", "1x1", watched))}, {episode(file, "1x1", unwatched)},
+		}, 9},
+		"a play without a date is not the latest": {[][]media.Season{
+			{playedOn(3, episode("a", "1x1", watched))}, {episode("b", "1x1", watched)}, {episode(file, "1x1", unwatched)},
+		}, 3},
+		"no known date": {[][]media.Season{{episode("a", "1x1", watched)}, {episode(file, "1x1", unwatched)}}, 0},
+		"not another episode with the same number": {[][]media.Season{
+			{playedOn(3, episode("a", "1x1 tvdb=1", watched)), playedOn(9, episode("b", "1x1 tvdb=2", watched))}, {episode(file, "1x1 tvdb=1", unwatched)},
+		}, 3},
+		"the latest in a file holding several": {[][]media.Season{
+			{playedOn(3, episode("a", "1x1", watched)), playedOn(9, episode("b", "1x2", watched))}, {episode(file, "1x1", unwatched), episode(file, "1x2", unwatched)},
+		}, 9},
+		"through servers that only link in between": {[][]media.Season{
+			{episode(file, "1x5 tvdb=1", unwatched)},
+			{episode("b", "1x6 tvdb=1 tmdb=1", unwatched)},
+			{episode("c", "1x7 tmdb=1 imdb=1", unwatched)},
+			{playedOn(9, episode("d", "1x8 imdb=1", watched))},
+		}, 9},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var item mirror.Item
+			compared := mirror.Compare(pool(c.servers...))
+			for id := range c.servers {
+				if found := compared.Item(int64(id+1), file); found.Standing != mirror.Absent {
+					item = found
+				}
+			}
+
+			got := 0
+			if item.LastPlayedAt != nil {
+				got = item.LastPlayedAt.Day()
+			}
+			if item.Standing != mirror.Proposed || got != c.wantDay {
+				t.Errorf("item %+v, last played on day %d, want proposed and day %d", item, got, c.wantDay)
+			}
+		})
 	}
 }

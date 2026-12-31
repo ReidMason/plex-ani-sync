@@ -24,6 +24,13 @@ func found[T any](v T, err error) (T, error) {
 
 func ts(t time.Time) pgtype.Timestamptz { return pgtype.Timestamptz{Time: t, Valid: true} }
 
+func tsOrNull(t *time.Time) pgtype.Timestamptz {
+	if t == nil {
+		return pgtype.Timestamptz{}
+	}
+	return ts(*t)
+}
+
 func timePtr(v pgtype.Timestamptz) *time.Time {
 	if !v.Valid {
 		return nil
@@ -408,6 +415,40 @@ func (s *Store) SaveMirrorPlan(ctx context.Context, userID int64, p store.Mirror
 func (s *Store) MirrorPlan(ctx context.Context, userID int64) (store.MirrorPlan, error) {
 	r, err := s.q.GetMirrorPlan(ctx, userID)
 	return found(store.MirrorPlan{Plan: r.Plan, MadeAt: r.MadeAt.Time}, err)
+}
+
+func (s *Store) InsertMirrorRecord(ctx context.Context, r store.MirrorRecord) (int64, error) {
+	e := r.Episode
+	return s.q.InsertMirrorRecord(ctx, dbgen.InsertMirrorRecordParams{
+		UserID: r.UserID, AttemptedAt: ts(r.AttemptedAt), MediaSourceUrl: r.MediaSourceURL, MediaSourceKind: r.MediaSourceKind, ItemID: r.ItemID,
+		ShowTvdbID: e.ShowTVDBID, ShowTitle: r.ShowTitle, Season: int32(e.Season), EpisodeNumber: int4(e.Number), LastEpisodeNumber: int4(e.LastNumber),
+		EpisodeTitle: r.EpisodeTitle, EpisodeTvdbID: e.TVDBID, EpisodeTmdbID: e.TMDBID, EpisodeImdbID: e.IMDBID,
+		RealPlayedAt: tsOrNull(r.RealPlayedAt), Outcome: r.Result.Outcome, Failure: r.Result.Failure,
+	})
+}
+
+func (s *Store) FinishMirrorRecord(ctx context.Context, id int64, result store.MirrorResult) error {
+	return s.q.FinishMirrorRecord(ctx, dbgen.FinishMirrorRecordParams{
+		ID: id, Outcome: result.Outcome, Failure: result.Failure, ShownPlayedAt: tsOrNull(result.ShownPlayedAt),
+	})
+}
+
+func (s *Store) ListFalsePlays(ctx context.Context, userID int64) ([]store.FalsePlay, error) {
+	rows, err := s.q.ListFalsePlays(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.FalsePlay, len(rows))
+	for i, r := range rows {
+		out[i] = store.FalsePlay{
+			Episode: store.MirroredEpisode{
+				ShowTVDBID: r.ShowTvdbID, Season: int(r.Season), Number: intPtr(r.EpisodeNumber), LastNumber: intPtr(r.LastEpisodeNumber),
+				TVDBID: r.EpisodeTvdbID, TMDBID: r.EpisodeTmdbID, IMDBID: r.EpisodeImdbID,
+			},
+			ShownPlayedAt: r.ShownPlayedAt.Time, RealPlayedAt: timePtr(r.RealPlayedAt),
+		}
+	}
+	return out, nil
 }
 
 func (s *Store) UpsertTracker(ctx context.Context, userID int64, kind, username string) error {

@@ -1,0 +1,145 @@
+package jellyfinservertest
+
+import (
+	"maps"
+	"net/http"
+	"strings"
+	"time"
+)
+
+const markPath = "/UserPlayedItems/"
+
+// Plays is a user's play state of one item.
+type Plays struct {
+	Count int
+	// Last is zero while the item has no play date.
+	Last time.Time
+}
+
+// PlaysOf returns the user's play state of an item, by the ID the server gives it.
+func (s *Server) PlaysOf(itemID, username string) Plays {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.episode(itemID)
+	return Plays{Count: e.playCount(username), Last: e.PlayedBy[username]}
+}
+
+// Marks returns the date sent with each request to mark an item as played, by item ID. It is empty for one without a date.
+func (s *Server) Marks() map[string][]string {
+	marks := map[string][]string{}
+	for _, r := range s.Requests() {
+		path, query, _ := strings.Cut(r.URL, "?")
+		_, itemID, isMark := strings.Cut(path, markPath)
+		if !isMark {
+			continue
+		}
+		_, date, _ := strings.Cut(query, "datePlayed=")
+		date, _, _ = strings.Cut(date, "&")
+		marks[itemID] = append(marks[itemID], strings.ReplaceAll(date, "%3A", ":"))
+	}
+	return marks
+}
+
+// FailMarks answers 500 to marking these items, which stay unplayed. Without any it stops failing.
+func (s *Server) FailMarks(itemIDs ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.failingMarks = map[string]bool{}
+	for _, id := range itemIDs {
+		s.failingMarks[id] = true
+	}
+}
+
+// GoDownOnMark takes the server down as it receives the next mark, which it carries out first if asked to.
+func (s *Server) GoDownOnMark(carryOut bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.goesDownOnMark, s.carriesOutLastMark = true, carryOut
+}
+
+func (s *Server) episode(itemID string) *Episode {
+	for _, l := range s.libraries {
+		for i := range l.episodes {
+			if l.itemID(i) == itemID {
+				return &l.episodes[i]
+			}
+		}
+	}
+	return nil
+}
+
+func (e *Episode) playCount(username string) int {
+	count, isCounted := e.playCounts[username]
+	if _, played := e.PlayedBy[username]; played && !isCounted {
+		return 1
+	}
+	return count
+}
+
+func (s *Server) markPlayed(w http.ResponseWriter, r *http.Request, username string) {
+	itemID := r.PathValue("item")
+	e := s.episode(itemID)
+	switch {
+	case e == nil:
+		w.WriteHeader(http.StatusNotFound)
+		return
+	case s.failingMarks[itemID]:
+		http.Error(w, "Error processing request.", http.StatusInternalServerError)
+		return
+	case s.goesDownOnMark:
+		if s.carriesOutLastMark {
+			e.play(username, r.URL.Query().Get("datePlayed"))
+		}
+		s.goesDownOnMark, s.down = false, true
+		panic(http.ErrAbortHandler)
+	}
+	e.play(username, r.URL.Query().Get("datePlayed"))
+	writeJSON(w, e.userData(username))
+}
+
+func (e *Episode) play(username, date string) {
+	count := e.playCount(username)
+	at := e.PlayedBy[username]
+	if at.IsZero() {
+		at = e.StartedBy[username]
+	}
+	switch sent, err := time.Parse(time.RFC3339Nano, date); {
+	case err == nil:
+		at, count = sent, count+1
+	case at.IsZero():
+		at = time.Now()
+	}
+	// Episodes can be added with the same map.
+	e.PlayedBy, e.playCounts = maps.Clone(e.PlayedBy), maps.Clone(e.playCounts)
+	if e.PlayedBy == nil {
+		e.PlayedBy = map[string]time.Time{}
+	}
+	if e.playCounts == nil {
+		e.playCounts = map[string]int{}
+	}
+	e.PlayedBy[username], e.playCounts[username] = at.UTC().Truncate(100*time.Nanosecond), max(count, 1)
+}
+
+// PlayAt has the user play an item on the server itself.
+func (s *Server) PlayAt(itemID, username string, at time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.episode(itemID).play(username, at.Format(time.RFC3339Nano))
+}
+
+// Unwatch has the user mark an item as unplayed on the server itself.
+func (s *Server) Unwatch(itemID, username string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.episode(itemID)
+	e.PlayedBy, e.playCounts = maps.Clone(e.PlayedBy), nil
+	delete(e.PlayedBy, username)
+}
+
+// Renumber has the server identify an item as another episode, as a metadata refresh can.
+func (s *Server) Renumber(itemID string, season, number int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.episode(itemID)
+	e.Season, e.Number = season, number
+}
