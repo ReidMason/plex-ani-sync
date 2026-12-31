@@ -28,6 +28,60 @@ func (h *handlers) addJellyfin(w http.ResponseWriter, r *http.Request, s store.S
 	writeJSON(w, src)
 }
 
+func decodeServerURL(w http.ResponseWriter, r *http.Request) (string, bool) {
+	var in struct {
+		URL string `json:"url"`
+	}
+	ok := decodeJSON(w, r, &in, maxSmallBodyBytes, codeInvalidBody)
+	return in.URL, ok
+}
+
+func (h *handlers) checkJellyfin(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
+	serverURL, ok := decodeServerURL(w, r)
+	if !ok {
+		return
+	}
+	info, err := h.MediaSources.CheckJellyfin(r.Context(), s.UserID, serverURL)
+	if err != nil {
+		h.jellyfinError(w, err)
+		return
+	}
+	writeJSON(w, info)
+}
+
+func (h *handlers) startJellyfinQuickConnect(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
+	serverURL, ok := decodeServerURL(w, r)
+	if !ok {
+		return
+	}
+	started, err := h.MediaSources.StartJellyfinQuickConnect(r.Context(), s.UserID, serverURL)
+	if err != nil {
+		h.jellyfinError(w, err)
+		return
+	}
+	writeJSON(w, started)
+}
+
+func (h *handlers) pollJellyfinQuickConnect(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
+	var in struct {
+		URL     string `json:"url"`
+		Request []byte `json:"request"`
+	}
+	if !decodeJSON(w, r, &in, maxSmallBodyBytes, codeInvalidBody) {
+		return
+	}
+	src, err := h.MediaSources.AddJellyfinWithQuickConnect(r.Context(), s.UserID, in.URL, in.Request)
+	if err != nil {
+		h.jellyfinError(w, err)
+		return
+	}
+	if src == nil {
+		writeJSON(w, map[string]string{"status": "pending"})
+		return
+	}
+	writeJSON(w, map[string]any{"status": "added", "mediaSource": src})
+}
+
 func (h *handlers) jellyfinError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, media.ErrInvalidURL):
@@ -43,6 +97,10 @@ func (h *handlers) jellyfinError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusUnprocessableEntity, codeJellyfinSetupUnfinished)
 	case errors.Is(err, jellyfin.ErrWrongCredentials):
 		writeError(w, http.StatusForbidden, codeWrongCredentials)
+	case errors.Is(err, jellyfin.ErrQuickConnectDisabled):
+		writeError(w, http.StatusConflict, codeQuickConnectDisabled)
+	case errors.Is(err, jellyfin.ErrQuickConnectExpired):
+		writeError(w, http.StatusNotFound, codeQuickConnectExpired)
 	case errors.Is(err, media.ErrNoAccess):
 		writeError(w, http.StatusForbidden, codeNoAccess)
 	case errors.Is(err, mediasource.ErrAlreadyAdded):
