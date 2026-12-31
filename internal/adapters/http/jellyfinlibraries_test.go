@@ -25,7 +25,7 @@ const recordedLibrary = "00000000000000000000000000000007"
 
 var recordedSignIn = jellyfin.SignIn{Token: "tok", UserID: "00000000000000000000000000000002", DeviceID: "device-1"}
 
-func (r jellyfinRecording) matches(path string, query url.Values) bool {
+func (r recording) matches(path string, query url.Values) bool {
 	if path != r.Request.Path {
 		return false
 	}
@@ -39,7 +39,7 @@ func (r jellyfinRecording) matches(path string, query url.Values) bool {
 
 func replayJellyfinReads(t *testing.T, names ...string) string {
 	t.Helper()
-	recordings := make([]jellyfinRecording, len(names))
+	recordings := make([]recording, len(names))
 	for i, name := range names {
 		recordings[i] = jellyfinRecordingOf(t, name)
 	}
@@ -85,12 +85,12 @@ func TestJellyfinShowsMatchTheRecordedLibrary(t *testing.T) {
 		Title:       "Frieren: Beyond Journey's End",
 		ExternalIDs: media.ExternalIDs{TVDB: "424536", TMDB: "209867", IMDB: "tt22248376"},
 		Seasons: []media.Season{
-			{Number: 0, Episodes: []media.Episode{{ItemIDs: []string{"00000000000000000000000000000009"}, Number: 1, Title: "OO Magic Episode 1: The Magic of Saying What You Are Thinking"}}},
+			{Number: 0, Episodes: []media.Episode{{Copies: []media.Copy{{ItemID: "00000000000000000000000000000009", ExternalIDs: media.ExternalIDs{TVDB: "10117637", TMDB: "4807632"}}}, Number: 1, Title: "OO Magic Episode 1: The Magic of Saying What You Are Thinking"}}},
 			{Number: 1, Episodes: []media.Episode{
-				{ItemIDs: []string{"0000000000000000000000000000000c"}, Number: 1, Title: "The Journey's End", Watched: true, LastWatchedAt: &playedAt},
-				{ItemIDs: []string{"0000000000000000000000000000000e"}, Number: 2, Title: "It Didn't Have to Be Magic..."},
-				{ItemIDs: []string{"0000000000000000000000000000000f"}, Number: 5, Title: twoInOne},
-				{ItemIDs: []string{"0000000000000000000000000000000f"}, Number: 6, Title: twoInOne},
+				{Copies: []media.Copy{{ItemID: "0000000000000000000000000000000c", ExternalIDs: media.ExternalIDs{TVDB: "9350138", TMDB: "3946240", IMDB: "tt23861604"}, Watched: true}}, Number: 1, Title: "The Journey's End", Watched: true, LastWatchedAt: &playedAt},
+				{Copies: []media.Copy{{ItemID: "0000000000000000000000000000000e", ExternalIDs: media.ExternalIDs{TVDB: "9993737", TMDB: "4698536", IMDB: "tt29277814"}}}, Number: 2, Title: "It Didn't Have to Be Magic..."},
+				{Copies: []media.Copy{{ItemID: "0000000000000000000000000000000f", ExternalIDs: media.ExternalIDs{TVDB: "9993740", TMDB: "4698540", IMDB: "tt29277818"}}}, Number: 5, Title: twoInOne},
+				{Copies: []media.Copy{{ItemID: "0000000000000000000000000000000f"}}, Number: 6, Title: twoInOne},
 			}},
 		},
 	}}
@@ -106,8 +106,8 @@ func TestJellyfinCopiesOfAShowThatAreNotListedStillGetTheirIDs(t *testing.T) {
 
 	ids := media.ExternalIDs{TVDB: "424536"}
 	want := []media.Show{
-		{Title: "Frieren", ExternalIDs: ids, Seasons: []media.Season{{Number: 1, Episodes: []media.Episode{{ItemIDs: []string{"00000000000000000000000000000031"}, Number: 1, Title: "Frieren S01E01"}}}}},
-		{Title: "Frieren", ExternalIDs: ids, Seasons: []media.Season{{Number: 2, Episodes: []media.Episode{{ItemIDs: []string{"00000000000000000000000000000032"}, Number: 1, Title: "Frieren S02E01"}}}}},
+		{Title: "Frieren", ExternalIDs: ids, Seasons: []media.Season{{Number: 1, Episodes: []media.Episode{{Copies: []media.Copy{{ItemID: "00000000000000000000000000000031"}}, Number: 1, Title: "Frieren S01E01"}}}}},
+		{Title: "Frieren", ExternalIDs: ids, Seasons: []media.Season{{Number: 2, Episodes: []media.Episode{{Copies: []media.Copy{{ItemID: "00000000000000000000000000000032"}}, Number: 1, Title: "Frieren S02E01"}}}}},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, %v, want %+v", got, err, want)

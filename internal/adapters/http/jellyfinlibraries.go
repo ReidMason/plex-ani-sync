@@ -287,7 +287,12 @@ func (s jellyfinShow) add(item jellyfinItem) {
 }
 
 func withJellyfinFile(e media.Episode, item jellyfinItem, number int) media.Episode {
-	e.ItemIDs = append(e.ItemIDs, item.ID)
+	held := media.Copy{ItemID: item.ID, Watched: *item.UserData.Played}
+	// Jellyfin gives a file holding several Episodes the IDs of the first.
+	if number == *item.IndexNumber {
+		held.ExternalIDs = jellyfinExternalIDs(item.ProviderIDs)
+	}
+	e.Copies = append(e.Copies, held)
 	e.Number = number
 	e.Title = cmp.Or(e.Title, item.Name)
 	if !*item.UserData.Played {

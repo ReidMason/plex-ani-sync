@@ -21,10 +21,20 @@ type Library struct {
 	Title string
 }
 
+// Copy is one item on the server holding an Episode. One item can hold several Episodes.
+type Copy struct {
+	ItemID string
+	// Files are only given by servers that list a file holding several Episodes as an item for each.
+	Files       []string
+	ExternalIDs ExternalIDs
+	Watched     bool
+}
+
 type Episode struct {
-	// ItemIDs are the server's own IDs of every item holding the Episode. One item can hold several Episodes.
-	ItemIDs       []string
-	Number        int
+	Copies []Copy
+	Number int
+	// Unnumbered means the server gave no Number, which is then 0.
+	Unnumbered    bool
 	Title         string
 	Watched       bool
 	LastWatchedAt *time.Time

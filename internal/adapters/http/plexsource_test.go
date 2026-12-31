@@ -6,7 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"slices"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -59,11 +59,92 @@ func TestSourceShowsGroupsEpisodesIntoSeasonsAcrossPages(t *testing.T) {
 	if !watched.Watched || watched.LastWatchedAt == nil || !watched.LastWatchedAt.Equal(time.Unix(1700000000, 0)) {
 		t.Errorf("watched episode = %+v", watched)
 	}
-	if !slices.Equal(watched.ItemIDs, []string{"2-episode-450"}) {
-		t.Errorf("item ids = %q", watched.ItemIDs)
+	if len(watched.Copies) != 1 || watched.Copies[0].ItemID != "2-episode-450" {
+		t.Errorf("copies = %+v", watched.Copies)
 	}
 	if frieren.Seasons[0].Episodes[0].Watched {
 		t.Error("unwatched episode reported as watched")
+	}
+}
+
+func plexReplaying(t *testing.T, name string) media.Connection {
+	t.Helper()
+	rec := recordingOf(t, "plex", name)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/all") {
+			_, _ = w.Write([]byte(emptyContainer))
+			return
+		}
+		if !rec.matches(r.URL.Path, r.URL.Query()) {
+			t.Errorf("request %s doesn't match recording %s", r.URL, name)
+		}
+		for header, want := range rec.Request.Headers {
+			if got := r.Header.Get(header); got != want {
+				t.Errorf("%s = %q, want %q", header, got, want)
+			}
+		}
+		w.WriteHeader(rec.Status)
+		_, _ = w.Write(rec.Body)
+	}))
+	t.Cleanup(srv.Close)
+	return media.Connection{URL: srv.URL, Token: "tok"}
+}
+
+func TestSourceReadsTheIDsAndFilesOfRecordedEpisodes(t *testing.T) {
+	t.Parallel()
+	playedAt := time.Unix(1735787045, 0).UTC()
+	copyOf := func(itemID, file string, ids media.ExternalIDs) []media.Copy {
+		return []media.Copy{{ItemID: itemID, Files: []string{file}, ExternalIDs: ids}}
+	}
+	played := copyOf("1004", "/media/file-2.mkv", media.ExternalIDs{TVDB: "9000002", TMDB: "9000002", IMDB: "tt9000002"})
+	played[0].Watched = true
+	for name, want := range map[string][]media.Show{
+		"episodes": {
+			{Title: "Show 1", Seasons: []media.Season{{Number: 1, Episodes: []media.Episode{
+				{Copies: played, Number: 1, Title: "Episode 2", Watched: true, LastWatchedAt: &playedAt},
+				{Copies: copyOf("1001", "/media/file-1.mkv", media.ExternalIDs{TVDB: "9000001", TMDB: "9000001", IMDB: "tt9000001"}), Number: 2, Title: "Episode 1"},
+			}}}},
+			{Title: "Show 2", Seasons: []media.Season{{Number: 1, Episodes: []media.Episode{
+				{Copies: copyOf("1005", "/media/file-3.mkv", media.ExternalIDs{}), Number: 1, Title: "Episode 3"},
+			}}}},
+		},
+		"episodes_several_in_a_file": {
+			{Title: "Show 3", Seasons: []media.Season{{Number: 0, Episodes: []media.Episode{
+				{Copies: copyOf("1008", "/media/file-4.mkv", media.ExternalIDs{TVDB: "9000003"}), Number: 1, Title: "Episode 4"},
+				{Copies: copyOf("1011", "/media/file-4.mkv", media.ExternalIDs{TVDB: "9000004"}), Number: 2, Title: "Episode 5"},
+				{Copies: copyOf("1012", "/media/file-4.mkv", media.ExternalIDs{TVDB: "9000005"}), Number: 3, Title: "Episode 6"},
+			}}}},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			got, err := httpadapter.NewPlexServer().Source("client-1").Shows(context.Background(), plexReplaying(t, name), "1")
+
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("got %+v, %v, want %+v", got, err, want)
+			}
+		})
+	}
+}
+
+func TestSourceTellsAnEpisodeWithoutANumberFromEpisodeZero(t *testing.T) {
+	t.Parallel()
+	conn := plexAnswering(t, func(path string, _ int) string {
+		if strings.HasSuffix(path, "/all") {
+			return emptyContainer
+		}
+		return `{"MediaContainer":{"size":2,"Metadata":[{"ratingKey":"1","parentIndex":1,"index":0},{"ratingKey":"2","parentIndex":1}]}}`
+	})
+
+	shows, err := httpadapter.NewPlexServer().Source("client-1").Shows(context.Background(), conn, "2")
+
+	if err != nil || len(shows) != 1 || len(shows[0].Seasons) != 1 || len(shows[0].Seasons[0].Episodes) != 2 {
+		t.Fatalf("got %+v, %v", shows, err)
+	}
+	for _, e := range shows[0].Seasons[0].Episodes {
+		if want := e.Copies[0].ItemID == "2"; e.Number != 0 || e.Unnumbered != want {
+			t.Errorf("episode %+v, want unnumbered = %v", e, want)
+		}
 	}
 }
 

@@ -27,6 +27,8 @@ type Episode struct {
 	Virtual             bool
 	Title               string
 	PlayedBy, StartedBy map[string]time.Time
+	// ProviderIDs are by Jellyfin's provider names, such as "Tvdb".
+	ProviderIDs map[string]string
 }
 
 // AddLibrary adds a library of the given Jellyfin collection type, such as "tvshows" or "movies". An empty type is left out, as for mixed content.
@@ -209,6 +211,10 @@ func (l *library) episodeItems(username string, withoutVirtual bool) []map[strin
 		item := map[string]any{
 			"Id": l.key + "-episode-" + strconv.Itoa(i), "Name": e.Title, "Type": "Episode", "UserData": userData,
 			"SeriesId": "series-" + e.Show, "SeriesName": e.Show, "LocationType": "FileSystem",
+			"ProviderIds": maps.Clone(e.ProviderIDs),
+		}
+		if e.ProviderIDs == nil {
+			item["ProviderIds"] = map[string]string{}
 		}
 		if e.Virtual {
 			item["LocationType"] = "Virtual"

@@ -103,10 +103,44 @@ type leaf struct {
 	GrandparentRatingKey string `json:"grandparentRatingKey"`
 	GrandparentTitle     string `json:"grandparentTitle"`
 	ParentIndex          int    `json:"parentIndex"`
-	Index                int    `json:"index"`
+	Index                *int   `json:"index"`
 	Title                string `json:"title"`
 	ViewCount            int    `json:"viewCount"`
 	LastViewedAt         int64  `json:"lastViewedAt"`
+	plexGUIDs
+	Media []struct {
+		Part []struct {
+			File string `json:"file"`
+		} `json:"Part"`
+	} `json:"Media"`
+}
+
+type plexGUIDs struct {
+	// Claims the lowercase "guid" string so encoding/json doesn't match it to Guid case-insensitively.
+	PlexGUID string `json:"guid"`
+	Guid     []struct {
+		ID string `json:"id"`
+	} `json:"Guid"`
+}
+
+func (l leaf) episode() media.Episode {
+	held := media.Copy{ItemID: l.RatingKey, ExternalIDs: l.externalIDs(), Watched: l.ViewCount > 0}
+	for _, version := range l.Media {
+		for _, part := range version.Part {
+			if part.File != "" {
+				held.Files = append(held.Files, part.File)
+			}
+		}
+	}
+	e := media.Episode{Copies: []media.Copy{held}, Unnumbered: l.Index == nil, Title: l.Title, Watched: held.Watched}
+	if l.Index != nil {
+		e.Number = *l.Index
+	}
+	if e.Watched && l.LastViewedAt > 0 {
+		t := time.Unix(l.LastViewedAt, 0).UTC()
+		e.LastWatchedAt = &t
+	}
+	return e
 }
 
 func (s *Source) Shows(ctx context.Context, conn media.Connection, libraryKey string) ([]media.Show, error) {
@@ -115,7 +149,7 @@ func (s *Source) Shows(ctx context.Context, conn media.Connection, libraryKey st
 	var metas []showMeta
 	g, gctx := errgroup.WithContext(ctx)
 	g.Go(func() (err error) {
-		leaves, err = pageThrough[leaf](gctx, s, conn, path+"/allLeaves")
+		leaves, err = pageThrough[leaf](gctx, s, conn, path+"/allLeaves?includeGuids=1")
 		return err
 	})
 	g.Go(func() (err error) {
@@ -127,18 +161,14 @@ func (s *Source) Shows(ctx context.Context, conn media.Connection, libraryKey st
 	}
 	ids := map[string]media.ExternalIDs{}
 	for _, m := range metas {
-		ids[m.RatingKey] = externalIDsOf(m.Guid)
+		ids[m.RatingKey] = m.externalIDs()
 	}
 	return groupLeaves(leaves, ids), nil
 }
 
 type showMeta struct {
 	RatingKey string `json:"ratingKey"`
-	// Claims the lowercase "guid" string so encoding/json doesn't match it to Guid case-insensitively.
-	PlexGUID string `json:"guid"`
-	Guid     []struct {
-		ID string `json:"id"`
-	} `json:"Guid"`
+	plexGUIDs
 }
 
 type itemsPage[T any] struct {
@@ -229,11 +259,9 @@ func getContainer[T any](ctx context.Context, s *Source, conn media.Connection, 
 	return *body.MediaContainer, nil
 }
 
-func externalIDsOf(guids []struct {
-	ID string `json:"id"`
-}) media.ExternalIDs {
+func (p plexGUIDs) externalIDs() media.ExternalIDs {
 	var out media.ExternalIDs
-	for _, g := range guids {
+	for _, g := range p.Guid {
 		scheme, id, ok := strings.Cut(g.ID, "://")
 		if !ok {
 			continue
@@ -290,18 +318,13 @@ func groupLeaves(leaves []leaf, ids map[string]media.ExternalIDs) []media.Show {
 			showAt[l.GrandparentRatingKey] = i
 			shows = append(shows, media.Show{Title: l.GrandparentTitle, ExternalIDs: ids[l.GrandparentRatingKey]})
 		}
-		ep := media.Episode{ItemIDs: []string{l.RatingKey}, Number: l.Index, Title: l.Title, Watched: l.ViewCount > 0}
-		if ep.Watched && l.LastViewedAt > 0 {
-			t := time.Unix(l.LastViewedAt, 0).UTC()
-			ep.LastWatchedAt = &t
-		}
 		show := &shows[i]
 		j := slices.IndexFunc(show.Seasons, func(s media.Season) bool { return s.Number == l.ParentIndex })
 		if j < 0 {
 			show.Seasons = append(show.Seasons, media.Season{Number: l.ParentIndex})
 			j = len(show.Seasons) - 1
 		}
-		show.Seasons[j].Episodes = append(show.Seasons[j].Episodes, ep)
+		show.Seasons[j].Episodes = append(show.Seasons[j].Episodes, l.episode())
 	}
 	for i := range shows {
 		slices.SortFunc(shows[i].Seasons, func(a, b media.Season) int { return a.Number - b.Number })

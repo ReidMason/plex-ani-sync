@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -16,16 +17,31 @@ import (
 	"github.com/ReidMason/plex-ani-sync/internal/adapters/http/plexservertest"
 )
 
+type mirrorEpisode struct {
+	Season     int      `json:"season"`
+	Number     *int     `json:"number"`
+	LastNumber *int     `json:"lastNumber"`
+	Title      string   `json:"title"`
+	ItemIDs    []string `json:"itemIds"`
+}
+
+// String reads "1x2", "1x5-6" for a file holding several, or "1x?" without a number.
+func (e mirrorEpisode) String() string {
+	number := "?"
+	if e.Number != nil {
+		number = strconv.Itoa(*e.Number)
+	}
+	if e.LastNumber != nil {
+		number += "-" + strconv.Itoa(*e.LastNumber)
+	}
+	return fmt.Sprintf("%dx%s", e.Season, number)
+}
+
 type mirrorSource struct {
-	ID       int64  `json:"id"`
-	URL      string `json:"url"`
-	Kind     string `json:"kind"`
-	Episodes []struct {
-		Season  int      `json:"season"`
-		Number  int      `json:"number"`
-		Title   string   `json:"title"`
-		ItemIDs []string `json:"itemIds"`
-	} `json:"episodes"`
+	ID       int64           `json:"id"`
+	URL      string          `json:"url"`
+	Kind     string          `json:"kind"`
+	Episodes []mirrorEpisode `json:"episodes"`
 }
 
 type mirrorPlan struct {
@@ -36,9 +52,10 @@ type mirrorPlan struct {
 		MediaSources []mirrorSource `json:"mediaSources"`
 	} `json:"shows"`
 	Skipped []struct {
-		Title       string      `json:"title"`
-		Reason      string      `json:"reason"`
-		MediaSource mediaSource `json:"mediaSource"`
+		Title       string          `json:"title"`
+		Reason      string          `json:"reason"`
+		MediaSource mediaSource     `json:"mediaSource"`
+		Episodes    []mirrorEpisode `json:"episodes"`
 	} `json:"skipped"`
 	Unavailable      []unavailableMediaSource `json:"unavailableMediaSources"`
 	WithoutLibraries []mediaSource            `json:"mediaSourcesWithoutAnimeLibraries"`
@@ -82,7 +99,7 @@ func (p mirrorPlan) proposed(sourceURL string) []string {
 				continue
 			}
 			for _, e := range src.Episodes {
-				out = append(out, fmt.Sprintf("%s %dx%d", show.Title, e.Season, e.Number))
+				out = append(out, show.Title+" "+e.String())
 			}
 		}
 	}
@@ -93,6 +110,30 @@ func (p mirrorPlan) assertProposed(t *testing.T, sourceURL string, want ...strin
 	t.Helper()
 	if got := p.proposed(sourceURL); !slices.Equal(got, want) {
 		t.Errorf("proposed on %s: %q, want %q", sourceURL, got, want)
+	}
+}
+
+func (p mirrorPlan) assertSkipped(t *testing.T, want ...string) {
+	t.Helper()
+	var got []string
+	for _, s := range p.Skipped {
+		for _, e := range s.Episodes {
+			got = append(got, fmt.Sprintf("%s %s on %s: %s", s.Title, e, s.MediaSource.URL, s.Reason))
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("skipped %q, want %q", got, want)
+	}
+}
+
+func withGUIDs(guids ...string) func(*plexservertest.Episode) {
+	return func(e *plexservertest.Episode) { e.GUIDs = guids }
+}
+
+func playedWithGUIDs(guids ...string) func(*plexservertest.Episode) {
+	return func(e *plexservertest.Episode) {
+		played(1)(e)
+		e.GUIDs = guids
 	}
 }
 
@@ -173,13 +214,11 @@ func TestAPlanNeedsAtLeastTwoIncludedServers(t *testing.T) {
 	}
 }
 
-func TestOnlyAnimeLibrariesAreConsideredAndSpecialsAreLeftOut(t *testing.T) {
+func TestOnlyAnimeLibrariesAreConsidered(t *testing.T) {
 	t.Parallel()
 	_, b, first, second := twoMediaSources(t)
 	addEpisodes(first, "Frieren", 1, 1, 1, played(1))
-	addEpisodes(first, "Frieren", 0, 1, 1, played(1))
 	addEpisodes(second, "Frieren", 1, 1, 1, nil)
-	addEpisodes(second, "Frieren", 0, 1, 1, nil)
 	selectFrierenOn(b, first, second)
 	for srv, views := range map[*plexservertest.Server]int{first: 1, second: 0} {
 		srv.AddLibrary("9", "show", "Drama")
@@ -192,6 +231,110 @@ func TestOnlyAnimeLibrariesAreConsideredAndSpecialsAreLeftOut(t *testing.T) {
 
 	plan.assertProposed(t, first.URL)
 	plan.assertProposed(t, second.URL, "Frieren 1x1")
+}
+
+func TestEpisodesMatchByTheirOwnIDsWhenServersNumberAShowDifferently(t *testing.T) {
+	t.Parallel()
+	b, plex := animeSetup(t, startApp(t))
+	addEpisodes(plex, "Frieren", 1, 13, 13, playedWithGUIDs("imdb://tt13", "tvdb://13"))
+	addEpisodes(plex, "Frieren", 1, 1, 1, played(1))
+	addEpisodes(plex, "Frieren", 0, 4, 4, playedWithGUIDs("tvdb://900"))
+	addEpisodes(plex, "Frieren", 0, 5, 5, played(1))
+	addEpisodes(plex, "Frieren", 1, 2, 2, withGUIDs("tmdb://2"))
+	selectFrierenOn(b, plex)
+	jellyfin := newJellyfinWithAnime(t)
+	addJellyfinEpisodes(jellyfin, "Frieren", "77", 1, 1, nil)
+	for _, e := range []jellyfinservertest.Episode{
+		{Season: 2, Number: 1, ProviderIDs: map[string]string{"Tvdb": "13"}},
+		{Season: 2, Number: 2, ProviderIDs: map[string]string{"Tmdb": "2"}, PlayedBy: playedByAlice(1)},
+		{Season: 0, Number: 1, ProviderIDs: map[string]string{"Tvdb": "900"}},
+		{Season: 0, Number: 5, ProviderIDs: map[string]string{"Tmdb": "5"}},
+	} {
+		e.Show, e.Title = "Frieren", "x"
+		jellyfin.AddEpisode(jellyfinAnime, e)
+	}
+	b.addJellyfinAnime(jellyfin)
+	b.includeAllInMirror()
+
+	plan := b.mustMakeMirrorPlan()
+
+	plan.assertProposed(t, plex.URL, "Frieren 1x2")
+	plan.assertProposed(t, jellyfin.URL, "Frieren 0x1", "Frieren 2x1")
+	plan.assertSkipped(t,
+		"Frieren 0x5 on "+jellyfin.URL+": No ID in common with another server. Specials are only matched by ID",
+		"Frieren 1x1 on "+jellyfin.URL+": No ID in common with another server, and the servers number this show differently",
+	)
+}
+
+func TestAnEpisodeWhoseIDsDisagreeIsSkippedWithAReason(t *testing.T) {
+	t.Parallel()
+	_, b, first, second := twoMediaSources(t)
+	addEpisodes(first, "Frieren", 1, 1, 1, playedWithGUIDs("tvdb://1", "tmdb://10"))
+	addEpisodes(second, "Frieren", 1, 1, 1, withGUIDs("tvdb://1", "tmdb://11"))
+	addEpisodes(first, "Frieren", 1, 2, 2, playedWithGUIDs("tvdb://2", "tmdb://20"))
+	addEpisodes(second, "Frieren", 1, 2, 2, withGUIDs("tvdb://2", "imdb://tt2"))
+	selectFrierenOn(b, first, second)
+	b.includeAllInMirror()
+
+	plan := b.mustMakeMirrorPlan()
+
+	plan.assertProposed(t, second.URL, "Frieren 1x2")
+	plan.assertSkipped(t, "Frieren 1x1 on "+second.URL+": The TVDB, TMDB or IMDB IDs disagree with those on another server")
+}
+
+func TestAFileHoldingSeveralEpisodesIsProposedOnlyOnceAllAreWatched(t *testing.T) {
+	t.Parallel()
+	_, b, first, second := twoMediaSources(t)
+	jellyfin := newJellyfinWithAnime(t)
+	for _, start := range []int{1, 3} {
+		for n := start; n <= start+1; n++ {
+			id := fmt.Sprintf("tvdb://%d", n)
+			addEpisodes(second, "Frieren", 1, n, n, func(e *plexservertest.Episode) {
+				e.GUIDs, e.File = []string{id}, fmt.Sprintf("/media/from-%d.mkv", start)
+			})
+			if n == 4 {
+				addEpisodes(first, "Frieren", 1, n, n, withGUIDs(id))
+				continue
+			}
+			addEpisodes(first, "Frieren", 1, n, n, playedWithGUIDs(id))
+		}
+		jellyfin.AddEpisode(jellyfinAnime, jellyfinservertest.Episode{
+			Show: "Frieren", Season: 1, Number: start, NumberEnd: start + 1, Title: "x", ProviderIDs: map[string]string{"Tvdb": strconv.Itoa(start)},
+		})
+	}
+	jellyfin.SetProviderIDs(jellyfinAnime, "Frieren", map[string]string{"Tvdb": "77"})
+	selectFrierenOn(b, first, second)
+	b.addJellyfinAnime(jellyfin)
+	b.includeAllInMirror()
+
+	plan := b.mustMakeMirrorPlan()
+
+	plan.assertProposed(t, first.URL)
+	plan.assertProposed(t, second.URL, "Frieren 1x1", "Frieren 1x2")
+	plan.assertProposed(t, jellyfin.URL, "Frieren 1x1-2")
+	plan.assertSkipped(t)
+}
+
+func TestEpisodesWithoutANumberAreMatchedOnlyByID(t *testing.T) {
+	t.Parallel()
+	_, b, first, second := twoMediaSources(t)
+	unnumbered := func(edit func(*plexservertest.Episode)) func(*plexservertest.Episode) {
+		return func(e *plexservertest.Episode) {
+			edit(e)
+			e.WithoutNumber = true
+		}
+	}
+	addEpisodes(first, "Frieren", 1, 0, 0, unnumbered(playedWithGUIDs("tvdb://1")))
+	addEpisodes(first, "Frieren", 1, 0, 0, unnumbered(played(1)))
+	addEpisodes(second, "Frieren", 1, 0, 0, unnumbered(withGUIDs("tvdb://1")))
+	addEpisodes(second, "Frieren", 1, 0, 0, unnumbered(withGUIDs("tvdb://2")))
+	addEpisodes(second, "Frieren", 1, 0, 0, unnumbered(withGUIDs()))
+	selectFrierenOn(b, first, second)
+	b.includeAllInMirror()
+
+	plan := b.mustMakeMirrorPlan()
+
+	plan.assertProposed(t, second.URL, "Frieren 1x?")
 }
 
 func TestUnmappedAndNeedsReviewShowsAndPartWatchedEpisodesAreProposedLikeAnyOther(t *testing.T) {
@@ -290,6 +433,8 @@ func TestAWatchedShowWithNoTVDBIDIsSkippedWithAReasonAndTheServerItIsOn(t *testi
 	}
 	want := []string{
 		"No IDs on " + second.URL + ": No TVDB ID found for this show",
+		"Only a Special on " + first.URL + ": No TVDB ID found for this show",
+		"Only a Special on " + second.URL + ": No TVDB ID found for this show",
 		"Unknown TMDB on " + first.URL + ": No TVDB ID found for TMDB ID 404",
 	}
 	if !slices.Equal(got, want) || len(plan.Shows) != 0 {

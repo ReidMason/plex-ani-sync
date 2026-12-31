@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
-import { type MirrorPlan, TooFewReachable, makeMirrorPlan, useMediaSources, useMirrorPlan } from "@/api";
+import { type MirrorEpisode, type MirrorPlan, TooFewReachable, makeMirrorPlan, useMediaSources, useMirrorPlan } from "@/api";
 import { AppLink } from "@/components/AppLink";
 import { MediaSourceKind } from "@/components/MediaSourceKind";
 import { Time } from "@/components/Time";
@@ -31,6 +31,35 @@ import {
 type ShowChanges = MirrorPlan["shows"][number];
 type ServerChanges = ShowChanges["mediaSources"][number];
 
+function placeOf({ season, number, lastNumber }: MirrorEpisode) {
+  if (season === 0) {
+    if (number === null) return "Unnumbered special";
+    return lastNumber === null ? `Special ${number}` : `Specials ${number} to ${lastNumber}`;
+  }
+  if (number === null) return `Season ${season}, unnumbered episode`;
+  return `Season ${season}, ${lastNumber === null ? `episode ${number}` : `episodes ${number} to ${lastNumber}`}`;
+}
+
+const heldBy = ({ number, lastNumber }: MirrorEpisode) => (number === null || lastNumber === null ? 1 : lastNumber - number + 1);
+
+const episodeCount = (episodes: MirrorEpisode[]) => episodes.reduce((total, e) => total + heldBy(e), 0);
+
+function Episodes({ episodes }: { episodes: MirrorEpisode[] }) {
+  return (
+    <ul className="flex flex-col gap-1 text-sm">
+      {episodes.map((e, i) => (
+        <li key={i}>
+          <span className="text-muted-foreground">
+            {placeOf(e)}
+            {e.title && ": "}
+          </span>
+          {e.title}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function Server({ server }: { server: ServerChanges }) {
   return (
     <AccordionItem value={String(server.id)}>
@@ -39,22 +68,12 @@ function Server({ server }: { server: ServerChanges }) {
           <MediaSourceKind kind={server.kind} />{" "}
           <span className="min-w-0 font-mono text-sm font-normal break-all">{server.url}</span>{" "}
           <Text as="span" size="sm" tone="muted" className="font-normal">
-            {countOf(server.episodes.length, "episode")}
+            {countOf(episodeCount(server.episodes), "episode")}
           </Text>
         </span>
       </AccordionTrigger>
       <AccordionContent>
-        <ul className="flex flex-col gap-1 text-sm">
-          {server.episodes.map((e) => (
-            <li key={`${e.season}-${e.number}`}>
-              <span className="text-muted-foreground">
-                Season {e.season}, episode {e.number}
-                {e.title && ": "}
-              </span>
-              {e.title}
-            </li>
-          ))}
-        </ul>
+        <Episodes episodes={server.episodes} />
       </AccordionContent>
     </AccordionItem>
   );
@@ -63,6 +82,7 @@ function Server({ server }: { server: ServerChanges }) {
 function Changes({ plan }: { plan: MirrorPlan }) {
   const incomplete = plan.mediaSourcesWithoutAnimeLibraries.length > 0;
   if (plan.shows.length === 0) {
+    if (plan.skipped.length > 0) return <Text tone="muted">Nothing to mark as played, apart from what was skipped.</Text>;
     if (incomplete) return <Text tone="muted">Nothing to mark as played on the servers that could be compared.</Text>;
     return (
       <Text tone="muted">
@@ -108,6 +128,7 @@ function Skipped({ skipped }: { skipped: MirrorPlan["skipped"] }) {
                 {s.mediaSource.url}
               </Text>
               <Text size="sm">{s.reason}</Text>
+              {s.episodes.length > 0 && <Episodes episodes={s.episodes} />}
             </ListItem>
           ))}
         </List>
@@ -134,8 +155,11 @@ function Plan({ plan }: { plan: MirrorPlan }) {
 }
 
 function planSummary({ shows, skipped }: MirrorPlan) {
-  const episodes = shows.flatMap((show) => show.mediaSources).reduce((total, server) => total + server.episodes.length, 0);
-  return `${countOf(episodes, "episode")} to mark as played, ${countOf(skipped.length, "show")} skipped`;
+  const proposed = episodeCount(shows.flatMap((show) => show.mediaSources).flatMap((server) => server.episodes));
+  const skippedShows = countOf(skipped.filter((s) => s.episodes.length === 0).length, "show");
+  const skippedEpisodes = episodeCount(skipped.flatMap((s) => s.episodes));
+  const allSkipped = skippedEpisodes > 0 ? `${skippedShows} and ${countOf(skippedEpisodes, "episode")}` : skippedShows;
+  return `${countOf(proposed, "episode")} to mark as played, ${allSkipped} skipped`;
 }
 
 export function Mirror() {

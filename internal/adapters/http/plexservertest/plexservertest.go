@@ -1,6 +1,7 @@
 package plexservertest
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -33,10 +34,25 @@ type episode struct {
 	GrandparentRatingKey string `json:"grandparentRatingKey"`
 	GrandparentTitle     string `json:"grandparentTitle"`
 	ParentIndex          int    `json:"parentIndex"`
-	Index                int    `json:"index"`
+	Index                *int   `json:"index,omitempty"`
 	Title                string `json:"title"`
 	ViewCount            int    `json:"viewCount,omitempty"`
 	LastViewedAt         int64  `json:"lastViewedAt,omitempty"`
+	PlexGUID             string `json:"guid"`
+	Guid                 []guid `json:"Guid,omitempty"`
+	Media                []file `json:"Media"`
+}
+
+type guid struct {
+	ID string `json:"id"`
+}
+
+type file struct {
+	Part []part `json:"Part"`
+}
+
+type part struct {
+	File string `json:"file"`
 }
 
 // Episode describes one episode in a show library. A zero ViewCount means unwatched and omits the field, as Plex does.
@@ -47,6 +63,12 @@ type Episode struct {
 	Title        string
 	ViewCount    int
 	LastViewedAt int64
+	// WithoutNumber leaves the number out. No recording shows Plex doing so.
+	WithoutNumber bool
+	// GUIDs are external IDs, such as "tvdb://123".
+	GUIDs []string
+	// File defaults to one of its own. Episodes with the same one share it, but stay separate items.
+	File string
 }
 
 func (s *Server) RemoveLibrary(key string) {
@@ -113,10 +135,19 @@ func (s *Server) Shutdown() { s.close() }
 func (s *Server) AddEpisode(libraryKey string, e Episode) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.episodes[libraryKey] = append(s.episodes[libraryKey], episode{
-		RatingKey: libraryKey + "-episode-" + strconv.Itoa(len(s.episodes[libraryKey])), GrandparentRatingKey: "show-" + e.Show, GrandparentTitle: e.Show, ParentIndex: e.Season,
-		Index: e.Number, Title: e.Title, ViewCount: e.ViewCount, LastViewedAt: e.LastViewedAt,
-	})
+	key := libraryKey + "-episode-" + strconv.Itoa(len(s.episodes[libraryKey]))
+	out := episode{
+		RatingKey: key, GrandparentRatingKey: "show-" + e.Show, GrandparentTitle: e.Show, ParentIndex: e.Season,
+		Title: e.Title, ViewCount: e.ViewCount, LastViewedAt: e.LastViewedAt, PlexGUID: "plex://episode/" + key,
+		Media: []file{{Part: []part{{File: cmp.Or(e.File, "/media/"+key+".mkv")}}}},
+	}
+	if !e.WithoutNumber {
+		out.Index = &e.Number
+	}
+	for _, id := range e.GUIDs {
+		out.Guid = append(out.Guid, guid{ID: id})
+	}
+	s.episodes[libraryKey] = append(s.episodes[libraryKey], out)
 }
 
 func (s *Server) SetShowGUIDs(libraryKey, show string, guids ...string) {
@@ -164,6 +195,11 @@ func (s *Server) allLeaves(w http.ResponseWriter, r *http.Request) {
 	failing := s.failing[key]
 	all := append([]episode{}, s.episodes[key]...)
 	s.mu.Unlock()
+	if r.URL.Query().Get("includeGuids") != "1" {
+		for i := range all {
+			all[i].Guid = nil
+		}
+	}
 	switch {
 	case forbidden:
 		http.Error(w, "forbidden", http.StatusForbidden)

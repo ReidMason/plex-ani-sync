@@ -437,14 +437,23 @@ export function applySync(items: ApplyItem[]): Promise<{ results: ApplyResult[];
   });
 }
 
+export interface MirrorEpisode {
+  season: number;
+  number: number | null;
+  /** Set when one file holds several episodes. */
+  lastNumber: number | null;
+  title: string;
+}
+
 export interface MirrorPlan {
   madeAt: string;
   shows: {
     tvdbId: number;
     title: string;
-    mediaSources: (MediaSource & { episodes: { season: number; number: number; title: string; itemIds: string[] }[] })[];
+    mediaSources: (MediaSource & { episodes: (MirrorEpisode & { itemIds: string[] })[] })[];
   }[];
-  skipped: { title: string; mediaSource: MediaSource; reason: string }[];
+  /** A skipped item without episodes is a whole show. */
+  skipped: { title: string; mediaSource: MediaSource; reason: string; episodes: MirrorEpisode[] }[];
   unavailableMediaSources: MediaSourceStatus[];
   mediaSourcesWithoutAnimeLibraries: MediaSource[];
 }

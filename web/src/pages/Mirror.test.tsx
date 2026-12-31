@@ -8,7 +8,13 @@ const plex = { id: 1, url: "http://plex.local:32400", kind: "plex" };
 const jellyfin = { id: 2, url: "http://jellyfin.local:8096", kind: "jellyfin" };
 const listed = (source: object, includedInMirror = true, needsSignIn = false) => ({ ...source, includedInMirror, needsSignIn });
 
-const episode = (season: number, number: number, title: string) => ({ season, number, title, itemIds: [`${season}-${number}`] });
+const episode = (season: number, number: number | null, title: string, lastNumber: number | null = null) => ({
+  season,
+  number,
+  lastNumber,
+  title,
+  itemIds: [`${season}-${number}-${title}`],
+});
 
 const plan = {
   madeAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
@@ -58,6 +64,21 @@ describe("Mirror page", () => {
     const episodes = await frieren.findAllByRole("listitem");
     expect(episodes.map((e) => e.textContent)).toEqual(["Season 1, episode 2: It Didn't Have to Be Magic", "Season 2, episode 1: Shall We Go, Then?"]);
     expect((await serversOf("Bleach")).getAllByRole("button")).toHaveLength(1);
+  });
+
+  it("names specials, files holding several episodes and episodes without a number", async () => {
+    const episodes = [episode(0, 4, "Mini Anime"), episode(1, null, "Recap"), episode(1, null, "Preview"), episode(1, 5, "Phantoms of the Dead", 6)];
+    const { user } = await openMirror({ "GET /api/mirror/plan": { ...plan, shows: [{ tvdbId: 77, title: "Frieren", mediaSources: [{ ...plex, episodes }] }] } });
+    const frieren = await serversOf("Frieren");
+    await user.click(frieren.getByRole("button", { name: /Plex/ }));
+
+    expect((await frieren.findAllByRole("listitem")).map((e) => e.textContent)).toEqual([
+      "Special 4: Mini Anime",
+      "Season 1, unnumbered episode: Recap",
+      "Season 1, unnumbered episode: Preview",
+      "Season 1, episodes 5 to 6: Phantoms of the Dead",
+    ]);
+    expect(screen.getByText(/^Made/)).toHaveTextContent("5 episodes to mark as played");
   });
 
   it("says when the plan was made and how much it would change", async () => {
@@ -134,7 +155,7 @@ describe("Mirror page", () => {
   });
 
   it("lists skipped shows with their server and reason", async () => {
-    const skipped = [{ title: "Mystery Show", mediaSource: plex, reason: "No TVDB ID found for this show" }];
+    const skipped = [{ title: "Mystery Show", mediaSource: plex, reason: "No TVDB ID found for this show", episodes: [] }];
     const { user } = await openMirror({ "GET /api/mirror/plan": { ...plan, skipped } });
 
     await user.click(await screen.findByRole("button", { name: /Skipped \(1\)/ }));
@@ -142,6 +163,22 @@ describe("Mirror page", () => {
     const row = (await screen.findByText("Mystery Show")).closest("li");
     expect(row).toHaveTextContent("http://plex.local:32400");
     expect(row).toHaveTextContent("No TVDB ID found for this show");
+  });
+
+  it("lists skipped episodes under their show and counts them apart from skipped shows", async () => {
+    const skipped = [
+      { title: "Mystery Show", mediaSource: plex, reason: "No TVDB ID found for this show", episodes: [] },
+      { title: "Frieren", mediaSource: jellyfin, reason: "The IDs disagree", episodes: [episode(1, 3, "Killing Magic"), episode(0, 1, "Mini Anime")] },
+    ];
+    const { user } = await openMirror({ "GET /api/mirror/plan": { ...agreed, skipped } });
+
+    expect(await screen.findByText(/^Made/)).toHaveTextContent("0 episodes to mark as played, 1 show and 2 episodes skipped");
+    expect(screen.queryByText(/Every included server already agrees/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Skipped/ }));
+
+    const row = (await screen.findByText("The IDs disagree")).closest("li")!;
+    expect(row).toHaveTextContent("http://jellyfin.local:8096");
+    expect(within(row).getAllByRole("listitem").map((e) => e.textContent)).toEqual(["Season 1, episode 3: Killing Magic", "Special 1: Mini Anime"]);
   });
 
   it("says when an included server has no anime libraries to compare", async () => {

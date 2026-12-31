@@ -25,19 +25,20 @@ import (
 	"github.com/ReidMason/plex-ani-sync/internal/media"
 )
 
-type jellyfinRecording struct {
+type recording struct {
 	Request struct {
-		Method string            `json:"method"`
-		Path   string            `json:"path"`
-		Query  map[string]string `json:"query"`
-		Body   json.RawMessage   `json:"body"`
+		Method  string            `json:"method"`
+		Path    string            `json:"path"`
+		Query   map[string]string `json:"query"`
+		Headers map[string]string `json:"headers"`
+		Body    json.RawMessage   `json:"body"`
 	} `json:"request"`
 	Status      int             `json:"status"`
 	ContentType string          `json:"contentType"`
 	Body        json.RawMessage `json:"body"`
 }
 
-func (r jellyfinRecording) uri() string {
+func (r recording) uri() string {
 	query := url.Values{}
 	for name, value := range r.Request.Query {
 		query.Set(name, value)
@@ -45,13 +46,18 @@ func (r jellyfinRecording) uri() string {
 	return (&url.URL{Path: r.Request.Path, RawQuery: query.Encode()}).RequestURI()
 }
 
-func jellyfinRecordingOf(t *testing.T, name string) jellyfinRecording {
+func jellyfinRecordingOf(t *testing.T, name string) recording {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("testdata", "jellyfin", name+".json"))
+	return recordingOf(t, "jellyfin", name)
+}
+
+func recordingOf(t *testing.T, server, name string) recording {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("testdata", server, name+".json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var r jellyfinRecording
+	var r recording
 	if err := json.Unmarshal(raw, &r); err != nil {
 		t.Fatal(err)
 	}
