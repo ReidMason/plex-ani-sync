@@ -1,0 +1,78 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/Items",
+    "query": {
+      "userId": "00000000000000000000000000000002",
+      "recursive": "true",
+      "fields": "ProviderIds",
+      "enableUserData": "true",
+      "parentId": "00000000000000000000000000000008",
+      "includeItemTypes": "Episode",
+      "startIndex": "2",
+      "limit": "2"
+    }
+  },
+  "status": 200,
+  "contentType": "application/json; charset=utf-8",
+  "body": {
+    "Items": [
+      {
+        "Name": "It Didn't Have to Be Magic...",
+        "ServerId": "00000000000000000000000000000001",
+        "Id": "0000000000000000000000000000000e",
+        "ProductionYear": 2023,
+        "IndexNumber": 2,
+        "ParentIndexNumber": 1,
+        "ProviderIds": {
+          "Imdb": "tt29277814",
+          "Tmdb": "4698536",
+          "Tvdb": "9993737"
+        },
+        "IsFolder": false,
+        "Type": "Episode",
+        "UserData": {
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 0,
+          "IsFavorite": false,
+          "Played": false,
+          "ItemId": "0000000000000000000000000000000e"
+        },
+        "SeriesName": "Frieren: Beyond Journey's End",
+        "SeriesId": "00000000000000000000000000000008",
+        "SeasonId": "0000000000000000000000000000000d",
+        "SeasonName": "Season 1",
+        "LocationType": "FileSystem"
+      },
+      {
+        "Name": "Killing Magic",
+        "ServerId": "00000000000000000000000000000001",
+        "Id": "00000000000000000000000000000010",
+        "ProductionYear": 2023,
+        "IndexNumber": 3,
+        "ParentIndexNumber": 1,
+        "ProviderIds": {
+          "Imdb": "tt29277815",
+          "Tmdb": "4698538",
+          "Tvdb": "9993738"
+        },
+        "IsFolder": false,
+        "Type": "Episode",
+        "UserData": {
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 0,
+          "IsFavorite": false,
+          "Played": false,
+          "ItemId": "00000000000000000000000000000010"
+        },
+        "SeriesName": "Frieren: Beyond Journey's End",
+        "SeriesId": "00000000000000000000000000000008",
+        "SeasonId": "0000000000000000000000000000000d",
+        "SeasonName": "Season 1",
+        "LocationType": "FileSystem"
+      }
+    ],
+    "TotalRecordCount": 6,
+    "StartIndex": 2
+  }
+}

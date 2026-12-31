@@ -1,0 +1,78 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/Items",
+    "query": {
+      "userId": "00000000000000000000000000000002",
+      "recursive": "true",
+      "fields": "ProviderIds",
+      "enableUserData": "true",
+      "parentId": "00000000000000000000000000000008",
+      "includeItemTypes": "Episode",
+      "startIndex": "0",
+      "limit": "2"
+    }
+  },
+  "status": 200,
+  "contentType": "application/json; charset=utf-8",
+  "body": {
+    "Items": [
+      {
+        "Name": "OO Magic Episode 1: The Magic of Saying What You Are Thinking",
+        "ServerId": "00000000000000000000000000000001",
+        "Id": "00000000000000000000000000000009",
+        "ProductionYear": 2023,
+        "IndexNumber": 1,
+        "ParentIndexNumber": 0,
+        "ProviderIds": {
+          "Tmdb": "4807632",
+          "Tvdb": "10117637"
+        },
+        "IsFolder": false,
+        "Type": "Episode",
+        "UserData": {
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 0,
+          "IsFavorite": false,
+          "Played": false,
+          "ItemId": "00000000000000000000000000000009"
+        },
+        "SeriesName": "Frieren: Beyond Journey's End",
+        "SeriesId": "00000000000000000000000000000008",
+        "SeasonId": "0000000000000000000000000000000a",
+        "SeasonName": "Specials",
+        "LocationType": "FileSystem"
+      },
+      {
+        "Name": "The Journey's End",
+        "ServerId": "00000000000000000000000000000001",
+        "Id": "0000000000000000000000000000000c",
+        "ProductionYear": 2023,
+        "IndexNumber": 1,
+        "ParentIndexNumber": 1,
+        "ProviderIds": {
+          "Imdb": "tt23861604",
+          "Tmdb": "3946240",
+          "Tvdb": "9350138"
+        },
+        "IsFolder": false,
+        "Type": "Episode",
+        "UserData": {
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 1,
+          "IsFavorite": false,
+          "LastPlayedDate": "2026-01-02T03:04:05.3225809Z",
+          "Played": true,
+          "ItemId": "0000000000000000000000000000000c"
+        },
+        "SeriesName": "Frieren: Beyond Journey's End",
+        "SeriesId": "00000000000000000000000000000008",
+        "SeasonId": "0000000000000000000000000000000d",
+        "SeasonName": "Season 1",
+        "LocationType": "FileSystem"
+      }
+    ],
+    "TotalRecordCount": 6,
+    "StartIndex": 0
+  }
+}

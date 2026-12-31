@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/Users/AuthenticateWithQuickConnect",
+    "body": {
+      "Secret": "fake-quick-connect-secret-3"
+    }
+  },
+  "status": 200,
+  "contentType": "application/json; charset=utf-8",
+  "body": {
+    "User": {
+      "Name": "test-user",
+      "ServerId": "00000000000000000000000000000001",
+      "Id": "00000000000000000000000000000002",
+      "HasPassword": true,
+      "HasConfiguredPassword": true,
+      "EnableAutoLogin": false,
+      "LastLoginDate": "2026-01-02T03:04:05.1632987Z",
+      "LastActivityDate": "2026-01-02T03:04:05.1632987Z"
+    },
+    "SessionInfo": {
+      "Id": "00000000000000000000000000000006",
+      "UserId": "00000000000000000000000000000002",
+      "UserName": "test-user",
+      "Client": "Response Recorder",
+      "LastActivityDate": "2026-01-02T03:04:05.53099Z",
+      "DeviceName": "Recorder",
+      "DeviceId": "00000000000000000000000000000005",
+      "ApplicationVersion": "1.0.0",
+      "IsActive": true,
+      "ServerId": "00000000000000000000000000000001"
+    },
+    "AccessToken": "fake-access-token-2",
+    "ServerId": "00000000000000000000000000000001"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/Users/Me"
+  },
+  "status": 200,
+  "contentType": "application/json; charset=utf-8",
+  "body": {
+    "Name": "test-user",
+    "ServerId": "00000000000000000000000000000001",
+    "Id": "00000000000000000000000000000002",
+    "HasPassword": true,
+    "HasConfiguredPassword": true,
+    "EnableAutoLogin": false,
+    "LastLoginDate": "2026-01-02T03:04:05.7117939Z",
+    "LastActivityDate": "2026-01-02T03:04:05.7117939Z"
+  }
+}
