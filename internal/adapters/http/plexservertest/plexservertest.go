@@ -221,6 +221,7 @@ func (s *Server) Allow(token string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.allowed[token] = true
+	delete(s.forbidden, token)
 }
 
 // Reject answers 401 for a token that was allowed.

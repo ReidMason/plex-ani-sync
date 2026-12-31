@@ -54,6 +54,11 @@ export interface AnimeShow {
   seasons: { number: number; episodes: AnimeEpisode[] }[];
 }
 
+interface AnimeList {
+  shows: AnimeShow[];
+  unavailableMediaSources: UnavailableMediaSource[];
+}
+
 interface Pin {
   id: number;
   code: string;
@@ -239,7 +244,7 @@ export async function setAnimeLibraries(mediaSourceId: number, keys: string[]): 
 export function useAnime() {
   return useQuery({
     queryKey: ["anime"],
-    queryFn: (): Promise<AnimeShow[]> => requestJSON("/api/anime", { failure: "Could not load anime" }),
+    queryFn: (): Promise<AnimeList> => requestJSON("/api/anime", { failure: "Could not load anime" }),
   });
 }
 

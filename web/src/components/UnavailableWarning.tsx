@@ -12,7 +12,7 @@ export function UnavailableWarning({ sources, children }: { sources: Unavailable
   const unreadable = sources.filter((s) => !s.needsSignIn);
   return (
     <Alert variant="warning">
-      {unreadable.length > 0 && <span>Could not read {urlsOf(unreadable)}. </span>}
+      {unreadable.length > 0 && `Could not read ${urlsOf(unreadable)}. `}
       {expired.length > 0 && (
         <span>
           Could not read {urlsOf(expired)} because the sign-in has expired. <AppLink to="/media-sources">Sign in again</AppLink>.{" "}

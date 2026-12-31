@@ -147,7 +147,7 @@ describe("Sync page with an Unavailable Media Source", () => {
     expect(expired).toHaveTextContent("http://cabin:32400");
     expect(expired).not.toHaveTextContent("http://attic:32400");
     expect(within(expired).getByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/media-sources");
-    expect(screen.getByText(/Could not read http:\/\/attic:32400\./)).not.toHaveTextContent("http://cabin:32400");
+    expect(expired.closest("[role]")).toHaveTextContent("Could not read http://attic:32400.");
   });
 
   it("does not mention sign-in when no source needs it", async () => {

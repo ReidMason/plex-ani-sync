@@ -61,6 +61,11 @@ type ShowView struct {
 	Uncovered    []uncoveredJSON   `json:"uncoveredEpisodes"`
 }
 
+type ShowList struct {
+	Shows       []ShowView        `json:"shows"`
+	Unavailable []unavailableJSON `json:"unavailableMediaSources"`
+}
+
 func toShowsJSON(shows []show) []ShowView {
 	out := make([]ShowView, len(shows))
 	for i, s := range shows {
@@ -101,16 +106,13 @@ func (s show) toJSON() ShowView {
 	return out
 }
 
-// Anime lists the shows in the user's anime Libraries with their mapping status.
-func (sy *syncer) Anime(ctx context.Context, userID int64) ([]ShowView, error) {
+// Anime lists the readable shows in the user's anime Libraries with their mapping status, and the Media Sources that were Unavailable.
+func (sy *syncer) Anime(ctx context.Context, userID int64) (ShowList, error) {
 	read, err := sy.userShows(ctx, userID)
 	if err != nil {
-		return nil, err
+		return ShowList{}, err
 	}
-	if len(read.outages) > 0 {
-		return nil, read.outages[0].err
-	}
-	return toShowsJSON(read.shows), nil
+	return ShowList{Shows: toShowsJSON(read.shows), Unavailable: toUnavailableJSON(read.outages)}, nil
 }
 
 type userShows struct {

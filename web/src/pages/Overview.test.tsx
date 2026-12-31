@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { fakeMe } from "@/test/fakeApi";
@@ -10,6 +10,7 @@ const plan = (overrides = {}) => ({
     { anilistId: 2, seasons: [1], title: "B", current: null, proposed: { status: "CURRENT", progress: 1 }, reason: "" },
   ],
   skipped: [],
+  unavailableMediaSources: [],
   computedAt: "2026-01-01T10:00:00Z",
   trigger: "scheduled",
   outcome: "succeeded",
@@ -53,6 +54,37 @@ describe("overview sync status", () => {
     await renderApp({ ...baseRoutes, "GET /api/schedule": { enabled: false, mode: "dry_run", timezone: "UTC" }, "GET /api/sync/plan": plan() });
 
     expect(await screen.findByText("Scheduled sync is off")).toBeInTheDocument();
+  });
+});
+
+describe("overview with an Unavailable Media Source", () => {
+  const attic = { id: 2, url: "http://attic:32400", kind: "plex", needsSignIn: false };
+
+  it("warns that the latest sync missed the source, and names it", async () => {
+    await renderApp({ ...baseRoutes, "GET /api/sync/plan": plan({ unavailableMediaSources: [attic] }) });
+
+    expect(await screen.findByText(/Could not read http:\/\/attic:32400/)).toHaveTextContent("The latest sync plan only covers your other media sources");
+  });
+
+  it("drops the warning once a new sync reaches every source", async () => {
+    let current = plan({ unavailableMediaSources: [attic] });
+    const { user } = await renderApp({ ...baseRoutes, "GET /api/sync/plan": () => current });
+    await screen.findByText(/Could not read/);
+    current = plan();
+
+    await user.click(screen.getByRole("link", { name: "Settings" }));
+    await screen.findByRole("heading", { level: 1, name: "Settings" });
+    await user.click(screen.getByRole("link", { name: "Overview" }));
+
+    await screen.findByRole("region", { name: "Sync status" });
+    await waitFor(() => expect(screen.queryByText(/Could not read/)).not.toBeInTheDocument());
+  });
+
+  it("shows no warning before the first sync", async () => {
+    await renderApp({ ...baseRoutes, "GET /api/sync/plan": { status: 404 } });
+
+    await screen.findByText("Not run yet");
+    expect(screen.queryByText(/Could not read/)).not.toBeInTheDocument();
   });
 });
 

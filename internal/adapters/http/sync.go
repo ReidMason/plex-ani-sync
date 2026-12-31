@@ -12,12 +12,12 @@ import (
 )
 
 func (h *handlers) anime(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
-	shows, err := h.Sync.Anime(r.Context(), s.UserID)
+	list, err := h.Sync.Anime(r.Context(), s.UserID)
 	if err != nil {
 		h.mediaError(w, err)
 		return
 	}
-	writeJSON(w, shows)
+	writeJSON(w, list)
 }
 
 func (h *handlers) syncNow(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
