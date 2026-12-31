@@ -1,11 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
-import { type MediaSource, type Me, removeMediaSource } from "@/api";
+import { type MediaSourceStatus, type Me, removeMediaSource } from "@/api";
 import { AddServer } from "@/components/AddServer";
 import { LibraryPicker } from "@/components/LibraryPicker";
 import { ReSignInBanner } from "@/components/ReSignInBanner";
 import {
   Alert,
+  Badge,
   Button,
   Card,
   CardContent,
@@ -19,16 +20,13 @@ import {
 } from "@reidmason/ui";
 import { refreshAll } from "@/refresh";
 
-export function MediaSources({ me, sources }: { me: Me; sources: MediaSource[] }) {
+export function MediaSources({ me, sources }: { me: Me; sources: MediaSourceStatus[] }) {
   const queryClient = useQueryClient();
   const onChanged = () => refreshAll(queryClient);
   const remove = useMutation({
     mutationFn: removeMediaSource,
     onSuccess: onChanged,
   });
-  const status = me.plex?.needsReSignIn
-    ? ({ variant: "warning", label: "Needs sign-in" } as const)
-    : ({ variant: "success", label: "Connected" } as const);
 
   return (
     <>
@@ -38,10 +36,11 @@ export function MediaSources({ me, sources }: { me: Me; sources: MediaSource[] }
         {sources.map((s) => (
           <ListItem key={s.id} className="flex-wrap">
             <ListItemLeading>
-              <StatusDot variant={status.variant} role="img" aria-label={status.label} />
+              {s.needsSignIn ? <StatusDot variant="warning" aria-hidden /> : <StatusDot variant="success" role="img" aria-label="Connected" />}
             </ListItemLeading>
             <ListItemBody className="font-mono text-sm break-all">{s.url}</ListItemBody>
             <ListItemTrailing>
+              {s.needsSignIn && <Badge variant="warning">Needs sign-in</Badge>}
               <Button variant="outline" size="sm" disabled={remove.isPending} onClick={() => remove.mutate(s.id)}>
                 Remove
               </Button>

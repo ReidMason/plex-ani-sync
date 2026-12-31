@@ -223,6 +223,13 @@ func (s *Server) Allow(token string) {
 	s.allowed[token] = true
 }
 
+// Reject answers 401 for a token that was allowed.
+func (s *Server) Reject(token string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.allowed, token)
+}
+
 func (s *Server) Forbid(token string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

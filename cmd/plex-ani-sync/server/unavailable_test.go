@@ -43,18 +43,32 @@ func assertUnavailable(t *testing.T, got []unavailableMediaSource, urls ...strin
 func TestProgressStillSyncsFromReadableMediaSourcesWhileAnotherIsUnavailable(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
-		fail        func(*plexservertest.Server)
+		fail        func(*app, *plexservertest.Server)
 		needsSignIn bool
 	}{
-		"down":                      {fail: func(s *plexservertest.Server) { s.SetDown(true) }},
-		"rejecting credentials":     {fail: func(s *plexservertest.Server) { s.Forbid("tok-a") }, needsSignIn: true},
-		"failing to load a Library": {fail: func(s *plexservertest.Server) { s.FailLibrary("2") }},
+		"down":                      {fail: func(_ *app, s *plexservertest.Server) { s.SetDown(true) }},
+		"failing to load a Library": {fail: func(_ *app, s *plexservertest.Server) { s.FailLibrary("2") }},
+		"rejecting a revoked Plex Account": {fail: func(p *app, s *plexservertest.Server) {
+			p.tv.RevokeToken("tok-a")
+			s.Reject("tok-a")
+		}, needsSignIn: true},
+		"forbidding a revoked Plex Account": {fail: func(p *app, s *plexservertest.Server) {
+			p.tv.RevokeToken("tok-a")
+			s.Forbid("tok-a")
+		}, needsSignIn: true},
+		"rejecting a working Plex Account":  {fail: func(_ *app, s *plexservertest.Server) { s.Reject("tok-a") }},
+		"forbidding a working Plex Account": {fail: func(_ *app, s *plexservertest.Server) { s.Forbid("tok-a") }},
+		"rejecting during a plex.tv outage": {fail: func(p *app, s *plexservertest.Server) {
+			p.tv.SetDown(true)
+			s.Reject("tok-a")
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			p, b, _, failing := readableAndFailing(t)
 			linkedToList(p, b)
-			c.fail(failing)
+			b.plexUsername()
+			c.fail(p, failing)
 
 			status, plan := b.syncNow()
 

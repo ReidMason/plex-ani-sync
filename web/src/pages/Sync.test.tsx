@@ -128,7 +128,7 @@ describe("Sync page selection", () => {
 });
 
 describe("Sync page with an Unavailable Media Source", () => {
-  const unavailable = (id: number, url: string) => ({ id, url, kind: "plex", needsSignIn: false });
+  const unavailable = (id: number, url: string, needsSignIn = false) => ({ id, url, kind: "plex", needsSignIn });
 
   it("warns about each source the plan is missing and that changes were held back", async () => {
     const unavailableMediaSources = [unavailable(1, "http://attic:32400"), unavailable(2, "http://cabin:32400")];
@@ -137,6 +137,25 @@ describe("Sync page with an Unavailable Media Source", () => {
     const warning = (await screen.findByText(/http:\/\/attic:32400/)).closest("[role]");
     expect(warning).toHaveTextContent("http://cabin:32400");
     expect(warning).toHaveTextContent(/Changes to paused or dropped are held back/);
+  });
+
+  it("tells an expired sign-in apart from a source that could not be reached", async () => {
+    const unavailableMediaSources = [unavailable(1, "http://attic:32400"), unavailable(2, "http://cabin:32400", true)];
+    await renderApp({ ...routes, "GET /api/sync/plan": { ...plan, unavailableMediaSources } }, "/sync");
+
+    const expired = await screen.findByText(/sign-in has expired/);
+    expect(expired).toHaveTextContent("http://cabin:32400");
+    expect(expired).not.toHaveTextContent("http://attic:32400");
+    expect(within(expired).getByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/media-sources");
+    expect(screen.getByText(/Could not read http:\/\/attic:32400\./)).not.toHaveTextContent("http://cabin:32400");
+  });
+
+  it("does not mention sign-in when no source needs it", async () => {
+    const unavailableMediaSources = [unavailable(1, "http://attic:32400")];
+    await renderApp({ ...routes, "GET /api/sync/plan": { ...plan, unavailableMediaSources } }, "/sync");
+
+    await screen.findByText(/http:\/\/attic:32400/);
+    expect(screen.queryByText(/[Ss]ign.in/)).not.toBeInTheDocument();
   });
 
   it("drops the warning once a refreshed plan reaches every source", async () => {

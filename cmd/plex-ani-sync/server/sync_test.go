@@ -41,10 +41,7 @@ type planSkip struct {
 	Reason string `json:"reason"`
 }
 
-type unavailableMediaSource struct {
-	mediaSource
-	NeedsSignIn bool `json:"needsSignIn"`
-}
+type unavailableMediaSource = mediaSource
 
 type syncPlan struct {
 	Changes     []planChange             `json:"changes"`

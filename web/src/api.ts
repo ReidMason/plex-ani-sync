@@ -16,9 +16,11 @@ export interface MediaSource {
   kind: "plex";
 }
 
-export interface UnavailableMediaSource extends MediaSource {
+export interface MediaSourceStatus extends MediaSource {
   needsSignIn: boolean;
 }
+
+export type UnavailableMediaSource = MediaSourceStatus;
 
 export interface Library {
   key: string;
@@ -105,7 +107,7 @@ async function fetchMe(): Promise<Me> {
   });
 }
 
-function fetchMediaSources(): Promise<MediaSource[]> {
+function fetchMediaSources(): Promise<MediaSourceStatus[]> {
   return requestJSON("/api/media-sources", { failure: "Listing media sources failed" });
 }
 
