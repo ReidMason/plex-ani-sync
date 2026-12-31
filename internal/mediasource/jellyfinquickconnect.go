@@ -33,10 +33,9 @@ type quickConnectPurpose struct {
 // quickConnectRequest is sealed before it leaves the app, as its secret can be exchanged for a token.
 type quickConnectRequest struct {
 	quickConnectPurpose
-	// ReplacesDeviceID is the sign-in the Media Source had when the code was given out.
-	ReplacesDeviceID string
-	DeviceID         string
-	Secret           string
+	Replaces replaceable
+	DeviceID string
+	Secret   string
 }
 
 // CheckJellyfin returns ErrAlreadyAdded or the jellyfin.Client errors when the server cannot be added.
@@ -59,7 +58,7 @@ func (s *Service) StartJellyfinQuickConnect(ctx context.Context, userID int64, r
 	if err != nil {
 		return QuickConnect{}, err
 	}
-	return s.jellyfin.startQuickConnect(ctx, quickConnectPurpose{UserID: userID, ServerURL: serverURL}, "")
+	return s.jellyfin.startQuickConnect(ctx, quickConnectPurpose{UserID: userID, ServerURL: serverURL}, replaceable{Which: noSignIn})
 }
 
 // AddJellyfinWithQuickConnect returns nil while the code awaits approval, and jellyfin.ErrQuickConnectExpired for a request that has expired or belongs to another User or server.
@@ -86,13 +85,13 @@ func (s *Service) AddJellyfinWithQuickConnect(ctx context.Context, userID int64,
 	return &src, nil
 }
 
-func (j jellyfinConnector) startQuickConnect(ctx context.Context, purpose quickConnectPurpose, replacesDeviceID string) (QuickConnect, error) {
+func (j jellyfinConnector) startQuickConnect(ctx context.Context, purpose quickConnectPurpose, replaces replaceable) (QuickConnect, error) {
 	deviceID := uuid.NewString()
 	started, err := j.client.StartQuickConnect(ctx, purpose.ServerURL, deviceID)
 	if err != nil {
 		return QuickConnect{}, err
 	}
-	plain, err := json.Marshal(quickConnectRequest{quickConnectPurpose: purpose, ReplacesDeviceID: replacesDeviceID, DeviceID: deviceID, Secret: started.Secret})
+	plain, err := json.Marshal(quickConnectRequest{quickConnectPurpose: purpose, Replaces: replaces, DeviceID: deviceID, Secret: started.Secret})
 	if err != nil {
 		return QuickConnect{}, err
 	}

@@ -27,7 +27,7 @@ func (s *Service) SignInToJellyfinAgain(ctx context.Context, userID, sourceID in
 	if err != nil {
 		return MediaSource{}, err
 	}
-	return s.replaceJellyfinSignIn(ctx, userID, src, signIn, nil)
+	return s.replaceJellyfinSignIn(ctx, userID, src, signIn, replaceable{Which: anySignIn})
 }
 
 // StartJellyfinQuickConnectAgain returns the same errors as CheckJellyfinSource, or jellyfin.ErrQuickConnectDisabled.
@@ -36,11 +36,14 @@ func (s *Service) StartJellyfinQuickConnectAgain(ctx context.Context, userID, so
 	if err != nil {
 		return QuickConnect{}, err
 	}
+	replaces := replaceable{Which: noSignIn}
 	current, err := s.db.JellyfinSignIn(ctx, src.ID)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
+	if err == nil {
+		replaces = replaceable{Which: oneSignIn, DeviceID: current.DeviceID}
+	} else if !errors.Is(err, store.ErrNotFound) {
 		return QuickConnect{}, err
 	}
-	return s.jellyfin.startQuickConnect(ctx, purposeOfSigningInAgain(userID, src), current.DeviceID)
+	return s.jellyfin.startQuickConnect(ctx, purposeOfSigningInAgain(userID, src), replaces)
 }
 
 // SignInToJellyfinAgainWithQuickConnect returns nil while the code awaits approval, and jellyfin.ErrQuickConnectExpired for a request that has expired, was issued for anything else or was overtaken by another sign-in.
@@ -60,11 +63,36 @@ func (s *Service) SignInToJellyfinAgainWithQuickConnect(ctx context.Context, use
 	if err := s.jellyfin.confirmQuickConnect(context.WithoutCancel(ctx), src.URL, *signIn); err != nil {
 		return nil, err
 	}
-	signedIn, err := s.replaceJellyfinSignIn(ctx, userID, src, *signIn, &request.ReplacesDeviceID)
+	signedIn, err := s.replaceJellyfinSignIn(ctx, userID, src, *signIn, request.Replaces)
 	if err != nil {
 		return nil, err
 	}
 	return &signedIn, nil
+}
+
+type signInChoice string
+
+const (
+	anySignIn signInChoice = "any"
+	noSignIn  signInChoice = "none"
+	oneSignIn signInChoice = "one"
+)
+
+// replaceable is what a new sign-in may take the place of; DeviceID is set only for oneSignIn.
+type replaceable struct {
+	Which    signInChoice
+	DeviceID string
+}
+
+func (r replaceable) allows(current *store.JellyfinSignIn) bool {
+	switch r.Which {
+	case anySignIn:
+		return true
+	case noSignIn:
+		return current == nil
+	default:
+		return current != nil && current.DeviceID == r.DeviceID
+	}
 }
 
 func purposeOfSigningInAgain(userID int64, src store.MediaSource) quickConnectPurpose {
@@ -88,7 +116,7 @@ func (s *Service) checkedJellyfinSource(ctx context.Context, userID, sourceID in
 }
 
 // replaceJellyfinSignIn revokes whichever sign-in ends up unused. A non-nil replaces is the only sign-in it may replace.
-func (s *Service) replaceJellyfinSignIn(ctx context.Context, userID int64, src store.MediaSource, signIn jellyfin.SignIn, replaces *string) (MediaSource, error) {
+func (s *Service) replaceJellyfinSignIn(ctx context.Context, userID int64, src store.MediaSource, signIn jellyfin.SignIn, replaces replaceable) (MediaSource, error) {
 	// The server has already signed the app in, so a User who leaves now must still get the result.
 	ctx = context.WithoutCancel(ctx)
 	replaced, err := s.swapJellyfinSignIn(ctx, userID, src.ID, signIn, replaces)
@@ -105,23 +133,25 @@ func (s *Service) replaceJellyfinSignIn(ctx context.Context, userID int64, src s
 }
 
 // swapJellyfinSignIn returns the sign-in it replaced, or nil when there was none or signIn was already saved, as repeated Quick Connect polls get the same one.
-func (s *Service) swapJellyfinSignIn(ctx context.Context, userID, sourceID int64, signIn jellyfin.SignIn, replaces *string) (replaced *store.JellyfinSignIn, err error) {
+func (s *Service) swapJellyfinSignIn(ctx context.Context, userID, sourceID int64, signIn jellyfin.SignIn, replaces replaceable) (replaced *store.JellyfinSignIn, err error) {
 	err = s.db.InTx(ctx, func(tx store.Store) error {
 		if _, err := tx.LockMediaSource(ctx, sourceID, userID); err != nil {
 			return err
 		}
-		current, err := tx.JellyfinSignIn(ctx, sourceID)
-		missing := errors.Is(err, store.ErrNotFound)
-		switch {
-		case err != nil && !missing:
+		var current *store.JellyfinSignIn
+		if saved, err := tx.JellyfinSignIn(ctx, sourceID); err == nil {
+			current = &saved
+		} else if !errors.Is(err, store.ErrNotFound) {
 			return err
-		case current.DeviceID == signIn.DeviceID:
-			return nil
-		case replaces != nil && current.DeviceID != *replaces:
-			return jellyfin.ErrQuickConnectExpired
-		case !missing:
-			replaced = &current
 		}
+		// Repeated Quick Connect polls get the same sign-in.
+		if current != nil && current.DeviceID == signIn.DeviceID {
+			return nil
+		}
+		if !replaces.allows(current) {
+			return jellyfin.ErrQuickConnectExpired
+		}
+		replaced = current
 		return s.jellyfin.save(ctx, tx, sourceID, signIn)
 	})
 	return replaced, err

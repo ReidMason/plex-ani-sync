@@ -207,16 +207,16 @@ func (o openJellyfin) SignInID() string { return o.signIn.DeviceID }
 
 func (o openJellyfin) Libraries(ctx context.Context) ([]media.Library, error) {
 	libraries, err := o.connector.client.Libraries(ctx, o.source.URL, o.signIn)
-	return libraries, o.remember(ctx, err)
+	return libraries, o.recordAndConvertError(ctx, err)
 }
 
 func (o openJellyfin) Shows(ctx context.Context, libraryKey string) ([]media.Show, error) {
 	shows, err := o.connector.client.Shows(ctx, o.source.URL, o.signIn, libraryKey)
-	return shows, o.remember(ctx, err)
+	return shows, o.recordAndConvertError(ctx, err)
 }
 
-// remember records whether the server accepted the sign-in, which a read that failed for another reason doesn't show.
-func (o openJellyfin) remember(ctx context.Context, readErr error) error {
+// recordAndConvertError records whether the server accepted the sign-in, which a read that failed for another reason doesn't show.
+func (o openJellyfin) recordAndConvertError(ctx context.Context, readErr error) error {
 	rejected := errors.Is(readErr, jellyfin.ErrSignInRejected)
 	if readErr != nil && !rejected {
 		return readErr
