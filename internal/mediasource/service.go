@@ -171,6 +171,8 @@ func (s *Service) loadLibraries(ctx context.Context, userID, sourceID int64) (st
 
 // OpenSource reads one Media Source with the credentials it was opened with. A read returns a SignInError when the server's answer already shows that only signing in again will help.
 type OpenSource interface {
+	// SignInID changes when the User signs in to this Media Source again, possibly as someone else. It is empty for kinds that don't sign in per source.
+	SignInID() string
 	// Libraries returns only libraries that hold shows.
 	Libraries(ctx context.Context) ([]media.Library, error)
 	// Shows includes specials.

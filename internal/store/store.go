@@ -173,7 +173,10 @@ type Store interface {
 	ListMediaSources(ctx context.Context, userID int64) ([]MediaSource, error)
 	DeleteMediaSource(ctx context.Context, id, userID int64) (deleted bool, err error)
 	MediaSource(ctx context.Context, id, userID int64) (MediaSource, error)
-	InsertJellyfinSignIn(ctx context.Context, mediaSourceID int64, s JellyfinSignIn) error
+	// LockMediaSource is MediaSource that also makes other callers of it wait until the transaction ends.
+	LockMediaSource(ctx context.Context, id, userID int64) (MediaSource, error)
+	// SaveJellyfinSignIn replaces the Media Source's earlier sign-in, and always saves it as not rejected.
+	SaveJellyfinSignIn(ctx context.Context, mediaSourceID int64, s JellyfinSignIn) error
 	JellyfinSignIn(ctx context.Context, mediaSourceID int64) (JellyfinSignIn, error)
 	// SetJellyfinSignInRejected changes nothing once the Media Source has a sign-in with another device ID.
 	SetJellyfinSignInRejected(ctx context.Context, mediaSourceID int64, deviceID string, rejected bool) error

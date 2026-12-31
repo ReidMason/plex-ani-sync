@@ -21,12 +21,21 @@ type QuickConnect struct {
 	Request []byte `json:"request"`
 }
 
-// quickConnectRequest is sealed before it leaves the app, as its secret can be exchanged for a token.
-type quickConnectRequest struct {
+// quickConnectPurpose is all that a request may be used for.
+type quickConnectPurpose struct {
 	UserID    int64
 	ServerURL string
-	DeviceID  string
-	Secret    string
+	// MediaSourceID is the Media Source to sign in to again, or 0 to add the server.
+	MediaSourceID int64
+}
+
+// quickConnectRequest is sealed before it leaves the app, as its secret can be exchanged for a token.
+type quickConnectRequest struct {
+	quickConnectPurpose
+	// ReplacesDeviceID is the sign-in the Media Source had when the code was given out.
+	ReplacesDeviceID string
+	DeviceID         string
+	Secret           string
 }
 
 // CheckJellyfin returns ErrAlreadyAdded or the jellyfin.Client errors when the server cannot be added.
@@ -35,7 +44,11 @@ func (s *Service) CheckJellyfin(ctx context.Context, userID int64, rawURL string
 	if err != nil {
 		return JellyfinServerInfo{}, err
 	}
-	enabled, err := s.jellyfin.client.QuickConnectEnabled(ctx, serverURL)
+	return s.jellyfin.serverInfo(ctx, serverURL)
+}
+
+func (j jellyfinConnector) serverInfo(ctx context.Context, serverURL string) (JellyfinServerInfo, error) {
+	enabled, err := j.client.QuickConnectEnabled(ctx, serverURL)
 	return JellyfinServerInfo{QuickConnectEnabled: enabled}, err
 }
 
@@ -45,7 +58,7 @@ func (s *Service) StartJellyfinQuickConnect(ctx context.Context, userID int64, r
 	if err != nil {
 		return QuickConnect{}, err
 	}
-	return s.jellyfin.startQuickConnect(ctx, userID, serverURL)
+	return s.jellyfin.startQuickConnect(ctx, quickConnectPurpose{UserID: userID, ServerURL: serverURL}, "")
 }
 
 // AddJellyfinWithQuickConnect returns nil while the code awaits approval, and jellyfin.ErrQuickConnectExpired for a request that has expired or belongs to another User or server.
@@ -54,7 +67,11 @@ func (s *Service) AddJellyfinWithQuickConnect(ctx context.Context, userID int64,
 	if err != nil {
 		return nil, err
 	}
-	signIn, err := s.jellyfin.finishQuickConnect(ctx, userID, serverURL, request)
+	opened, err := s.jellyfin.openQuickConnect(quickConnectPurpose{UserID: userID, ServerURL: serverURL}, request)
+	if err != nil {
+		return nil, err
+	}
+	signIn, err := s.jellyfin.finishQuickConnect(ctx, opened)
 	if err != nil || signIn == nil {
 		return nil, err
 	}
@@ -66,13 +83,13 @@ func (s *Service) AddJellyfinWithQuickConnect(ctx context.Context, userID int64,
 	return &src, nil
 }
 
-func (j jellyfinConnector) startQuickConnect(ctx context.Context, userID int64, serverURL string) (QuickConnect, error) {
+func (j jellyfinConnector) startQuickConnect(ctx context.Context, purpose quickConnectPurpose, replacesDeviceID string) (QuickConnect, error) {
 	deviceID := uuid.NewString()
-	started, err := j.client.StartQuickConnect(ctx, serverURL, deviceID)
+	started, err := j.client.StartQuickConnect(ctx, purpose.ServerURL, deviceID)
 	if err != nil {
 		return QuickConnect{}, err
 	}
-	plain, err := json.Marshal(quickConnectRequest{UserID: userID, ServerURL: serverURL, DeviceID: deviceID, Secret: started.Secret})
+	plain, err := json.Marshal(quickConnectRequest{quickConnectPurpose: purpose, ReplacesDeviceID: replacesDeviceID, DeviceID: deviceID, Secret: started.Secret})
 	if err != nil {
 		return QuickConnect{}, err
 	}
@@ -80,18 +97,23 @@ func (j jellyfinConnector) startQuickConnect(ctx context.Context, userID int64, 
 	return QuickConnect{Code: started.Code, Request: sealed}, err
 }
 
-// finishQuickConnect returns nil while the code awaits approval.
-func (j jellyfinConnector) finishQuickConnect(ctx context.Context, userID int64, serverURL string, sealed []byte) (*jellyfin.SignIn, error) {
+// openQuickConnect returns jellyfin.ErrQuickConnectExpired for a request issued for any other purpose.
+func (j jellyfinConnector) openQuickConnect(purpose quickConnectPurpose, sealed []byte) (quickConnectRequest, error) {
 	var request quickConnectRequest
 	plain, err := j.box.Open(sealed)
-	if err != nil || json.Unmarshal(plain, &request) != nil || request.UserID != userID || request.ServerURL != serverURL {
-		return nil, jellyfin.ErrQuickConnectExpired
+	if err != nil || json.Unmarshal(plain, &request) != nil || request.quickConnectPurpose != purpose {
+		return quickConnectRequest{}, jellyfin.ErrQuickConnectExpired
 	}
-	approved, err := j.client.QuickConnectApproved(ctx, serverURL, request.Secret)
+	return request, nil
+}
+
+// finishQuickConnect returns nil while the code awaits approval.
+func (j jellyfinConnector) finishQuickConnect(ctx context.Context, request quickConnectRequest) (*jellyfin.SignIn, error) {
+	approved, err := j.client.QuickConnectApproved(ctx, request.ServerURL, request.Secret)
 	if err != nil || !approved {
 		return nil, err
 	}
-	signIn, err := j.client.SignInWithQuickConnect(context.WithoutCancel(ctx), serverURL, request.DeviceID, request.Secret)
+	signIn, err := j.client.SignInWithQuickConnect(context.WithoutCancel(ctx), request.ServerURL, request.DeviceID, request.Secret)
 	if err != nil {
 		return nil, err
 	}

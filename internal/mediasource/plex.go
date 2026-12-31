@@ -52,6 +52,9 @@ type openPlex struct {
 	conn   media.Connection
 }
 
+// SignInID is empty, as the Plex Account outlives any one sign-in.
+func (openPlex) SignInID() string { return "" }
+
 func (o openPlex) Libraries(ctx context.Context) ([]media.Library, error) {
 	return o.reader.Libraries(ctx, o.conn)
 }

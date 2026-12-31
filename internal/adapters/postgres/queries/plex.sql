@@ -28,6 +28,9 @@ DELETE FROM media_sources WHERE id = $1 AND user_id = $2;
 -- name: GetMediaSource :one
 SELECT id, url, kind FROM media_sources WHERE id = $1 AND user_id = $2;
 
+-- name: LockMediaSource :one
+SELECT id, url, kind FROM media_sources WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE;
+
 -- name: ListAnimeLibraryKeys :many
 SELECT library_key FROM anime_libraries WHERE media_source_id = $1;
 

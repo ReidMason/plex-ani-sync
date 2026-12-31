@@ -33,6 +33,14 @@ type Server struct {
 	quickConnectOff bool
 	codes           int
 	quickConnects   map[string]*quickConnect
+	keepsSessions   bool
+	held            *heldResponses
+}
+
+type heldResponses struct {
+	path     string
+	computed chan struct{}
+	release  chan struct{}
 }
 
 // quickConnect is signed in on approval, so every exchange of its secret returns that one token.
@@ -161,6 +169,37 @@ func (s *Server) IssuedTokens() []string {
 	return append([]string{}, s.issued...)
 }
 
+// FailSignOuts answers 500 to every sign-out, which leaves the session working.
+func (s *Server) FailSignOuts() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.keepsSessions = true
+}
+
+// HoldResponses works out the response to each request for a path but keeps it back until release is called; computed receives one value per held response.
+func (s *Server) HoldResponses(path string) (computed <-chan struct{}, release func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	held := &heldResponses{path: path, computed: make(chan struct{}, 16), release: make(chan struct{})}
+	s.held = held
+	return held.computed, sync.OnceFunc(func() {
+		s.mu.Lock()
+		s.held = nil
+		s.mu.Unlock()
+		close(held.release)
+	})
+}
+
+func (h *heldResponses) serve(next http.Handler, w http.ResponseWriter, r *http.Request) {
+	response := httptest.NewRecorder()
+	next.ServeHTTP(response, r)
+	h.computed <- struct{}{}
+	<-h.release
+	maps.Copy(w.Header(), response.Header())
+	w.WriteHeader(response.Code)
+	_, _ = w.Write(response.Body.Bytes())
+}
+
 func (s *Server) Requests() []Request {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -173,13 +212,17 @@ func (s *Server) record(next http.Handler) http.Handler {
 		r.Body = io.NopCloser(bytes.NewReader(body))
 		s.mu.Lock()
 		s.requests = append(s.requests, Request{Method: r.Method, URL: r.URL.String(), Header: r.Header.Clone(), Body: string(body)})
-		down, garbled := s.down, s.garbled
+		down, garbled, held := s.down, s.garbled, s.held
 		s.mu.Unlock()
 		if down {
 			panic(http.ErrAbortHandler)
 		}
 		if garbled {
 			writeJSON(w, map[string]any{})
+			return
+		}
+		if held != nil && strings.HasSuffix(r.URL.Path, held.path) {
+			held.serve(next, w, r)
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -312,6 +355,10 @@ func (s *Server) signOut(w http.ResponseWriter, r *http.Request) {
 	token := authorizationOf(r)["Token"]
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.keepsSessions {
+		refuse(w, http.StatusInternalServerError)
+		return
+	}
 	if _, ok := s.sessions[token]; !ok {
 		w.WriteHeader(http.StatusUnauthorized)
 		return

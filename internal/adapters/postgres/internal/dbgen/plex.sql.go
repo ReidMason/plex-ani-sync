@@ -228,6 +228,28 @@ func (q *Queries) ListMediaSources(ctx context.Context, userID int64) ([]ListMed
 	return items, nil
 }
 
+const lockMediaSource = `-- name: LockMediaSource :one
+SELECT id, url, kind FROM media_sources WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE
+`
+
+type LockMediaSourceParams struct {
+	ID     int64
+	UserID int64
+}
+
+type LockMediaSourceRow struct {
+	ID   int64
+	Url  string
+	Kind string
+}
+
+func (q *Queries) LockMediaSource(ctx context.Context, arg LockMediaSourceParams) (LockMediaSourceRow, error) {
+	row := q.db.QueryRow(ctx, lockMediaSource, arg.ID, arg.UserID)
+	var i LockMediaSourceRow
+	err := row.Scan(&i.ID, &i.Url, &i.Kind)
+	return i, err
+}
+
 const upsertPlexAccount = `-- name: UpsertPlexAccount :exec
 INSERT INTO plex_accounts (user_id, token_encrypted)
 VALUES ($1, $2)

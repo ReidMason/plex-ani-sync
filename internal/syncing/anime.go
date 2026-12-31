@@ -228,7 +228,7 @@ func (sy *syncer) listShows(ctx context.Context, sel selection, opened mediasour
 	g, gctx := errgroup.WithContext(ctx)
 	for i, key := range keys {
 		g.Go(func() (err error) {
-			perLibrary[i], err = sy.shows.get(gctx, showsKey(sel.source.ID, key), func() ([]media.Show, error) {
+			perLibrary[i], err = sy.shows.get(gctx, showsKey(sel.source.ID, opened.SignInID(), key), func() ([]media.Show, error) {
 				return opened.Shows(gctx, key)
 			})
 			return err

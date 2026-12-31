@@ -32,20 +32,23 @@ func (q *Queries) GetJellyfinSignIn(ctx context.Context, mediaSourceID int64) (G
 	return i, err
 }
 
-const insertJellyfinSignIn = `-- name: InsertJellyfinSignIn :exec
+const saveJellyfinSignIn = `-- name: SaveJellyfinSignIn :exec
 INSERT INTO jellyfin_sign_ins (media_source_id, token_encrypted, device_id, jellyfin_user_id)
 VALUES ($1, $2, $3, $4)
+ON CONFLICT (media_source_id) DO UPDATE
+SET token_encrypted = EXCLUDED.token_encrypted, device_id = EXCLUDED.device_id,
+    jellyfin_user_id = EXCLUDED.jellyfin_user_id, rejected = false
 `
 
-type InsertJellyfinSignInParams struct {
+type SaveJellyfinSignInParams struct {
 	MediaSourceID  int64
 	TokenEncrypted []byte
 	DeviceID       string
 	JellyfinUserID string
 }
 
-func (q *Queries) InsertJellyfinSignIn(ctx context.Context, arg InsertJellyfinSignInParams) error {
-	_, err := q.db.Exec(ctx, insertJellyfinSignIn,
+func (q *Queries) SaveJellyfinSignIn(ctx context.Context, arg SaveJellyfinSignInParams) error {
+	_, err := q.db.Exec(ctx, saveJellyfinSignIn,
 		arg.MediaSourceID,
 		arg.TokenEncrypted,
 		arg.DeviceID,

@@ -24,14 +24,18 @@ func (s *Service) AddJellyfinWithPassword(ctx context.Context, userID int64, raw
 	if err != nil {
 		return MediaSource{}, err
 	}
-	if strings.TrimSpace(username) == "" {
-		return MediaSource{}, jellyfin.ErrWrongCredentials
-	}
-	signIn, err := s.jellyfin.client.SignInWithPassword(ctx, serverURL, uuid.NewString(), username, password)
+	signIn, err := s.jellyfin.signInWithPassword(ctx, serverURL, username, password)
 	if err != nil {
 		return MediaSource{}, err
 	}
 	return s.saveJellyfin(ctx, userID, serverURL, signIn)
+}
+
+func (j jellyfinConnector) signInWithPassword(ctx context.Context, serverURL, username, password string) (jellyfin.SignIn, error) {
+	if strings.TrimSpace(username) == "" {
+		return jellyfin.SignIn{}, jellyfin.ErrWrongCredentials
+	}
+	return j.client.SignInWithPassword(ctx, serverURL, uuid.NewString(), username, password)
 }
 
 // checkNewJellyfin returns the normalised address of a server the User can sign in to and hasn't added yet.
@@ -93,7 +97,7 @@ func (s *Service) insertJellyfin(ctx context.Context, userID int64, serverURL st
 		if err != nil {
 			return err
 		}
-		return tx.InsertJellyfinSignIn(ctx, src.ID, store.JellyfinSignIn{TokenEncrypted: sealed, DeviceID: signIn.DeviceID, JellyfinUserID: signIn.UserID})
+		return tx.SaveJellyfinSignIn(ctx, src.ID, store.JellyfinSignIn{TokenEncrypted: sealed, DeviceID: signIn.DeviceID, JellyfinUserID: signIn.UserID})
 	})
 	return src, err
 }
@@ -160,11 +164,16 @@ func (j jellyfinConnector) signIn(ctx context.Context, src store.MediaSource) (s
 	if err != nil {
 		return signIn, false, err
 	}
+	signIn, err = j.unseal(stored)
+	return signIn, stored.Rejected, err
+}
+
+func (j jellyfinConnector) unseal(stored store.JellyfinSignIn) (jellyfin.SignIn, error) {
 	token, err := j.box.Open(stored.TokenEncrypted)
 	if err != nil {
-		return signIn, false, fmt.Errorf("%w: %w", errUnusableJellyfinSignIn, err)
+		return jellyfin.SignIn{}, fmt.Errorf("%w: %w", errUnusableJellyfinSignIn, err)
 	}
-	return jellyfin.SignIn{Token: string(token), UserID: stored.JellyfinUserID, DeviceID: stored.DeviceID}, stored.Rejected, nil
+	return jellyfin.SignIn{Token: string(token), UserID: stored.JellyfinUserID, DeviceID: stored.DeviceID}, nil
 }
 
 type openJellyfin struct {
@@ -172,6 +181,9 @@ type openJellyfin struct {
 	source    store.MediaSource
 	signIn    jellyfin.SignIn
 }
+
+// SignInID is the device ID, as every sign-in has its own.
+func (o openJellyfin) SignInID() string { return o.signIn.DeviceID }
 
 func (o openJellyfin) Libraries(ctx context.Context) ([]media.Library, error) {
 	libraries, err := o.connector.client.Libraries(ctx, o.source.URL, o.signIn)

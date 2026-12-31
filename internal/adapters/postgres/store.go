@@ -279,8 +279,13 @@ func (s *Store) MediaSource(ctx context.Context, id, userID int64) (store.MediaS
 	return found(store.MediaSource{ID: r.ID, URL: r.Url, Kind: r.Kind}, err)
 }
 
-func (s *Store) InsertJellyfinSignIn(ctx context.Context, mediaSourceID int64, n store.JellyfinSignIn) error {
-	return s.q.InsertJellyfinSignIn(ctx, dbgen.InsertJellyfinSignInParams{
+func (s *Store) LockMediaSource(ctx context.Context, id, userID int64) (store.MediaSource, error) {
+	r, err := s.q.LockMediaSource(ctx, dbgen.LockMediaSourceParams{ID: id, UserID: userID})
+	return found(store.MediaSource{ID: r.ID, URL: r.Url, Kind: r.Kind}, err)
+}
+
+func (s *Store) SaveJellyfinSignIn(ctx context.Context, mediaSourceID int64, n store.JellyfinSignIn) error {
+	return s.q.SaveJellyfinSignIn(ctx, dbgen.SaveJellyfinSignInParams{
 		MediaSourceID: mediaSourceID, TokenEncrypted: n.TokenEncrypted, DeviceID: n.DeviceID, JellyfinUserID: n.JellyfinUserID,
 	})
 }
