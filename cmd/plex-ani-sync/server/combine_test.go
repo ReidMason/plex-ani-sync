@@ -16,6 +16,7 @@ func twoMediaSources(t *testing.T, opts ...appOption) (p *app, b *browser, first
 	p = startApp(t, opts...)
 	b, first = animeSetup(t, p)
 	second = plexservertest.New(t)
+	second.SetClock(p.clock.Now)
 	second.Allow("tok-a")
 	second.AddLibrary("2", "show", "Anime")
 	return p, b, first, second

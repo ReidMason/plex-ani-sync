@@ -16,8 +16,8 @@ WHERE user_id = $1
 ORDER BY id DESC;
 
 -- name: ListFalsePlays :many
-SELECT show_tvdb_id, season, episode_number, last_episode_number, episode_tvdb_id, episode_tmdb_id, episode_imdb_id,
-    shown_played_at::timestamptz AS shown_played_at, real_played_at
+SELECT item_id, attempted_at, show_tvdb_id, season, episode_number, last_episode_number, episode_tvdb_id, episode_tmdb_id, episode_imdb_id,
+    shown_played_at, real_played_at
 FROM mirror_records
-WHERE user_id = $1 AND shown_played_at IS NOT NULL AND shown_played_at IS DISTINCT FROM real_played_at
+WHERE user_id = $1 AND outcome <> 'failed' AND (shown_played_at IS NULL OR shown_played_at IS DISTINCT FROM real_played_at)
 ORDER BY id;

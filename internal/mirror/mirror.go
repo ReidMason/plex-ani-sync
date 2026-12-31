@@ -70,6 +70,8 @@ type EpisodeChange struct {
 	EpisodeRef
 	// ItemIDs are the server's own IDs.
 	ItemIDs []string `json:"itemIds"`
+	// SharedFile is the same for changes on one server that share a file, which can only be approved together. It is 0 for any other.
+	SharedFile int `json:"sharedFile,omitempty"`
 	// Failure is why it was approved but not marked.
 	Failure string `json:"failure,omitempty"`
 }
@@ -102,6 +104,8 @@ type Item struct {
 	ShowTitle string
 	EpisodeRef
 	ExternalIDs media.ExternalIDs
+	// SharesFileWith has the server's other items that marking this one might also mark.
+	SharesFileWith []string
 	// LastPlayedAt is only set for a Proposed item, and is nil when no server knows the date.
 	LastPlayedAt *time.Time
 }
@@ -164,6 +168,11 @@ func Compare(pool []Source) Comparison {
 
 func (p *pooledShow) describe(i *item) Item {
 	out := Item{Standing: NotWatched, TVDBID: p.tvdbID, ShowTitle: p.title, EpisodeRef: i.ref(), ExternalIDs: i.holds[0].ids}
+	for _, other := range p.sharingFile[i] {
+		if other != i {
+			out.SharesFileWith = append(out.SharesFileWith, other.id)
+		}
+	}
 	switch {
 	case p.proposed[i]:
 		out.Standing = Proposed
@@ -190,11 +199,9 @@ type item struct {
 	id     string
 	files  []string
 	played bool
-	holds  []*heldEpisode
-}
-
-func (i *item) sharesFileWith(other *item) bool {
-	return slices.ContainsFunc(i.files, func(file string) bool { return slices.Contains(other.files, file) })
+	// mirrored means a Mirror played it.
+	mirrored bool
+	holds    []*heldEpisode
 }
 
 func (i *item) ref() EpisodeRef {
@@ -240,6 +247,8 @@ type pooledShow struct {
 	byKey    map[itemKey]*item
 	matcher  matcher
 	proposed map[*item]bool
+	// sharingFile has the items linked by the files they are in, including the item itself.
+	sharingFile map[*item][]*item
 }
 
 func newPooledShow(tvdbID int64) *pooledShow {
@@ -262,7 +271,7 @@ func (p *pooledShow) add(source int, s Show) {
 func (p *pooledShow) itemOf(source int, held media.Copy) *item {
 	key := itemKey{source, held.ItemID}
 	if p.byKey[key] == nil {
-		p.byKey[key] = &item{source: source, id: held.ItemID, files: held.Files, played: held.Watched}
+		p.byKey[key] = &item{source: source, id: held.ItemID, files: held.Files, played: held.Watched, mirrored: held.Mirrored}
 		p.items = append(p.items, p.byKey[key])
 	}
 	return p.byKey[key]
@@ -281,6 +290,7 @@ func (p *pooledShow) compare(pool []Source) ([]SourceChanges, []Skipped) {
 		episodes = append(episodes, i.holds...)
 	}
 	p.matcher = newMatcher(episodes, len(pool))
+	p.sharingFile = groupByFile(p.items)
 	outdated := slices.DeleteFunc(slices.Clone(p.items), p.isUpToDate)
 	// An Episode about to be marked can link servers that share no provider with each other.
 	for {
@@ -319,6 +329,7 @@ func (p *pooledShow) compare(pool []Source) ([]SourceChanges, []Skipped) {
 		}
 		if len(here) > 0 {
 			slices.SortStableFunc(here, func(a, b EpisodeChange) int { return a.compare(b.EpisodeRef) })
+			p.numberSharedFiles(source, here)
 			changes = append(changes, SourceChanges{MediaSource: pool[source].MediaSource, Episodes: here})
 		}
 		for _, s := range skippedHere {
@@ -351,9 +362,13 @@ func (p *pooledShow) isUpToDate(i *item) bool {
 // judge says whether every Episode in the item, or in a file it shares with other items, is Watched in the pool.
 func (p *pooledShow) judge(i *item) verdict {
 	out := verdict{isWatched: true}
-	for _, other := range p.items {
-		isShared := other != i && other.source == i.source && other.sharesFileWith(i)
-		if other != i && !isShared {
+	for _, other := range p.sharingFile[i] {
+		isShared := other != i
+		if isShared && p.isUpToDate(other) {
+			// Marked by a Mirror while this one stayed unplayed, so the server marks them apart.
+			if !other.mirrored && out.isWatched {
+				out = verdict{doubt: reasonSharedFilePlayed}
+			}
 			continue
 		}
 		for _, e := range other.holds {
@@ -372,6 +387,65 @@ func (p *pooledShow) judge(i *item) verdict {
 		}
 	}
 	return out
+}
+
+func groupByFile(items []*item) map[*item][]*item {
+	type fileOnServer struct {
+		source int
+		path   string
+	}
+	groups := map[*item][]*item{}
+	firstIn := map[fileOnServer]*item{}
+	for _, i := range items {
+		groups[i] = []*item{i}
+		for _, path := range i.files {
+			file := fileOnServer{i.source, path}
+			if firstIn[file] == nil {
+				firstIn[file] = i
+			}
+			linked := groups[firstIn[file]]
+			if slices.Contains(linked, i) {
+				continue
+			}
+			merged := slices.Concat(linked, groups[i])
+			for _, member := range merged {
+				groups[member] = merged
+			}
+		}
+	}
+	return groups
+}
+
+func (p *pooledShow) numberSharedFiles(source int, changes []EpisodeChange) {
+	changeOf := map[string]int{}
+	for n, c := range changes {
+		for _, id := range c.ItemIDs {
+			changeOf[id] = n
+		}
+	}
+	last := 0
+	for n := range changes {
+		if changes[n].SharedFile != 0 {
+			continue
+		}
+		linked := []int{n}
+		for next := 0; next < len(linked); next++ {
+			for _, id := range changes[linked[next]].ItemIDs {
+				for _, other := range p.sharingFile[p.byKey[itemKey{source, id}]] {
+					if at, isChange := changeOf[other.id]; isChange && !slices.Contains(linked, at) {
+						linked = append(linked, at)
+					}
+				}
+			}
+		}
+		if len(linked) == 1 {
+			continue
+		}
+		last++
+		for _, at := range linked {
+			changes[at].SharedFile = last
+		}
+	}
 }
 
 func (p *pooledShow) withChange(changes []EpisodeChange, i *item) []EpisodeChange {

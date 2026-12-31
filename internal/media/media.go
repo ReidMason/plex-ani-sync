@@ -33,6 +33,15 @@ type Copy struct {
 	Watched     bool
 	// LastWatchedAt is only set when Watched.
 	LastWatchedAt *time.Time
+	// Mirrored means its play came from a Mirror, and LastWatchedAt was corrected.
+	Mirrored bool
+}
+
+// PlayState is whether an item is played on its server now.
+type PlayState struct {
+	Played bool
+	// LastPlayedAt is only set when Played, and is nil when the server gives no date.
+	LastPlayedAt *time.Time
 }
 
 type Episode struct {

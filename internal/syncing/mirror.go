@@ -88,7 +88,7 @@ func (sy *syncer) computeMirrorPlan(ctx context.Context, userID int64) (mirrorPl
 	if len(reads) < minMirrorSources {
 		return mirrorPlanContent{}, TooFewReachableError{Unavailable: toUnavailableJSON(unavailable)}
 	}
-	sources, err := sy.mirrorSources(ctx, reads)
+	sources, err := sy.mirrorSources(ctx, userID, reads)
 	if err != nil {
 		return mirrorPlanContent{}, err
 	}
@@ -123,7 +123,7 @@ func (sy *syncer) mirrorPool(ctx context.Context, userID int64) ([]selection, er
 	return pool, nil
 }
 
-func (sy *syncer) mirrorSources(ctx context.Context, reads []sourceRead) ([]mirror.Source, error) {
+func (sy *syncer) mirrorSources(ctx context.Context, userID int64, reads []sourceRead) ([]mirror.Source, error) {
 	var identified []show
 	for _, read := range reads {
 		for _, s := range read.shows {
@@ -133,12 +133,17 @@ func (sy *syncer) mirrorSources(ctx context.Context, reads []sourceRead) ([]mirr
 	if err := sy.resolveTVDBIDs(ctx, identified); err != nil {
 		return nil, err
 	}
+	falsePlays, err := sy.falsePlays(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
 	sources := make([]mirror.Source, len(reads))
 	for i, read := range reads {
 		sources[i].MediaSource = mirror.MediaSource(toMediaSourceJSON(read.source))
 		for _, s := range read.shows {
 			known := identified[0]
 			identified = identified[1:]
+			falsePlays.Correct(known.tvdbID, s.Seasons)
 			sources[i].Shows = append(sources[i].Shows, mirror.Show{Title: s.Title, TVDBID: known.tvdbID, NoTVDBIDReason: known.missingTVDBReason(), Seasons: s.Seasons})
 		}
 	}

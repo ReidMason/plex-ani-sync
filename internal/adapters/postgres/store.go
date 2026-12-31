@@ -458,11 +458,12 @@ func (s *Store) ListFalsePlays(ctx context.Context, userID int64) ([]store.False
 	out := make([]store.FalsePlay, len(rows))
 	for i, r := range rows {
 		out[i] = store.FalsePlay{
+			ItemID: r.ItemID, AttemptedAt: r.AttemptedAt.Time,
 			Episode: store.MirroredEpisode{
 				ShowTVDBID: r.ShowTvdbID, Season: int(r.Season), Number: intPtr(r.EpisodeNumber), LastNumber: intPtr(r.LastEpisodeNumber),
 				TVDBID: r.EpisodeTvdbID, TMDBID: r.EpisodeTmdbID, IMDBID: r.EpisodeImdbID,
 			},
-			ShownPlayedAt: r.ShownPlayedAt.Time, RealPlayedAt: timePtr(r.RealPlayedAt),
+			ShownPlayedAt: timePtr(r.ShownPlayedAt), RealPlayedAt: timePtr(r.RealPlayedAt),
 		}
 	}
 	return out, nil

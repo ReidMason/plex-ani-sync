@@ -447,6 +447,8 @@ export interface MirrorEpisode {
 
 export interface MirrorPlanEpisode extends MirrorEpisode {
   itemIds: string[];
+  /** The same for a show's episodes on one server that share a file, which can only be approved together. */
+  sharedFile?: number;
   /** Why it was approved but not marked as played. */
   failure?: string;
 }
@@ -487,7 +489,8 @@ const mirrorErrors: Record<string, string> = {
   sync_in_progress: runInProgress,
   no_plan: "There is no plan to apply. Make a new one",
   changes_not_in_plan: "The plan has changed since you opened it, so nothing was marked. Check the plan and try again",
-  mirror_kind_unsupported: "Nothing was marked, because episodes on Plex servers can't be marked yet",
+  mirror_kind_unsupported: "Nothing was marked, because one of the servers can't be marked by this version",
+  shared_file_split: "Nothing was marked, because episodes sharing a file can only be marked together",
 };
 
 export function makeMirrorPlan(): Promise<MirrorPlan> {

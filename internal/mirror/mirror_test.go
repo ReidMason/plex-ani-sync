@@ -17,6 +17,7 @@ const (
 	special     = "Specials are only matched by ID"
 	ambiguous   = "different episodes with this number"
 	sharedFile  = "shares a file"
+	playedFile  = "already played on this server"
 )
 
 const (
@@ -311,12 +312,19 @@ func TestMatchingWithinAWholeShow(t *testing.T) {
 				{episode("b1", "1x5 tvdb=5", unwatched, "/f"), episode("b2", "1x6 tvdb=6", unwatched, "/f")},
 			},
 		},
-		"only the unplayed item sharing a file is proposed": {
+		"an item sharing a file with a played one is skipped": {
 			servers: [][]media.Season{
 				{episode("a1", "1x5 tvdb=5", unwatched), episode("a2", "1x6 tvdb=6", watched)},
 				{episode("b1", "1x5 tvdb=5", watched, "/f"), episode("b2", "1x6 tvdb=6", unwatched, "/f")},
 			},
-			proposed: []string{"a1", "b2"},
+			proposed: []string{"a1"},
+			skipped:  []string{"2: 1x6|" + playedFile},
+		},
+		"items linked through a third one's files wait until all are watched": {
+			servers: [][]media.Season{
+				{episode("a1", "1x5", watched), episode("a2", "1x6", watched), episode("a3", "1x7", unwatched)},
+				{episode("b1", "1x5", unwatched, "/f"), episode("b2", "1x6", unwatched, "/f", "/g"), episode("b3", "1x7", unwatched, "/g")},
+			},
 		},
 		"an item sharing a file with one in doubt is skipped": {
 			servers: [][]media.Season{

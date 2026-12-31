@@ -71,9 +71,10 @@ export function Place({ episode }: { episode: MirrorEpisode }) {
 
 const changeId = (server: ServerChanges, { itemIds }: MirrorPlanEpisode) => `${server.id} ${itemIds.join(" ")}`;
 
-const canApprove = (server: ServerChanges) => server.kind !== "plex";
+const changeIds = (servers: ServerChanges[]) => servers.flatMap((server) => server.episodes.map((e) => changeId(server, e)));
 
-const approvableIds = (servers: ServerChanges[]) => servers.filter(canApprove).flatMap((server) => server.episodes.map((e) => changeId(server, e)));
+const sharingFileWith = (server: ServerChanges, episode: MirrorPlanEpisode) =>
+  episode.sharedFile ? server.episodes.filter((e) => e.sharedFile === episode.sharedFile) : [episode];
 
 interface Rejections {
   rejected: Set<string>;
@@ -88,13 +89,13 @@ function tickOf(ids: string[], rejected: Set<string>) {
 }
 
 function GroupCheckbox({ servers, label, rejections, className }: { servers: ServerChanges[]; label: string; rejections: Rejections; className?: string }) {
-  const ids = approvableIds(servers);
+  const ids = changeIds(servers);
   return (
     <Checkbox
       aria-label={label}
       className={className}
       checked={tickOf(ids, rejections.rejected)}
-      disabled={rejections.disabled || ids.length === 0}
+      disabled={rejections.disabled}
       onCheckedChange={(checked) => rejections.setRejected(ids, checked === false)}
     />
   );
@@ -128,14 +129,20 @@ function Server({ show, server, rejections }: { show: ShowChanges; server: Serve
           <ul className="flex flex-col gap-2 text-sm">
             {server.episodes.map((e) => {
               const id = changeId(server, e);
+              const tickedTogether = sharingFileWith(server, e);
               return (
                 <li key={id}>
                   <Checkbox
                     label={<Place episode={e} />}
-                    checked={canApprove(server) && !rejections.rejected.has(id)}
-                    disabled={rejections.disabled || !canApprove(server)}
-                    onCheckedChange={(checked) => rejections.setRejected([id], checked === false)}
+                    checked={!rejections.rejected.has(id)}
+                    disabled={rejections.disabled}
+                    onCheckedChange={(checked) => rejections.setRejected(tickedTogether.map((other) => changeId(server, other)), checked === false)}
                   />
+                  {tickedTogether.length > 1 && (
+                    <Text size="xs" tone="muted">
+                      In one file with {countOf(tickedTogether.length - 1, "other episode")}, so they are ticked together
+                    </Text>
+                  )}
                 </li>
               );
             })}
@@ -154,9 +161,7 @@ function ShowsToChange({ shows, busy, marking, onApprove }: { shows: ShowChanges
     disabled: busy,
   };
   const servers = shows.flatMap((show) => show.mediaSources);
-  const approved = servers
-    .filter(canApprove)
-    .flatMap((server) => server.episodes.filter((e) => !rejected.has(changeId(server, e))).map((episode) => ({ server, episode })));
+  const approved = servers.flatMap((server) => server.episodes.filter((e) => !rejected.has(changeId(server, e))).map((episode) => ({ server, episode })));
   return (
     <section className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -172,10 +177,10 @@ function ShowsToChange({ shows, busy, marking, onApprove }: { shows: ShowChanges
           Mark {countOf(episodeCount(approved.map((a) => a.episode)), "episode")} as played
         </Button>
       </div>
-      {!servers.every(canApprove) && (
-        <Alert variant="info">
-          Episodes on Plex servers can't be marked yet, because Plex would show them as watched today, which could change your AniList statuses.
-        </Alert>
+      {servers.some((server) => server.kind === "plex") && (
+        <Text size="sm" tone="muted">
+          Plex will show these episodes as watched today. AniList syncs use the real dates instead.
+        </Text>
       )}
       <List>
         {shows.map((show) => (

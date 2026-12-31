@@ -21,10 +21,12 @@ import (
 // PlexServer talks to one Plex Media Server at a time, given per call.
 type PlexServer struct {
 	http *http.Client
+	// sendOnce is for requests that must not be repeated.
+	sendOnce *http.Client
 }
 
 func NewPlexServer() *PlexServer {
-	return &PlexServer{http: newMediaServerClient()}
+	return &PlexServer{http: newMediaServerClient(), sendOnce: newSendOnceClient()}
 }
 
 func (c *PlexServer) CheckAccess(ctx context.Context, clientID, serverURL, token string) error {
@@ -279,33 +281,46 @@ func (p plexGUIDs) externalIDs() media.ExternalIDs {
 }
 
 func (s *Source) getJSON(ctx context.Context, conn media.Connection, path string, header http.Header, into any) error {
-	serverURL, err := media.NormalizeServerURL(conn.URL)
+	resp, err := s.get(ctx, s.client.http, conn, path, header)
 	if err != nil {
 		return err
 	}
+	defer resp.Body.Close()
+	if err := json.NewDecoder(resp.Body).Decode(into); err != nil {
+		return fmt.Errorf("%w: GET %s: %w", plex.ErrNotPlexServer, path, err)
+	}
+	return nil
+}
+
+// get returns only a response with status 200, whose body the caller closes.
+func (s *Source) get(ctx context.Context, client *http.Client, conn media.Connection, path string, header http.Header) (*http.Response, error) {
+	serverURL, err := media.NormalizeServerURL(conn.URL)
+	if err != nil {
+		return nil, err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, serverURL+path, nil)
 	if err != nil {
-		return media.ErrInvalidURL
+		return nil, media.ErrInvalidURL
 	}
 	setPlexHeaders(req, s.clientID, conn.Token)
 	for k, v := range header {
 		req.Header[k] = v
 	}
-	resp, err := s.client.http.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
-		return media.ErrUnreachable
+		return nil, media.ErrUnreachable
 	}
-	defer resp.Body.Close()
-	switch {
-	case resp.StatusCode == http.StatusUnauthorized, resp.StatusCode == http.StatusForbidden:
-		return media.ErrNoAccess
-	case resp.StatusCode != http.StatusOK:
-		return fmt.Errorf("%w: GET %s returned %d", plex.ErrNotPlexServer, path, resp.StatusCode)
+	if resp.StatusCode == http.StatusOK {
+		return resp, nil
 	}
-	if err := json.NewDecoder(resp.Body).Decode(into); err != nil {
-		return fmt.Errorf("%w: GET %s: %w", plex.ErrNotPlexServer, path, err)
+	resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return nil, media.ErrNoAccess
+	case http.StatusNotFound:
+		return nil, fmt.Errorf("%w: %w: GET %s", plex.ErrNotPlexServer, media.ErrItemGone, path)
 	}
-	return nil
+	return nil, fmt.Errorf("%w: GET %s returned %d", plex.ErrNotPlexServer, path, resp.StatusCode)
 }
 
 func groupLeaves(leaves []leaf, ids map[string]media.ExternalIDs) []media.Show {

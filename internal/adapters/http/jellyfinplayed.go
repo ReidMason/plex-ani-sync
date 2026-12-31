@@ -32,6 +32,11 @@ func (c *JellyfinServer) MarkPlayed(ctx context.Context, serverURL string, s jel
 	return nil, err
 }
 
+func (c *JellyfinServer) PlayState(ctx context.Context, serverURL string, s jellyfin.SignIn, itemID string) (media.PlayState, error) {
+	state, err := c.userData(ctx, serverURL, s, itemID)
+	return media.PlayState{Played: state.isPlayed(), LastPlayedAt: state.playedAt()}, err
+}
+
 func (c *JellyfinServer) sendPlayed(ctx context.Context, serverURL string, s jellyfin.SignIn, itemID string, playedAt *time.Time) (*jellyfinUserData, error) {
 	query := url.Values{"userId": {s.UserID}}
 	if playedAt != nil {

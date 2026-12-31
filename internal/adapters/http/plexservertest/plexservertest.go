@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"time"
 )
 
 type Server struct {
@@ -27,6 +28,13 @@ type Server struct {
 	libraries []library
 	episodes  map[string][]episode
 	guids     map[string]map[string][]string
+
+	now                                func() time.Time
+	marks                              []string
+	onMark                             func(ratingKey string)
+	failingMarks                       []string
+	goesDownOnMark, carriesOutLastMark bool
+	marksWholeFiles                    bool
 }
 
 type episode struct {
@@ -243,11 +251,13 @@ func (s *Server) AddLibrary(key, kind, title string) {
 // New starts a fake Plex server. Tokens are rejected with 401 until allowed.
 func New(t *testing.T) *Server {
 	t.Helper()
-	s := &Server{failing: map[string]bool{}, allowed: map[string]bool{}, forbidden: map[string]bool{}, episodes: map[string][]episode{}, guids: map[string]map[string][]string{}}
+	s := &Server{now: time.Now, failing: map[string]bool{}, allowed: map[string]bool{}, forbidden: map[string]bool{}, episodes: map[string][]episode{}, guids: map[string]map[string][]string{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /library/sections", s.sections)
 	mux.HandleFunc("GET /library/sections/{key}/allLeaves", s.allLeaves)
 	mux.HandleFunc("GET /library/sections/{key}/all", s.shows)
+	mux.HandleFunc("GET /library/metadata/{key}", s.metadata)
+	mux.HandleFunc("GET /:/scrobble", s.scrobble)
 	srv := httptest.NewServer(s.misbehave(mux))
 	t.Cleanup(srv.Close)
 	s.close = srv.Close

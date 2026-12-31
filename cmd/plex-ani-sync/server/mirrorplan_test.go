@@ -24,6 +24,7 @@ type mirrorEpisode struct {
 	Title      string   `json:"title"`
 	ItemIDs    []string `json:"itemIds"`
 	Failure    string   `json:"failure"`
+	SharedFile int      `json:"sharedFile"`
 }
 
 // String reads "1x2", "1x5-6" for a file holding several, or "1x?" without a number.

@@ -43,7 +43,7 @@ type connector interface {
 
 type Options struct {
 	PlexAccount *plexaccount.Service
-	PlexReader  media.Source
+	PlexServers PlexServers
 	Jellyfin    jellyfin.Client
 	Box         *secretbox.Box
 	Store       store.Store
@@ -63,7 +63,7 @@ func New(o Options) *Service {
 		plexAccount: o.PlexAccount,
 		jellyfin:    jellyfinServers,
 		connectors: map[Kind]connector{
-			KindPlex:     plexConnector{account: o.PlexAccount, reader: o.PlexReader},
+			KindPlex:     plexConnector{account: o.PlexAccount, servers: o.PlexServers},
 			KindJellyfin: jellyfinServers,
 		},
 		db: o.Store,
@@ -211,13 +211,18 @@ type OpenSource interface {
 
 // PlayedMarker is an OpenSource that can also mark items as played.
 type PlayedMarker interface {
-	// MarkPlayed marks an item as played, with the server's current time unless playedAt is given, and returns the play date the server shows afterwards.
+	// PlayState can also return media.ErrItemGone.
+	PlayState(ctx context.Context, itemID string) (media.PlayState, error)
+	// MarkPlayed marks an item as played and returns the play date the server shows afterwards. That is the server's current time, unless playedAt is given
+	// and the server supports it. Repeating it can change the date and raise the play count.
 	// It can also return media.ErrItemGone, or media.ErrUnconfirmed when the item may have been marked.
 	MarkPlayed(ctx context.Context, itemID string, playedAt *time.Time) (*time.Time, error)
 }
 
 // CanMarkPlayed reports whether a Media Source of this kind opens as a PlayedMarker.
-func CanMarkPlayed(kind string) bool { return Kind(kind) == KindJellyfin }
+func CanMarkPlayed(kind string) bool {
+	return Kind(kind) == KindPlex || Kind(kind) == KindJellyfin
+}
 
 // Open returns an UnknownKindError for a kind it can't read and a SignInError when the User has no usable sign-in for the Media Source. It doesn't contact the server.
 func (s *Service) Open(ctx context.Context, userID int64, src store.MediaSource) (OpenSource, error) {

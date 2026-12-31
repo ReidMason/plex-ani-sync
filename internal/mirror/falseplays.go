@@ -1,31 +1,45 @@
 package mirror
 
 import (
+	"slices"
 	"time"
 
 	"github.com/ReidMason/plex-ani-sync/internal/media"
 )
 
-// FalsePlay is a play date a Mirror put on a server. RealPlayedAt is when the Episode was really last played, or nil when that wasn't known.
+// A mark the server didn't confirm can have been carried out late, or by a clock that is off. An Episode started after it takes longer than this to play.
+const undatedTolerance = 10 * time.Minute
+
+// FalsePlay is a play a Mirror put on a server. ShownPlayedAt is nil when its date couldn't be read back, and then it may not exist.
+// RealPlayedAt is when the Episode was really last played, or nil when that wasn't known.
 type FalsePlay struct {
 	TVDBID int64
 	EpisodeRef
+	ItemID        string
 	ExternalIDs   media.ExternalIDs
-	ShownPlayedAt time.Time
+	AttemptedAt   time.Time
+	ShownPlayedAt *time.Time
 	RealPlayedAt  *time.Time
 }
 
 // FalsePlays finds the plays that weren't real, on any server and whichever address it now has.
-type FalsePlays struct{ byDate map[int64][]FalsePlay }
+type FalsePlays struct {
+	byDate  map[int64][]FalsePlay
+	undated []FalsePlay
+}
 
 // NewFalsePlays takes the plays oldest first.
 func NewFalsePlays(plays []FalsePlay) FalsePlays {
-	byDate := map[int64][]FalsePlay{}
-	for _, p := range plays {
-		at := dateKey(p.ShownPlayedAt)
-		byDate[at] = append(byDate[at], p)
+	out := FalsePlays{byDate: map[int64][]FalsePlay{}}
+	for _, p := range slices.Backward(plays) {
+		if p.ShownPlayedAt == nil {
+			out.undated = append(out.undated, p)
+			continue
+		}
+		at := dateKey(*p.ShownPlayedAt)
+		out.byDate[at] = append(out.byDate[at], p)
 	}
-	return FalsePlays{byDate}
+	return out
 }
 
 // The database keeps microseconds, while Jellyfin gives a tenth of one.
@@ -39,7 +53,7 @@ func (f FalsePlays) Correct(tvdbID int64, seasons []media.Season) {
 			corrected := false
 			for n := range e.Copies {
 				if play, found := f.find(tvdbID, season.Number, *e, e.Copies[n]); found {
-					e.Copies[n].LastWatchedAt, corrected = play.RealPlayedAt, true
+					e.Copies[n].LastWatchedAt, e.Copies[n].Mirrored, corrected = play.RealPlayedAt, true, true
 				}
 			}
 			if !corrected {
@@ -57,16 +71,24 @@ func (f FalsePlays) find(tvdbID int64, season int, e media.Episode, c media.Copy
 	if c.LastWatchedAt == nil {
 		return FalsePlay{}, false
 	}
-	sameDate := f.byDate[dateKey(*c.LastWatchedAt)]
-	for i := len(sameDate) - 1; i >= 0; i-- {
-		if p := sameDate[i]; p.TVDBID == tvdbID && p.isOf(season, e, c) {
+	for _, p := range f.byDate[dateKey(*c.LastWatchedAt)] {
+		// The server may have identified the item as another Episode since.
+		if p.ItemID == c.ItemID || p.isOf(tvdbID, season, e, c) {
+			return p, true
+		}
+	}
+	for _, p := range f.undated {
+		if c.LastWatchedAt.Sub(p.AttemptedAt).Abs() <= undatedTolerance && p.isOf(tvdbID, season, e, c) {
 			return p, true
 		}
 	}
 	return FalsePlay{}, false
 }
 
-func (p FalsePlay) isOf(season int, e media.Episode, c media.Copy) bool {
+func (p FalsePlay) isOf(tvdbID int64, season int, e media.Episode, c media.Copy) bool {
+	if p.TVDBID != tvdbID {
+		return false
+	}
 	switch compareIDs(&heldEpisode{ids: p.ExternalIDs}, &heldEpisode{ids: c.ExternalIDs}) {
 	case sameIDs, conflictingIDs:
 		return true

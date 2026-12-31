@@ -235,6 +235,11 @@ func (o openJellyfin) Shows(ctx context.Context, libraryKey string) ([]media.Sho
 
 var _ PlayedMarker = openJellyfin{}
 
+func (o openJellyfin) PlayState(ctx context.Context, itemID string) (media.PlayState, error) {
+	state, err := o.connector.client.PlayState(ctx, o.source.URL, o.signIn, itemID)
+	return state, o.recordAndConvertError(ctx, err)
+}
+
 func (o openJellyfin) MarkPlayed(ctx context.Context, itemID string, playedAt *time.Time) (*time.Time, error) {
 	shownAt, err := o.connector.client.MarkPlayed(ctx, o.source.URL, o.signIn, itemID, playedAt)
 	return shownAt, o.recordAndConvertError(ctx, err)

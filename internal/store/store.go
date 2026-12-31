@@ -178,10 +178,13 @@ type MirrorResult struct {
 	ShownPlayedAt *time.Time
 }
 
-// FalsePlay is a mirrored play whose date on the server isn't the real one. RealPlayedAt is nil when that wasn't known.
+// FalsePlay is a mirrored play whose date on the server isn't the real one. ShownPlayedAt is nil when the date couldn't be read back, as the item may
+// still have been marked. RealPlayedAt is nil when that wasn't known.
 type FalsePlay struct {
+	ItemID        string
 	Episode       MirroredEpisode
-	ShownPlayedAt time.Time
+	AttemptedAt   time.Time
+	ShownPlayedAt *time.Time
 	RealPlayedAt  *time.Time
 }
 

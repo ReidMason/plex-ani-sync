@@ -1,11 +1,14 @@
 package syncing
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
+	"time"
 
 	"golang.org/x/sync/errgroup"
 
@@ -33,6 +36,7 @@ const (
 	failureUnconfirmed   = "The server gave no answer, so it may or may not have been marked"
 	failureServerError   = "The server answered with an error"
 	failureNotRecordable = "Not tried, because it could not be recorded in the history"
+	failureSharedFile    = "Not tried, because its file also holds an episode that was not approved. Make a new plan to see both"
 )
 
 var (
@@ -40,6 +44,8 @@ var (
 	ErrChangesNotInPlan = errors.New("chosen changes are not in the stored mirror plan")
 	// ErrMirrorKindUnsupported means a chosen change is for a kind of Media Source that Mirror can't write to yet.
 	ErrMirrorKindUnsupported = errors.New("mirror cannot write to this kind of media source")
+	// ErrSharedFileSplit means only some of the changes sharing a file were chosen, though writing them might mark the others.
+	ErrSharedFileSplit = errors.New("changes sharing a file must be chosen together")
 )
 
 // MirrorChange names a change in the stored plan. Season and number aren't unique within a Show.
@@ -80,7 +86,7 @@ type approvedCopy struct {
 }
 
 // ApplyMirrorPlan marks the chosen changes as played, after checking each against a fresh read of the Media Sources. It returns ErrInvalidItems,
-// ErrNoPlan, ErrChangesNotInPlan, ErrMirrorKindUnsupported, or ErrSyncInProgress while another run is active, and then writes nothing.
+// ErrNoPlan, ErrChangesNotInPlan, ErrMirrorKindUnsupported, ErrSharedFileSplit, or ErrSyncInProgress while another run is active, and then writes nothing.
 func (sy *syncer) ApplyMirrorPlan(userID int64, chosen []MirrorChange) (MirrorApplied, error) {
 	if len(chosen) == 0 {
 		return MirrorApplied{}, ErrInvalidItems
@@ -143,7 +149,29 @@ func findApproved(plan mirror.Plan, chosen []MirrorChange) ([]*approvedChange, e
 		}
 		all = append(all, a)
 	}
+	if splitsSharedFile(plan, func(sourceID int64, e mirror.EpisodeChange) bool { return byItem[sourceID][e.ItemIDs[0]].copies != nil }) {
+		return nil, ErrSharedFileSplit
+	}
 	return all, nil
+}
+
+func splitsSharedFile(plan mirror.Plan, isChosen func(sourceID int64, e mirror.EpisodeChange) bool) bool {
+	for _, show := range plan.Shows {
+		for _, source := range show.MediaSources {
+			chosenFiles := map[int]bool{}
+			for _, e := range source.Episodes {
+				if e.SharedFile == 0 {
+					continue
+				}
+				chosen := isChosen(source.ID, e)
+				if before, seen := chosenFiles[e.SharedFile]; seen && before != chosen {
+					return true
+				}
+				chosenFiles[e.SharedFile] = chosen
+			}
+		}
+	}
+	return false
 }
 
 type freshPool struct {
@@ -161,18 +189,9 @@ func (sy *syncer) rereadMirrorPool(ctx context.Context, userID int64) (freshPool
 	if err != nil {
 		return freshPool{}, err
 	}
-	sources, err := sy.mirrorSources(ctx, reads)
+	sources, err := sy.mirrorSources(ctx, userID, reads)
 	if err != nil {
 		return freshPool{}, err
-	}
-	falsePlays, err := sy.falsePlays(ctx, userID)
-	if err != nil {
-		return freshPool{}, err
-	}
-	for _, source := range sources {
-		for _, s := range source.Shows {
-			falsePlays.Correct(s.TVDBID, s.Seasons)
-		}
 	}
 	out := freshPool{readable: map[int64]selection{}, unavailable: unavailable, Comparison: mirror.Compare(sources)}
 	for _, read := range reads {
@@ -181,6 +200,7 @@ func (sy *syncer) rereadMirrorPool(ctx context.Context, userID int64) (freshPool
 	return out, nil
 }
 
+// falsePlays must be loaded after the Media Sources are read, so that it has every mark a read could see.
 func (sy *syncer) falsePlays(ctx context.Context, userID int64) (mirror.FalsePlays, error) {
 	rows, err := sy.db.ListFalsePlays(ctx, userID)
 	if err != nil {
@@ -190,6 +210,7 @@ func (sy *syncer) falsePlays(ctx context.Context, userID int64) (mirror.FalsePla
 	for i, r := range rows {
 		e := r.Episode
 		plays[i] = mirror.FalsePlay{
+			ItemID: r.ItemID, AttemptedAt: r.AttemptedAt,
 			TVDBID: e.ShowTVDBID, EpisodeRef: mirror.EpisodeRef{Season: e.Season, Number: e.Number, LastNumber: e.LastNumber},
 			ExternalIDs:   media.ExternalIDs{TVDB: e.TVDBID, TMDB: e.TMDBID, IMDB: e.IMDBID},
 			ShownPlayedAt: r.ShownPlayedAt, RealPlayedAt: r.RealPlayedAt,
@@ -217,7 +238,24 @@ func (f freshPool) check(approved []*approvedChange) map[int64][]*approvedCopy {
 			}
 		}
 	}
+	for sourceID, copies := range writable {
+		writable[sourceID] = slices.DeleteFunc(slices.Clone(copies), func(c *approvedCopy) bool {
+			if f.isWholeFileWritable(sourceID, c, copies) {
+				return false
+			}
+			c.failure = failureSharedFile
+			return true
+		})
+	}
 	return writable
+}
+
+// The files can have changed since the plan was made.
+func (f freshPool) isWholeFileWritable(sourceID int64, c *approvedCopy, writable []*approvedCopy) bool {
+	return !slices.ContainsFunc(c.item.SharesFileWith, func(id string) bool {
+		isWritable := slices.ContainsFunc(writable, func(other *approvedCopy) bool { return other.itemID == id })
+		return f.Item(sourceID, id).Standing == mirror.Proposed && !isWritable
+	})
 }
 
 func (f freshPool) isUnavailable(sourceID int64) bool {
@@ -246,14 +284,30 @@ func (sy *syncer) writeToServer(ctx context.Context, userID int64, target select
 	server := &serverWrites{syncer: sy, userID: userID, source: target.source, marker: marker}
 	var g errgroup.Group
 	g.SetLimit(maxConcurrentMarks)
-	for _, c := range copies {
+	for _, file := range groupByFile(copies) {
 		g.Go(func() error {
-			server.write(ctx, c)
+			server.writeFile(ctx, file)
 			return nil
 		})
 	}
 	_ = g.Wait()
 	sy.logger.Info("mirror wrote to media source", "user_id", userID, "media_source_id", target.source.ID, "approved", len(copies), "written", countWritten(copies))
+}
+
+func groupByFile(copies []*approvedCopy) [][]*approvedCopy {
+	var files [][]*approvedCopy
+	fileOf := map[string]int{}
+	for _, c := range copies {
+		if at, seen := fileOf[c.itemID]; seen {
+			files[at] = append(files[at], c)
+			continue
+		}
+		for _, id := range c.item.SharesFileWith {
+			fileOf[id] = len(files)
+		}
+		files = append(files, []*approvedCopy{c})
+	}
+	return files
 }
 
 func countWritten(copies []*approvedCopy) int {
@@ -277,22 +331,73 @@ type serverWrites struct {
 	stopped    string
 }
 
-func (w *serverWrites) write(ctx context.Context, c *approvedCopy) {
-	if ctx.Err() != nil {
-		return
-	}
-	if c.failure = w.whyStopped(); c.failure != "" {
+// writeFile marks the copies in one file, in turn. Whether Plex marks the others along with the first is unknown, so all are recorded before any is sent.
+func (w *serverWrites) writeFile(ctx context.Context, copies []*approvedCopy) {
+	if ctx.Err() != nil || !w.isStillUnplayed(ctx, copies) {
 		return
 	}
 	// Recorded first, so that no write goes unrecorded if the app stops midway.
-	id, err := w.db.InsertMirrorRecord(ctx, w.recordOf(c))
+	ids, err := w.record(ctx, copies)
 	if err != nil {
 		w.logger.Error("could not record mirror write", "user_id", w.userID, "error", err)
-		c.failure = failureNotRecordable
+		failAll(copies, failureNotRecordable)
 		return
 	}
-	shownAt, err := w.marker.MarkPlayed(ctx, c.itemID, c.item.LastPlayedAt)
-	w.noteAnswer(err)
+	for i, c := range copies {
+		err := w.markOnce(ctx, ids[i], c, i > 0)
+		w.noteAnswer(err)
+		if errors.Is(err, media.ErrUnconfirmed) {
+			// The rest may have been marked with it, so their records stay unconfirmed too.
+			failAll(copies[i:], failureUnconfirmed)
+			return
+		}
+	}
+}
+
+func failAll(copies []*approvedCopy, failure string) {
+	for _, c := range copies {
+		c.failure = failure
+	}
+}
+
+// isStillUnplayed settles the copies when any is played or can't be read, as the pool can have been read long before their turn.
+func (w *serverWrites) isStillUnplayed(ctx context.Context, copies []*approvedCopy) bool {
+	for _, c := range copies {
+		if failure := w.whyStopped(); failure != "" {
+			failAll(copies, failure)
+			return false
+		}
+		state, err := w.marker.PlayState(ctx, c.itemID)
+		if err != nil {
+			w.logger.Warn("could not check an item before marking it", "user_id", w.userID, "media_source_id", w.source.ID, "item_id", c.itemID, "error", err)
+			failAll(copies, w.noteUnreadable(ctx, err))
+			return false
+		}
+		if state.Played {
+			for _, c := range copies {
+				c.outcome = copyNotNeeded
+			}
+			return false
+		}
+	}
+	return true
+}
+
+func (w *serverWrites) record(ctx context.Context, copies []*approvedCopy) ([]int64, error) {
+	ids := make([]int64, len(copies))
+	err := w.db.InTx(ctx, func(tx store.Store) (err error) {
+		for i, c := range copies {
+			if ids[i], err = tx.InsertMirrorRecord(ctx, w.recordOf(c)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return ids, err
+}
+
+func (w *serverWrites) markOnce(ctx context.Context, recordID int64, c *approvedCopy, mayBeMarked bool) error {
+	shownAt, err := w.markUnlessMarked(ctx, c, mayBeMarked)
 	result := store.MirrorResult{Outcome: mirrorSucceeded, ShownPlayedAt: shownAt}
 	if err != nil {
 		w.logger.Warn("mirror write failed", "user_id", w.userID, "media_source_id", w.source.ID, "item_id", c.itemID, "error", err)
@@ -302,9 +407,23 @@ func (w *serverWrites) write(ctx context.Context, c *approvedCopy) {
 	if err == nil {
 		c.outcome = copyWritten
 	}
-	if err := w.db.FinishMirrorRecord(context.WithoutCancel(ctx), id, result); err != nil {
-		w.logger.Error("could not record mirror write result", "user_id", w.userID, "mirror_record_id", id, "shown_played_at", shownAt, "error", err)
+	if err := w.db.FinishMirrorRecord(context.WithoutCancel(ctx), recordID, result); err != nil {
+		w.logger.Error("could not record mirror write result", "user_id", w.userID, "mirror_record_id", recordID, "shown_played_at", shownAt, "error", err)
 	}
+	return err
+}
+
+func (w *serverWrites) markUnlessMarked(ctx context.Context, c *approvedCopy, mayBeMarked bool) (*time.Time, error) {
+	if mayBeMarked {
+		state, err := w.marker.PlayState(ctx, c.itemID)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", media.ErrUnconfirmed, err)
+		}
+		if state.Played {
+			return state.LastPlayedAt, nil
+		}
+	}
+	return w.marker.MarkPlayed(ctx, c.itemID, c.item.LastPlayedAt)
 }
 
 func (w *serverWrites) whyStopped() string {
@@ -322,11 +441,46 @@ func (w *serverWrites) noteAnswer(err error) {
 	case !errors.Is(err, media.ErrUnconfirmed):
 		w.unanswered = 0
 	default:
-		w.unanswered++
-		if w.unanswered >= maxUnansweredMarks && w.stopped == "" {
-			w.stopped = failureStopped
-		}
+		w.countUnanswered()
 	}
+}
+
+func (w *serverWrites) countUnanswered() {
+	w.unanswered++
+	if w.unanswered >= maxUnansweredMarks {
+		w.stopped = cmp.Or(w.stopped, failureStopped)
+	}
+}
+
+// noteUnreadable returns why an item wasn't tried. A server that refuses to read one item to the User refuses them all.
+func (w *serverWrites) noteUnreadable(ctx context.Context, err error) string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	switch {
+	case errors.Is(err, media.ErrItemGone):
+		return failureItemGone
+	case lacksUsableSignIn(err):
+		w.stopped = failureSignIn
+	case errors.Is(err, media.ErrNoAccess):
+		if w.stopped == "" {
+			w.stopped = w.whyRefused(ctx)
+		}
+	default:
+		w.countUnanswered()
+		return cmp.Or(w.stopped, failureUnreadable)
+	}
+	return w.stopped
+}
+
+func (w *serverWrites) whyRefused(ctx context.Context) string {
+	needed, err := w.mediaSources.RecheckSignIns(ctx, w.userID, []store.MediaSource{w.source})
+	if err != nil {
+		w.logger.Warn("could not check the sign-in", "user_id", w.userID, "media_source_id", w.source.ID, "error", err)
+	}
+	if needed[w.source.ID] {
+		return failureSignIn
+	}
+	return failureNoAccess
 }
 
 func (w *serverWrites) recordOf(c *approvedCopy) store.MirrorRecord {

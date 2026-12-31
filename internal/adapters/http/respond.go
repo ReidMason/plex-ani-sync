@@ -49,6 +49,7 @@ const (
 	codeTooFewReachable         errorCode = "too_few_reachable"
 	codeChangesNotInPlan        errorCode = "changes_not_in_plan"
 	codeMirrorKindUnsupported   errorCode = "mirror_kind_unsupported"
+	codeSharedFileSplit         errorCode = "shared_file_split"
 	codeNotFound                errorCode = "not_found"
 	codeThrottled               errorCode = "throttled"
 	codeUserNotFound            errorCode = "user_not_found"

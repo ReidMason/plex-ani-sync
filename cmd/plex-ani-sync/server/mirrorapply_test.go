@@ -230,24 +230,6 @@ func TestAChangeSentTwiceIsWrittenOnce(t *testing.T) {
 	assertMarks(t, jellyfin, map[string][]string{jellyfinItem(0): {dateSent(1)}})
 }
 
-func TestChangesForPlexAreRefusedAndStayInThePlan(t *testing.T) {
-	t.Parallel()
-	_, b, plex, jellyfin := plexToJellyfin(t)
-	addEpisodes(plex, "Frieren", 1, 4, 4, nil)
-	addJellyfinEpisodes(jellyfin, "Frieren", "77", 4, 4, playedByAlice(1))
-	made := b.mustMakeMirrorPlan()
-
-	status, refused := b.applyMirrorPlan(made.changesOn(plex.URL, jellyfin.URL)...)
-	_, stored := b.storedMirrorPlan()
-
-	if status != http.StatusUnprocessableEntity || refused.Error != "mirror_kind_unsupported" {
-		t.Errorf("status %d %+v", status, refused)
-	}
-	assertMarks(t, jellyfin, nil)
-	stored.assertProposed(t, plex.URL, "Frieren 1x4")
-	stored.assertProposed(t, jellyfin.URL, "Frieren 1x1", "Frieren 1x2", "Frieren 1x3")
-}
-
 func TestAChangeIsDroppedWhenTheEpisodeHasSinceBeenPlayedOnTheServer(t *testing.T) {
 	t.Parallel()
 	_, b, _, jellyfin := plexToJellyfin(t)

@@ -3,6 +3,7 @@ package mediasource
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/ReidMason/plex-ani-sync/internal/media"
 	"github.com/ReidMason/plex-ani-sync/internal/plexaccount"
@@ -30,9 +31,19 @@ func (s *Service) AddPlex(ctx context.Context, userID int64, rawURL string) (Med
 	return mediaSourceOf(row), nil
 }
 
+// PlexServers reads and marks items on any Plex server.
+type PlexServers interface {
+	media.Source
+	// PlayState can also return media.ErrItemGone.
+	PlayState(ctx context.Context, c media.Connection, itemID string) (media.PlayState, error)
+	// MarkPlayed always stamps the server's current time, and raises the play count each time. It returns the date the server then shows,
+	// media.ErrItemGone, or media.ErrUnconfirmed when the item may have been marked.
+	MarkPlayed(ctx context.Context, c media.Connection, itemID string) (*time.Time, error)
+}
+
 type plexConnector struct {
 	account *plexaccount.Service
-	reader  media.Source
+	servers PlexServers
 }
 
 func (p plexConnector) open(ctx context.Context, userID int64, src store.MediaSource) (OpenSource, error) {
@@ -43,23 +54,34 @@ func (p plexConnector) open(ctx context.Context, userID int64, src store.MediaSo
 	if err != nil {
 		return nil, err
 	}
-	return openPlex{reader: p.reader, conn: media.Connection{URL: src.URL, Token: token}}, nil
+	return openPlex{servers: p.servers, conn: media.Connection{URL: src.URL, Token: token}}, nil
 }
 
 type openPlex struct {
-	reader media.Source
-	conn   media.Connection
+	servers PlexServers
+	conn    media.Connection
 }
 
 // The Plex Account outlives any one sign-in.
 func (openPlex) SignInID() string { return "" }
 
 func (o openPlex) Libraries(ctx context.Context) ([]media.Library, error) {
-	return o.reader.Libraries(ctx, o.conn)
+	return o.servers.Libraries(ctx, o.conn)
 }
 
 func (o openPlex) Shows(ctx context.Context, libraryKey string) ([]media.Show, error) {
-	return o.reader.Shows(ctx, o.conn, libraryKey)
+	return o.servers.Shows(ctx, o.conn, libraryKey)
+}
+
+var _ PlayedMarker = openPlex{}
+
+func (o openPlex) PlayState(ctx context.Context, itemID string) (media.PlayState, error) {
+	return o.servers.PlayState(ctx, o.conn, itemID)
+}
+
+// Plex ignores any date it is sent.
+func (o openPlex) MarkPlayed(ctx context.Context, itemID string, _ *time.Time) (*time.Time, error) {
+	return o.servers.MarkPlayed(ctx, o.conn, itemID)
 }
 
 func (p plexConnector) signInsNeeded(ctx context.Context, userID int64, sources []store.MediaSource) (map[int64]bool, error) {

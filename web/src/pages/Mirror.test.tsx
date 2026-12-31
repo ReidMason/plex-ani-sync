@@ -246,20 +246,34 @@ describe("Mirror page", () => {
     expect(screen.getByRole("button", { name: "Mark 2 episodes as played" })).toBeEnabled();
   });
 
-  it("shows changes for Plex but doesn't let them be approved", async () => {
+  it("marks episodes on Plex too, and says which date Plex will show", async () => {
     const { user, api } = await openMirror({ "POST /api/mirror/plan/apply": applied });
-    const bleach = await serversOf("Bleach");
-    await user.click(bleach.getByRole("button", { name: /Plex/ }));
+    expect(await screen.findByText(/Plex will show these episodes as watched today/)).toBeVisible();
 
-    expect(bleach.getAllByRole("checkbox")).toHaveLength(3);
-    for (const box of bleach.getAllByRole("checkbox")) {
-      expect(box).toBeDisabled();
-      expect(box).not.toBeChecked();
-    }
-    expect(screen.getByText(/Episodes on Plex servers can't be marked yet/)).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Mark 2 episodes as played" }));
+    await user.click(screen.getByRole("button", { name: "Mark 4 episodes as played" }));
+
     await waitFor(() => expect(api.requestsTo("POST", "/api/mirror/plan/apply")).toHaveLength(1));
-    expect((await sentTo(api)).map((c: { mediaSourceId: number }) => c.mediaSourceId)).toEqual([2, 2]);
+    expect((await sentTo(api)).map((c: { mediaSourceId: number }) => c.mediaSourceId)).toEqual([1, 2, 2, 1]);
+  });
+
+  it("ticks and unticks episodes sharing a file together", async () => {
+    const inFile = (sharedFile: number, number: number, title: string) => ({ ...episode(1, number, title), sharedFile });
+    const episodes = [inFile(1, 1, "One"), inFile(1, 2, "Two"), inFile(2, 3, "Three"), inFile(2, 4, "Four"), episode(1, 5, "Five")];
+    const { user } = await openMirror({ "GET /api/mirror/plan": { ...plan, shows: [{ tvdbId: 77, title: "Frieren", mediaSources: [{ ...plex, episodes }] }] } });
+    const frieren = await serversOf("Frieren");
+    await user.click(frieren.getByRole("button", { name: /Plex/ }));
+    const box = (name: RegExp) => frieren.getByRole("checkbox", { name });
+    expect(frieren.getAllByText("In one file with 1 other episode, so they are ticked together")).toHaveLength(4);
+
+    await user.click(box(/Two/));
+    expect(box(/One/)).not.toBeChecked();
+    expect(box(/Three/)).toBeChecked();
+    expect(screen.getByRole("button", { name: "Mark 3 episodes as played" })).toBeEnabled();
+
+    await user.click(box(/One/));
+    expect(box(/Two/)).toBeChecked();
+    await user.click(box(/Five/));
+    expect(box(/Four/)).toBeChecked();
   });
 
   it("keeps failures in the plan with their reason, and unticked changes unticked", async () => {

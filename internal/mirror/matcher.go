@@ -8,11 +8,12 @@ import (
 )
 
 const (
-	reasonConflictingIDs = "The TVDB, TMDB or IMDB IDs disagree with those on another server"
-	reasonNumbering      = "No ID in common with another server, and the servers number this show differently"
-	reasonSpecial        = "No ID in common with another server. Specials are only matched by ID"
-	reasonAmbiguous      = "Could only be matched by number, and the servers have different episodes with this number"
-	reasonSharedFile     = "It shares a file with an episode that could not be matched"
+	reasonConflictingIDs   = "The TVDB, TMDB or IMDB IDs disagree with those on another server"
+	reasonNumbering        = "No ID in common with another server, and the servers number this show differently"
+	reasonSpecial          = "No ID in common with another server. Specials are only matched by ID"
+	reasonAmbiguous        = "Could only be matched by number, and the servers have different episodes with this number"
+	reasonSharedFile       = "It shares a file with an episode that could not be matched"
+	reasonSharedFilePlayed = "It shares a file with an episode already played on this server, which marking it could play again"
 )
 
 const specialsSeason = 0

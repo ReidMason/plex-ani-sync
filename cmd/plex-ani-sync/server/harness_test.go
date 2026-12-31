@@ -249,6 +249,7 @@ func tryStartApp(t *testing.T, opts ...appOption) (*app, error) {
 	a.datasets = firstSet(a.datasets, prev.datasets, func() *datasettest.Host { return datasettest.New(t) })
 	a.anilist = firstSet(a.anilist, prev.anilist, func() *anilisttest.Host { return anilisttest.New(t) })
 	a.clock = firstSet(a.clock, prev.clock, newFakeClock)
+	a.plexServer.SetClock(a.clock.Now)
 	for _, fn := range s.datasetSetup {
 		fn(a.datasets)
 	}

@@ -143,6 +143,13 @@ func (sy *syncer) userShows(ctx context.Context, userID int64) (mediaRead, error
 	if err := sy.resolveTVDBIDs(ctx, shows); err != nil {
 		return mediaRead{}, err
 	}
+	falsePlays, err := sy.falsePlays(ctx, userID)
+	if err != nil {
+		return mediaRead{}, err
+	}
+	for _, s := range shows {
+		falsePlays.Correct(s.tvdbID, s.seasons)
+	}
 	shows = combineCopies(shows)
 	lookup, err := sy.attachMappings(ctx, shows)
 	if err != nil {
