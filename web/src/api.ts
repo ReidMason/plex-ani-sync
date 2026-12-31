@@ -489,7 +489,6 @@ const mirrorErrors: Record<string, string> = {
   sync_in_progress: runInProgress,
   no_plan: "There is no plan to apply. Make a new one",
   changes_not_in_plan: "The plan has changed since you opened it, so nothing was marked. Check the plan and try again",
-  mirror_kind_unsupported: "Nothing was marked, because one of the servers can't be marked by this version",
   shared_file_split: "Nothing was marked, because episodes sharing a file can only be marked together",
 };
 

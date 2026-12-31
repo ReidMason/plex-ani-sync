@@ -42,8 +42,6 @@ const (
 var (
 	// ErrChangesNotInPlan means a chosen change isn't in the stored plan, such as when a newer one replaced it.
 	ErrChangesNotInPlan = errors.New("chosen changes are not in the stored mirror plan")
-	// ErrMirrorKindUnsupported means a chosen change is for a kind of Media Source that Mirror can't write to yet.
-	ErrMirrorKindUnsupported = errors.New("mirror cannot write to this kind of media source")
 	// ErrSharedFileSplit means only some of the changes sharing a file were chosen, though writing them might mark the others.
 	ErrSharedFileSplit = errors.New("changes sharing a file must be chosen together")
 )
@@ -86,7 +84,7 @@ type approvedCopy struct {
 }
 
 // ApplyMirrorPlan marks the chosen changes as played, after checking each against a fresh read of the Media Sources. It returns ErrInvalidItems,
-// ErrNoPlan, ErrChangesNotInPlan, ErrMirrorKindUnsupported, ErrSharedFileSplit, or ErrSyncInProgress while another run is active, and then writes nothing.
+// ErrNoPlan, ErrChangesNotInPlan, ErrSharedFileSplit, or ErrSyncInProgress while another run is active, and then writes nothing.
 func (sy *syncer) ApplyMirrorPlan(userID int64, chosen []MirrorChange) (MirrorApplied, error) {
 	if len(chosen) == 0 {
 		return MirrorApplied{}, ErrInvalidItems
@@ -137,9 +135,6 @@ func findApproved(plan mirror.Plan, chosen []MirrorChange) ([]*approvedChange, e
 		a := byItem[c.MediaSourceID][c.ItemIDs[0]]
 		if a == nil || !slices.Equal(slices.Sorted(slices.Values(a.change.ItemIDs)), slices.Sorted(slices.Values(c.ItemIDs))) {
 			return nil, ErrChangesNotInPlan
-		}
-		if !mediasource.CanMarkPlayed(a.mediaSource.Kind) {
-			return nil, ErrMirrorKindUnsupported
 		}
 		if a.copies != nil {
 			continue
@@ -272,8 +267,7 @@ func (sy *syncer) write(ctx context.Context, userID int64, fresh freshPool, writ
 
 func (sy *syncer) writeToServer(ctx context.Context, userID int64, target selection, copies []*approvedCopy) {
 	opened, err := sy.mediaSources.Open(ctx, userID, target.source)
-	marker, canMark := opened.(mediasource.PlayedMarker)
-	if err != nil || !canMark {
+	if err != nil {
 		sy.logger.Warn("media source could not be opened to mark episodes", "user_id", userID, "media_source_id", target.source.ID, "error", err)
 		for _, c := range copies {
 			c.failure = failureUnreadable
@@ -281,7 +275,7 @@ func (sy *syncer) writeToServer(ctx context.Context, userID int64, target select
 		return
 	}
 	defer sy.dropCachedShows(context.WithoutCancel(ctx), target, opened.SignInID())
-	server := &serverWrites{syncer: sy, userID: userID, source: target.source, marker: marker}
+	server := &serverWrites{syncer: sy, userID: userID, source: target.source, opened: opened}
 	var g errgroup.Group
 	g.SetLimit(maxConcurrentMarks)
 	for _, file := range groupByFile(copies) {
@@ -324,7 +318,7 @@ type serverWrites struct {
 	*syncer
 	userID int64
 	source store.MediaSource
-	marker mediasource.PlayedMarker
+	opened mediasource.OpenSource
 
 	mu         sync.Mutex
 	unanswered int
@@ -367,7 +361,7 @@ func (w *serverWrites) isStillUnplayed(ctx context.Context, copies []*approvedCo
 			failAll(copies, failure)
 			return false
 		}
-		state, err := w.marker.PlayState(ctx, c.itemID)
+		state, err := w.opened.PlayState(ctx, c.itemID)
 		if err != nil {
 			w.logger.Warn("could not check an item before marking it", "user_id", w.userID, "media_source_id", w.source.ID, "item_id", c.itemID, "error", err)
 			failAll(copies, w.noteUnreadable(ctx, err))
@@ -415,7 +409,7 @@ func (w *serverWrites) markOnce(ctx context.Context, recordID int64, c *approved
 
 func (w *serverWrites) markUnlessMarked(ctx context.Context, c *approvedCopy, mayBeMarked bool) (*time.Time, error) {
 	if mayBeMarked {
-		state, err := w.marker.PlayState(ctx, c.itemID)
+		state, err := w.opened.PlayState(ctx, c.itemID)
 		if err != nil {
 			return nil, fmt.Errorf("%w: %w", media.ErrUnconfirmed, err)
 		}
@@ -423,7 +417,7 @@ func (w *serverWrites) markUnlessMarked(ctx context.Context, c *approvedCopy, ma
 			return state.LastPlayedAt, nil
 		}
 	}
-	return w.marker.MarkPlayed(ctx, c.itemID, c.item.LastPlayedAt)
+	return w.opened.MarkPlayed(ctx, c.itemID, c.item.LastPlayedAt)
 }
 
 func (w *serverWrites) whyStopped() string {

@@ -45,8 +45,6 @@ func (h *handlers) applyMirrorPlan(w http.ResponseWriter, r *http.Request, s sto
 		writeError(w, http.StatusNotFound, codeNoPlan)
 	case errors.Is(err, syncing.ErrChangesNotInPlan):
 		writeError(w, http.StatusConflict, codeChangesNotInPlan)
-	case errors.Is(err, syncing.ErrMirrorKindUnsupported):
-		writeError(w, http.StatusUnprocessableEntity, codeMirrorKindUnsupported)
 	case errors.Is(err, syncing.ErrSharedFileSplit):
 		writeError(w, http.StatusUnprocessableEntity, codeSharedFileSplit)
 	case errors.Is(err, syncing.ErrSyncInProgress):

@@ -73,8 +73,6 @@ func (o openPlex) Shows(ctx context.Context, libraryKey string) ([]media.Show, e
 	return o.servers.Shows(ctx, o.conn, libraryKey)
 }
 
-var _ PlayedMarker = openPlex{}
-
 func (o openPlex) PlayState(ctx context.Context, itemID string) (media.PlayState, error) {
 	return o.servers.PlayState(ctx, o.conn, itemID)
 }
