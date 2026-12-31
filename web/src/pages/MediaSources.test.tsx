@@ -57,6 +57,44 @@ describe("media source status", () => {
   });
 });
 
+describe("choosing Anime Libraries", () => {
+  const den = { id: 2, url: "http://den:8096", kind: "jellyfin", needsSignIn: false };
+
+  it("works for a Jellyfin server beside a Plex one", async () => {
+    let selected: string[] = [];
+    const { api, user } = await renderApp(
+      {
+        ...routes,
+        "GET /api/media-sources": [source(1, "http://attic:32400", false), den],
+        "GET /api/media-sources/1/libraries": [{ key: "2", title: "Anime", selected: true }],
+        "GET /api/media-sources/2/libraries": () => [
+          { key: "a", title: "Anime", selected: selected.includes("a") },
+          { key: "b", title: "Shows", selected: selected.includes("b") },
+        ],
+        "PUT /api/media-sources/2/anime-libraries": async (request: Request) => {
+          selected = (await request.clone().json()).keys;
+          return null;
+        },
+      },
+      "/media-sources",
+    );
+    const row = await rowOf(den.url);
+
+    await user.click(await row.findByRole("checkbox", { name: "Anime" }));
+
+    await waitFor(() => expect(api.requestsTo("GET", "/api/media-sources/2/libraries")).toHaveLength(2));
+    expect(row.getByRole("checkbox", { name: "Anime" })).toBeChecked();
+    expect(row.getByRole("checkbox", { name: "Shows" })).not.toBeChecked();
+    expect(await api.requestsTo("PUT", "/api/media-sources/2/anime-libraries")[0].json()).toEqual({ keys: ["a"] });
+  });
+
+  it("says when a Jellyfin server has no Libraries of shows", async () => {
+    await renderApp({ ...routes, "GET /api/media-sources": [den] }, "/media-sources");
+
+    expect(await (await rowOf(den.url)).findByText("No show libraries on this server.")).toBeVisible();
+  });
+});
+
 describe("adding a Jellyfin server", () => {
   const jellyfin = { id: 2, url: "http://den:8096/jellyfin", kind: "jellyfin", needsSignIn: false };
 

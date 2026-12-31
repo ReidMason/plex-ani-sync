@@ -51,11 +51,9 @@ export function MediaSources({ me, sources }: { me: Me; sources: MediaSourceStat
                 Remove
               </Button>
             </ListItemTrailing>
-            {s.kind === "plex" && (
-              <div className="basis-full pl-5">
-                <LibraryPicker mediaSourceId={s.id} />
-              </div>
-            )}
+            <div className="basis-full pl-5">
+              <LibraryPicker mediaSourceId={s.id} />
+            </div>
           </ListItem>
         ))}
       </List>
