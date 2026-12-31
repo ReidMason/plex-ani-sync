@@ -24,6 +24,7 @@ const (
 // JellyfinServer talks to one Jellyfin server at a time, given per call.
 type JellyfinServer struct {
 	http    *http.Client
+	library *http.Client
 	version string
 }
 
@@ -31,7 +32,7 @@ var _ jellyfin.Client = (*JellyfinServer)(nil)
 
 // NewJellyfinServer takes the app version to identify itself with.
 func NewJellyfinServer(version string) *JellyfinServer {
-	return &JellyfinServer{http: newMediaServerClient(), version: version}
+	return &JellyfinServer{http: newMediaServerClient(), library: newLibraryClient(), version: version}
 }
 
 // Field names are camelCase until setup is finished, which encoding/json matches too.
@@ -234,6 +235,10 @@ func (c *JellyfinServer) authorization(deviceID, token string) string {
 }
 
 func (c *JellyfinServer) send(ctx context.Context, method, serverURL, path, authorization string, body any) (*http.Response, error) {
+	return sendJellyfin(ctx, c.http, method, serverURL, path, authorization, body)
+}
+
+func sendJellyfin(ctx context.Context, client *http.Client, method, serverURL, path, authorization string, body any) (*http.Response, error) {
 	serverURL, err := media.NormalizeServerURL(serverURL)
 	if err != nil {
 		return nil, err
@@ -255,15 +260,15 @@ func (c *JellyfinServer) send(ctx context.Context, method, serverURL, path, auth
 	if authorization != "" {
 		req.Header.Set("Authorization", authorization)
 	}
-	resp, err := c.http.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
-		return nil, media.ErrUnreachable
+		return nil, unreachable(req, err)
 	}
 	switch resp.StatusCode {
 	// A reverse proxy answers these for a server that is down, and Jellyfin the last one while it starts.
 	case http.StatusBadGateway, http.StatusGatewayTimeout, http.StatusServiceUnavailable:
 		resp.Body.Close()
-		return nil, media.ErrUnreachable
+		return nil, unreachable(req, fmt.Errorf("returned %d", resp.StatusCode))
 	}
 	return resp, nil
 }
@@ -273,7 +278,7 @@ func decodeJellyfin(resp *http.Response, into any) error {
 		return fmt.Errorf("%w: status %d", jellyfin.ErrNotJellyfin, resp.StatusCode)
 	}
 	if err := json.NewDecoder(resp.Body).Decode(into); err != nil {
-		return fmt.Errorf("%w: unreadable response", jellyfin.ErrNotJellyfin)
+		return fmt.Errorf("%w: unreadable response: %v", jellyfin.ErrNotJellyfin, err)
 	}
 	return nil
 }

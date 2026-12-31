@@ -387,3 +387,41 @@ func TestJellyfinReportsAnIncompleteHistoryAsUnreadable(t *testing.T) {
 		})
 	}
 }
+
+func TestALibraryPageThatTakesLongerThanOtherRequestsMayIsStillRead(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("includeItemTypes") == "Episode" {
+			time.Sleep(5500 * time.Millisecond)
+		}
+		_, _ = w.Write([]byte(`{"Items":[],"TotalRecordCount":0}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	if _, err := httpadapter.NewJellyfinServer("1.2.3").Shows(context.Background(), srv.URL, recordedSignIn, "1"); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestAnUnreachableServerSaysWhyWithoutItsQueryOrToken(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct{ url, reason string }{
+		"proxy without its server": {jellyfinAnswering(t, 502, ""), "GET /UserViews: returned 502"},
+		"nothing listening":        {plexservertest.NewUnreachable(t), "connection refused"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := httpadapter.NewJellyfinServer("1.2.3").Libraries(context.Background(), c.url, recordedSignIn)
+
+			if err == nil || !strings.Contains(err.Error(), c.reason) {
+				t.Fatalf("got %v, want the reason %q", err, c.reason)
+			}
+			for _, private := range []string{recordedSignIn.Token, recordedSignIn.UserID, "includeHidden"} {
+				if strings.Contains(err.Error(), private) {
+					t.Errorf("%v contains %q", err, private)
+				}
+			}
+		})
+	}
+}

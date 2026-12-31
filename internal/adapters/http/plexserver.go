@@ -20,13 +20,14 @@ import (
 
 // PlexServer talks to one Plex Media Server at a time, given per call.
 type PlexServer struct {
-	http *http.Client
+	http    *http.Client
+	library *http.Client
 	// sendOnce is for requests that must not be repeated.
 	sendOnce *http.Client
 }
 
 func NewPlexServer() *PlexServer {
-	return &PlexServer{http: newMediaServerClient(), sendOnce: newSendOnceClient()}
+	return &PlexServer{http: newMediaServerClient(), library: newLibraryClient(), sendOnce: newSendOnceClient()}
 }
 
 func (c *PlexServer) CheckAccess(ctx context.Context, clientID, serverURL, token string) error {
@@ -293,7 +294,7 @@ func (p plexGUIDs) externalIDs() media.ExternalIDs {
 }
 
 func (s *Source) getJSON(ctx context.Context, conn media.Connection, path string, header http.Header, into any) error {
-	resp, err := s.get(ctx, s.client.http, conn, path, header)
+	resp, err := s.get(ctx, s.client.library, conn, path, header)
 	if err != nil {
 		return err
 	}
@@ -320,7 +321,7 @@ func (s *Source) get(ctx context.Context, client *http.Client, conn media.Connec
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, media.ErrUnreachable
+		return nil, unreachable(req, err)
 	}
 	if resp.StatusCode == http.StatusOK {
 		return resp, nil

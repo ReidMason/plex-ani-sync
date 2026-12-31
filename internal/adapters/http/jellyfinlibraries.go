@@ -228,7 +228,7 @@ func (c *JellyfinServer) page(ctx context.Context, serverURL string, s jellyfin.
 
 func (c *JellyfinServer) items(ctx context.Context, serverURL string, s jellyfin.SignIn, path string, query url.Values) (jellyfinItems, error) {
 	query.Set("userId", s.UserID)
-	resp, err := c.send(ctx, http.MethodGet, serverURL, path+"?"+query.Encode(), c.authorization(s.DeviceID, s.Token), nil)
+	resp, err := sendJellyfin(ctx, c.library, http.MethodGet, serverURL, path+"?"+query.Encode(), c.authorization(s.DeviceID, s.Token), nil)
 	if err != nil {
 		return jellyfinItems{}, err
 	}

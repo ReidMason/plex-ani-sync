@@ -3,7 +3,9 @@ package httpadapter
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/ReidMason/plex-ani-sync/internal/media"
@@ -35,10 +37,36 @@ func whyUnplayed(markErr, readErr error) error {
 	return fmt.Errorf("%w: %w", media.ErrUnconfirmed, errors.Join(markErr, readErr))
 }
 
+// unreachable keeps the reason for the log, without the address, whose query can hold secrets.
+func unreachable(req *http.Request, cause error) error {
+	var withURL *url.Error
+	if errors.As(cause, &withURL) {
+		cause = withURL.Err
+	}
+	return fmt.Errorf("%w: %s %s: %v", media.ErrUnreachable, req.Method, req.URL.Path, cause)
+}
+
+const (
+	mediaServerTimeout = 5 * time.Second
+	// A server can take far longer over a page of a big Library than over anything else.
+	libraryReadTimeout = 30 * time.Second
+)
+
+// newLibraryClient still gives up quickly on a server that can't be connected to.
+func newLibraryClient() *http.Client {
+	client := newMediaServerClient()
+	client.Timeout = libraryReadTimeout
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.DialContext = (&net.Dialer{Timeout: mediaServerTimeout, KeepAlive: 30 * time.Second}).DialContext
+	transport.TLSHandshakeTimeout = mediaServerTimeout
+	client.Transport = transport
+	return client
+}
+
 // A redirect could carry credentials to another server.
 func newMediaServerClient() *http.Client {
 	return &http.Client{
-		Timeout:       5 * time.Second,
+		Timeout:       mediaServerTimeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 }
