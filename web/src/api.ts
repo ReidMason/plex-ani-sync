@@ -22,8 +22,6 @@ export interface MediaSourceStatus extends MediaSource {
   needsSignIn: boolean;
 }
 
-export type UnavailableMediaSource = MediaSourceStatus;
-
 export interface Library {
   key: string;
   title: string;
@@ -58,7 +56,7 @@ export interface AnimeShow {
 
 interface AnimeList {
   shows: AnimeShow[];
-  unavailableMediaSources: UnavailableMediaSource[];
+  unavailableMediaSources: MediaSourceStatus[];
 }
 
 interface Pin {
@@ -268,7 +266,7 @@ export interface SyncPlan {
     reason: string;
   }[];
   skipped: { title: string; status: "mapped" | "needs_review" | "unmapped"; reason: string }[];
-  unavailableMediaSources: UnavailableMediaSource[];
+  unavailableMediaSources: MediaSourceStatus[];
 }
 
 export interface StoredSyncPlan extends SyncPlan {
@@ -388,7 +386,7 @@ export interface ActivityEvent {
   failed?: number;
   reason?: string;
   until?: string;
-  unavailableMediaSources?: UnavailableMediaSource[];
+  unavailableMediaSources?: MediaSourceStatus[];
 }
 
 export function useRunActivity(): ActivityEvent[] {
