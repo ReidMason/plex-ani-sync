@@ -23,6 +23,8 @@ func TestOversizedJSONBodiesAreRejectedOnEveryJSONEndpoint(t *testing.T) {
 		{http.MethodPost, "/api/media-sources/jellyfin/check"},
 		{http.MethodPost, "/api/media-sources/jellyfin/quick-connect"},
 		{http.MethodPost, "/api/media-sources/jellyfin/quick-connect/poll"},
+		{http.MethodPost, "/api/media-sources/jellyfin/1/sign-in"},
+		{http.MethodPost, "/api/media-sources/jellyfin/1/quick-connect/poll"},
 		{http.MethodPut, "/api/media-sources/1/anime-libraries"},
 	} {
 		req, _ := http.NewRequest(e.method, p.URL+e.path, strings.NewReader(oversized))
