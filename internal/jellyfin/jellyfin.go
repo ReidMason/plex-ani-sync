@@ -7,10 +7,12 @@ import (
 )
 
 var (
-	ErrNotJellyfin        = errors.New("not a jellyfin server")
-	ErrSetupUnfinished    = errors.New("jellyfin server setup is unfinished")
-	ErrUnsupportedVersion = errors.New("jellyfin server is older than 12.0")
-	ErrWrongCredentials   = errors.New("jellyfin rejected the username or password")
+	ErrNotJellyfin          = errors.New("not a jellyfin server")
+	ErrSetupUnfinished      = errors.New("jellyfin server setup is unfinished")
+	ErrUnsupportedVersion   = errors.New("jellyfin server is older than 12.0")
+	ErrWrongCredentials     = errors.New("jellyfin rejected the username or password")
+	ErrQuickConnectDisabled = errors.New("quick connect is turned off")
+	ErrQuickConnectExpired  = errors.New("quick connect code expired or unknown")
 )
 
 // SignIn is a Jellyfin user's access to one server, tied to the device ID it was made with.
@@ -20,12 +22,25 @@ type SignIn struct {
 	DeviceID string
 }
 
+// QuickConnect is a request to sign in that a Jellyfin user approves by its code. Once approved, anyone with the secret can sign in as that user.
+type QuickConnect struct {
+	Code   string
+	Secret string
+}
+
 // Client talks to one Jellyfin server at a time, given per call. Any call can return media.ErrInvalidURL, media.ErrUnreachable or ErrNotJellyfin.
 type Client interface {
 	// CheckServer returns ErrUnsupportedVersion or ErrSetupUnfinished when the server can't be signed in to.
 	CheckServer(ctx context.Context, serverURL string) error
 	// SignInWithPassword returns ErrWrongCredentials, or media.ErrNoAccess when the server refuses the user. Reusing a device ID ends its previous sign-in on that server.
 	SignInWithPassword(ctx context.Context, serverURL, deviceID, username, password string) (SignIn, error)
+	QuickConnectEnabled(ctx context.Context, serverURL string) (bool, error)
+	// StartQuickConnect returns ErrQuickConnectDisabled when the server has it turned off. The sign-in it leads to belongs to the device ID.
+	StartQuickConnect(ctx context.Context, serverURL, deviceID string) (QuickConnect, error)
+	// QuickConnectApproved returns ErrQuickConnectExpired for a secret the server no longer knows.
+	QuickConnectApproved(ctx context.Context, serverURL, secret string) (bool, error)
+	// SignInWithQuickConnect returns ErrQuickConnectExpired unless the request is approved. Repeating it returns the same sign-in.
+	SignInWithQuickConnect(ctx context.Context, serverURL, deviceID, secret string) (SignIn, error)
 	// SignOut revokes the sign-in's token, and succeeds when the server has already revoked it.
 	SignOut(ctx context.Context, serverURL string, s SignIn) error
 }

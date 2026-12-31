@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -69,10 +70,85 @@ func (c *JellyfinServer) SignInWithPassword(ctx context.Context, serverURL, devi
 		return jellyfin.SignIn{}, err
 	}
 	defer resp.Body.Close()
-	switch resp.StatusCode {
-	case http.StatusUnauthorized:
+	if resp.StatusCode == http.StatusUnauthorized {
 		return jellyfin.SignIn{}, jellyfin.ErrWrongCredentials
-	case http.StatusForbidden:
+	}
+	return decodeJellyfinSignIn(resp, deviceID)
+}
+
+func (c *JellyfinServer) QuickConnectEnabled(ctx context.Context, serverURL string) (bool, error) {
+	resp, err := c.send(ctx, http.MethodGet, serverURL, "/QuickConnect/Enabled", "", nil)
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+	var enabled bool
+	err = decodeJellyfin(resp, &enabled)
+	return enabled, err
+}
+
+func (c *JellyfinServer) StartQuickConnect(ctx context.Context, serverURL, deviceID string) (jellyfin.QuickConnect, error) {
+	resp, err := c.send(ctx, http.MethodPost, serverURL, "/QuickConnect/Initiate", c.authorization(deviceID, ""), nil)
+	if err != nil {
+		return jellyfin.QuickConnect{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized {
+		return jellyfin.QuickConnect{}, jellyfin.ErrQuickConnectDisabled
+	}
+	var body struct{ Code, Secret string }
+	if err := decodeJellyfin(resp, &body); err != nil {
+		return jellyfin.QuickConnect{}, err
+	}
+	if body.Code == "" || body.Secret == "" {
+		return jellyfin.QuickConnect{}, fmt.Errorf("%w: quick connect returned no code or secret", jellyfin.ErrNotJellyfin)
+	}
+	return jellyfin.QuickConnect{Code: body.Code, Secret: body.Secret}, nil
+}
+
+func (c *JellyfinServer) QuickConnectApproved(ctx context.Context, serverURL, secret string) (bool, error) {
+	resp, err := c.send(ctx, http.MethodGet, serverURL, "/QuickConnect/Connect?"+url.Values{"secret": {secret}}.Encode(), "", nil)
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+	if temporaryFailure(resp.StatusCode) {
+		return false, media.ErrUnreachable
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		// Jellyfin explains itself in JSON, unlike a reverse proxy that has lost its server.
+		var reason string
+		if json.NewDecoder(resp.Body).Decode(&reason) != nil {
+			return false, media.ErrUnreachable
+		}
+		return false, jellyfin.ErrQuickConnectExpired
+	}
+	var body struct{ Authenticated bool }
+	err = decodeJellyfin(resp, &body)
+	return body.Authenticated, err
+}
+
+func (c *JellyfinServer) SignInWithQuickConnect(ctx context.Context, serverURL, deviceID, secret string) (jellyfin.SignIn, error) {
+	resp, err := c.send(ctx, http.MethodPost, serverURL, "/Users/AuthenticateWithQuickConnect", c.authorization(deviceID, ""), map[string]string{"Secret": secret})
+	if err != nil {
+		return jellyfin.SignIn{}, err
+	}
+	defer resp.Body.Close()
+	if temporaryFailure(resp.StatusCode) {
+		return jellyfin.SignIn{}, media.ErrUnreachable
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		return jellyfin.SignIn{}, jellyfin.ErrQuickConnectExpired
+	}
+	return decodeJellyfinSignIn(resp, deviceID)
+}
+
+func temporaryFailure(status int) bool {
+	return status >= http.StatusInternalServerError || status == http.StatusTooManyRequests
+}
+
+func decodeJellyfinSignIn(resp *http.Response, deviceID string) (jellyfin.SignIn, error) {
+	if resp.StatusCode == http.StatusForbidden {
 		return jellyfin.SignIn{}, media.ErrNoAccess
 	}
 	var body struct {
