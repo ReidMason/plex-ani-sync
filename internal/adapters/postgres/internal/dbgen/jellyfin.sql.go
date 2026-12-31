@@ -10,19 +10,25 @@ import (
 )
 
 const getJellyfinSignIn = `-- name: GetJellyfinSignIn :one
-SELECT token_encrypted, device_id, jellyfin_user_id FROM jellyfin_sign_ins WHERE media_source_id = $1
+SELECT token_encrypted, device_id, jellyfin_user_id, rejected FROM jellyfin_sign_ins WHERE media_source_id = $1
 `
 
 type GetJellyfinSignInRow struct {
 	TokenEncrypted []byte
 	DeviceID       string
 	JellyfinUserID string
+	Rejected       bool
 }
 
 func (q *Queries) GetJellyfinSignIn(ctx context.Context, mediaSourceID int64) (GetJellyfinSignInRow, error) {
 	row := q.db.QueryRow(ctx, getJellyfinSignIn, mediaSourceID)
 	var i GetJellyfinSignInRow
-	err := row.Scan(&i.TokenEncrypted, &i.DeviceID, &i.JellyfinUserID)
+	err := row.Scan(
+		&i.TokenEncrypted,
+		&i.DeviceID,
+		&i.JellyfinUserID,
+		&i.Rejected,
+	)
 	return i, err
 }
 
@@ -45,5 +51,21 @@ func (q *Queries) InsertJellyfinSignIn(ctx context.Context, arg InsertJellyfinSi
 		arg.DeviceID,
 		arg.JellyfinUserID,
 	)
+	return err
+}
+
+const setJellyfinSignInRejected = `-- name: SetJellyfinSignInRejected :exec
+UPDATE jellyfin_sign_ins SET rejected = $1
+WHERE media_source_id = $2 AND device_id = $3 AND rejected <> $1
+`
+
+type SetJellyfinSignInRejectedParams struct {
+	Rejected      bool
+	MediaSourceID int64
+	DeviceID      string
+}
+
+func (q *Queries) SetJellyfinSignInRejected(ctx context.Context, arg SetJellyfinSignInRejectedParams) error {
+	_, err := q.db.Exec(ctx, setJellyfinSignInRejected, arg.Rejected, arg.MediaSourceID, arg.DeviceID)
 	return err
 }

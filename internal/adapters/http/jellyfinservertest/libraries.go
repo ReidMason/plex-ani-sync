@@ -2,6 +2,7 @@ package jellyfinservertest
 
 import (
 	"cmp"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -69,11 +70,17 @@ func (s *Server) SetProviderIDs(libraryKey, show string, ids map[string]string) 
 	s.library(libraryKey).providerIDs[show] = ids
 }
 
-// RevokeTokens ends every sign-in, as removing the devices in Jellyfin does.
-func (s *Server) RevokeTokens() {
+// RevokeTokens ends every sign-in, as removing the devices in Jellyfin does, until restore is called.
+func (s *Server) RevokeTokens() (restore func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	revoked := maps.Clone(s.sessions)
 	clear(s.sessions)
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		maps.Copy(s.sessions, revoked)
+	}
 }
 
 // Garble answers every request with 200 and JSON that isn't Jellyfin's, as a proxy in front of a broken server can.

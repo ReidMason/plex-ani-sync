@@ -247,7 +247,7 @@ func TestAJellyfinServerThatCannotBeReadIsUnavailableAndHoldsBackChanges(t *test
 		needsSignIn bool
 	}{
 		"down":                              {fail: func(s *jellyfinservertest.Server) { s.SetDown(true) }},
-		"rejecting a revoked token":         {fail: (*jellyfinservertest.Server).RevokeTokens, needsSignIn: true},
+		"rejecting a revoked token":         {fail: func(s *jellyfinservertest.Server) { s.RevokeTokens() }, needsSignIn: true},
 		"answering with something else":     {fail: (*jellyfinservertest.Server).Garble},
 		"failing to load a Library":         {fail: func(s *jellyfinservertest.Server) { s.FailLibrary(jellyfinAnime) }},
 		"returning fewer items than it has": {fail: (*jellyfinservertest.Server).LoseEpisodes},
@@ -312,7 +312,7 @@ func TestASyncFailsWhenTheOnlyJellyfinServerIsUnavailable(t *testing.T) {
 		code   string
 	}{
 		"down":                          {func(s *jellyfinservertest.Server) { s.SetDown(true) }, http.StatusBadGateway, "unreachable"},
-		"rejecting a revoked token":     {(*jellyfinservertest.Server).RevokeTokens, http.StatusForbidden, "no_access"},
+		"rejecting a revoked token":     {func(s *jellyfinservertest.Server) { s.RevokeTokens() }, http.StatusForbidden, "no_access"},
 		"answering with something else": {(*jellyfinservertest.Server).Garble, http.StatusUnprocessableEntity, "not_jellyfin_server"},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -287,7 +287,11 @@ func (s *Store) InsertJellyfinSignIn(ctx context.Context, mediaSourceID int64, n
 
 func (s *Store) JellyfinSignIn(ctx context.Context, mediaSourceID int64) (store.JellyfinSignIn, error) {
 	r, err := s.q.GetJellyfinSignIn(ctx, mediaSourceID)
-	return found(store.JellyfinSignIn{TokenEncrypted: r.TokenEncrypted, DeviceID: r.DeviceID, JellyfinUserID: r.JellyfinUserID}, err)
+	return found(store.JellyfinSignIn{TokenEncrypted: r.TokenEncrypted, DeviceID: r.DeviceID, JellyfinUserID: r.JellyfinUserID, Rejected: r.Rejected}, err)
+}
+
+func (s *Store) SetJellyfinSignInRejected(ctx context.Context, mediaSourceID int64, deviceID string, rejected bool) error {
+	return s.q.SetJellyfinSignInRejected(ctx, dbgen.SetJellyfinSignInRejectedParams{MediaSourceID: mediaSourceID, DeviceID: deviceID, Rejected: rejected})
 }
 
 func (s *Store) ListAnimeLibraryKeys(ctx context.Context, mediaSourceID int64) ([]string, error) {

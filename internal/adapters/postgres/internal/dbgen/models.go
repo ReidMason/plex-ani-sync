@@ -45,6 +45,7 @@ type JellyfinSignIn struct {
 	TokenEncrypted []byte
 	DeviceID       string
 	JellyfinUserID string
+	Rejected       bool
 }
 
 type Mapping struct {

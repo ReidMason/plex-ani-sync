@@ -109,24 +109,25 @@ type jellyfinConnector struct {
 }
 
 func (j jellyfinConnector) open(ctx context.Context, _ int64, src store.MediaSource) (OpenSource, error) {
-	signIn, err := j.signIn(ctx, src)
+	signIn, _, err := j.signIn(ctx, src)
 	if errors.Is(err, errUnusableJellyfinSignIn) {
 		return nil, SignInError{err}
 	}
 	if err != nil {
 		return nil, err
 	}
-	return openJellyfin{client: j.client, url: src.URL, signIn: signIn}, nil
+	return openJellyfin{connector: j, source: src, signIn: signIn}, nil
 }
 
+// signInsNeeded answers from what reads last found, so a server that is slow or down doesn't hold up the list.
 func (j jellyfinConnector) signInsNeeded(ctx context.Context, _ int64, sources []store.MediaSource) (map[int64]bool, error) {
 	needed := map[int64]bool{}
 	for _, src := range sources {
-		_, err := j.signIn(ctx, src)
+		_, rejected, err := j.signIn(ctx, src)
 		if err != nil && !errors.Is(err, errUnusableJellyfinSignIn) {
 			return nil, err
 		}
-		needed[src.ID] = err != nil
+		needed[src.ID] = rejected || err != nil
 	}
 	return needed, nil
 }
@@ -136,7 +137,7 @@ func (j jellyfinConnector) recheckSignIns(ctx context.Context, userID int64, rej
 }
 
 func (j jellyfinConnector) signOut(ctx context.Context, src store.MediaSource) {
-	signIn, err := j.signIn(ctx, src)
+	signIn, _, err := j.signIn(ctx, src)
 	if err != nil {
 		j.logger.Warn("jellyfin sign-out skipped", "media_source_id", src.ID, "error", err)
 		return
@@ -150,41 +151,50 @@ func (j jellyfinConnector) revoke(ctx context.Context, serverURL string, signIn 
 	}
 }
 
-// signIn returns errUnusableJellyfinSignIn when the stored token is missing or can't be opened.
-func (j jellyfinConnector) signIn(ctx context.Context, src store.MediaSource) (jellyfin.SignIn, error) {
+// signIn also reports whether the server refused the token when it was last used. It returns errUnusableJellyfinSignIn when the stored token is missing or can't be opened.
+func (j jellyfinConnector) signIn(ctx context.Context, src store.MediaSource) (signIn jellyfin.SignIn, rejected bool, err error) {
 	stored, err := j.db.JellyfinSignIn(ctx, src.ID)
 	if errors.Is(err, store.ErrNotFound) {
-		return jellyfin.SignIn{}, errUnusableJellyfinSignIn
+		return signIn, false, errUnusableJellyfinSignIn
 	}
 	if err != nil {
-		return jellyfin.SignIn{}, err
+		return signIn, false, err
 	}
 	token, err := j.box.Open(stored.TokenEncrypted)
 	if err != nil {
-		return jellyfin.SignIn{}, fmt.Errorf("%w: %w", errUnusableJellyfinSignIn, err)
+		return signIn, false, fmt.Errorf("%w: %w", errUnusableJellyfinSignIn, err)
 	}
-	return jellyfin.SignIn{Token: string(token), UserID: stored.JellyfinUserID, DeviceID: stored.DeviceID}, nil
+	return jellyfin.SignIn{Token: string(token), UserID: stored.JellyfinUserID, DeviceID: stored.DeviceID}, stored.Rejected, nil
 }
 
 type openJellyfin struct {
-	client jellyfin.Client
-	url    string
-	signIn jellyfin.SignIn
+	connector jellyfinConnector
+	source    store.MediaSource
+	signIn    jellyfin.SignIn
 }
 
 func (o openJellyfin) Libraries(ctx context.Context) ([]media.Library, error) {
-	libraries, err := o.client.Libraries(ctx, o.url, o.signIn)
-	return libraries, needingSignIn(err)
+	libraries, err := o.connector.client.Libraries(ctx, o.source.URL, o.signIn)
+	return libraries, o.remember(ctx, err)
 }
 
 func (o openJellyfin) Shows(ctx context.Context, libraryKey string) ([]media.Show, error) {
-	shows, err := o.client.Shows(ctx, o.url, o.signIn, libraryKey)
-	return shows, needingSignIn(err)
+	shows, err := o.connector.client.Shows(ctx, o.source.URL, o.signIn, libraryKey)
+	return shows, o.remember(ctx, err)
 }
 
-func needingSignIn(err error) error {
-	if errors.Is(err, jellyfin.ErrSignInRejected) {
-		return SignInError{err}
+// remember records whether the server accepted the sign-in, which a read that failed for another reason doesn't show.
+func (o openJellyfin) remember(ctx context.Context, readErr error) error {
+	rejected := errors.Is(readErr, jellyfin.ErrSignInRejected)
+	if readErr != nil && !rejected {
+		return readErr
 	}
-	return err
+	// A read of another Library can fail first and cancel this one.
+	if err := o.connector.db.SetJellyfinSignInRejected(context.WithoutCancel(ctx), o.source.ID, o.signIn.DeviceID, rejected); err != nil {
+		o.connector.logger.Warn("jellyfin sign-in status not saved", "media_source_id", o.source.ID, "error", err)
+	}
+	if rejected {
+		return SignInError{readErr}
+	}
+	return nil
 }

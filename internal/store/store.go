@@ -70,6 +70,8 @@ type JellyfinSignIn struct {
 	TokenEncrypted []byte
 	DeviceID       string
 	JellyfinUserID string
+	// Rejected is whether the server refused the token when it was last used.
+	Rejected bool
 }
 
 type AnimeLibrary struct {
@@ -173,6 +175,8 @@ type Store interface {
 	MediaSource(ctx context.Context, id, userID int64) (MediaSource, error)
 	InsertJellyfinSignIn(ctx context.Context, mediaSourceID int64, s JellyfinSignIn) error
 	JellyfinSignIn(ctx context.Context, mediaSourceID int64) (JellyfinSignIn, error)
+	// SetJellyfinSignInRejected changes nothing once the Media Source has a sign-in with another device ID.
+	SetJellyfinSignInRejected(ctx context.Context, mediaSourceID int64, deviceID string, rejected bool) error
 	ListAnimeLibraryKeys(ctx context.Context, mediaSourceID int64) ([]string, error)
 	ClearAnimeLibraries(ctx context.Context, mediaSourceID int64) error
 	AddAnimeLibraries(ctx context.Context, mediaSourceID int64, keys []string) error
