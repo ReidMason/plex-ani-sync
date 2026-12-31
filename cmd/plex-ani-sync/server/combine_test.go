@@ -357,3 +357,40 @@ func TestCopiesInTwoAnimeLibrariesOnOneMediaSourceAreCombinedUnderIt(t *testing.
 		t.Errorf("plan %+v", plan)
 	}
 }
+
+func TestTwoUsersHoldingTheSameShowNeverHaveTheirHistoryCombined(t *testing.T) {
+	t.Parallel()
+	p, alice, alices, bobs := twoMediaSources(t, withFribb(frierenSeasonOne))
+	bob := p.signedIn("sub-bob", "Bob")
+	bob.link(p, "tok-b", "bob_plex")
+	bobs.Allow("tok-b")
+	addEpisodes(alices, "Frieren", 1, 1, 6, played(0))
+	addEpisodes(alices, "Frieren", 1, 7, 12, nil)
+	addEpisodes(bobs, "Frieren", 1, 1, 4, nil)
+	addEpisodes(bobs, "Frieren", 1, 5, 8, played(0))
+	selectFrierenOn(alice, alices)
+	selectFrierenOn(bob, bobs)
+	linkedToList(p, alice)
+	p.anilist.SetUserList("bob_anime")
+	bob.linkAniList("bob_anime")
+
+	for _, c := range []struct {
+		name               string
+		user               *browser
+		episodes, progress int
+	}{{"alice", alice, 12, 6}, {"bob", bob, 8, 4}} {
+		_, anime := c.user.anime()
+		sources := c.user.mappedShows()["Frieren"].Sources
+		_, plan := c.user.syncNow()
+
+		if len(anime) != 1 || len(anime[0].Seasons[0].Episodes) != c.episodes {
+			t.Errorf("%s shows %+v, want one with %d episodes", c.name, anime, c.episodes)
+		}
+		if len(sources) != 1 || !slices.Equal(sources, c.user.mediaSources()) {
+			t.Errorf("%s sources %+v", c.name, sources)
+		}
+		if len(plan.Changes) != 1 || plan.Changes[0].Proposed != (planState{"CURRENT", c.progress}) {
+			t.Errorf("%s plan %+v, want progress %d", c.name, plan, c.progress)
+		}
+	}
+}
