@@ -321,3 +321,37 @@ func TestSourceReadsACompleteHistoryHoweverItsTotalIsReported(t *testing.T) {
 		})
 	}
 }
+
+func TestAPlexServerIsKnownByItsMachineIdentifier(t *testing.T) {
+	t.Parallel()
+	// The example at https://developer.plex.tv/pms/ for GET /identity, which wasn't recorded.
+	const documented = `{"MediaContainer":{"size":1,"claimed":true,"machineIdentifier":"0123456789abcdef0123456789abcdef","version":"1.40.2.8395-c67dce28e"}}`
+	for name, c := range map[string]struct {
+		answer http.HandlerFunc
+		id     string
+		want   error
+	}{
+		"documented":   {answering(200, documented), "0123456789abcdef0123456789abcdef", nil},
+		"left out":     {answering(200, `{"MediaContainer":{"size":0}}`), "", plex.ErrNotPlexServer},
+		"garbled":      {answering(200, "<html>"), "", plex.ErrNotPlexServer},
+		"server error": {answering(500, ""), "", plex.ErrNotPlexServer},
+		"hung up":      {hangingUp, "", media.ErrUnreachable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/identity" {
+					t.Errorf("asked for %s", r.URL)
+				}
+				c.answer(w, r)
+			}))
+			t.Cleanup(srv.Close)
+
+			id, err := httpadapter.NewPlexServer().Source("client-1").ServerID(context.Background(), media.Connection{URL: srv.URL, Token: "tok"})
+
+			if id != c.id || !errors.Is(err, c.want) {
+				t.Errorf("got %q, %v, want %q, %v", id, err, c.id, c.want)
+			}
+		})
+	}
+}

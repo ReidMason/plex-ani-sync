@@ -169,7 +169,9 @@ func splitsSharedFile(plan mirror.Plan, isChosen func(sourceID int64, e mirror.E
 }
 
 type freshPool struct {
-	readable    map[int64]selection
+	readable map[int64]selection
+	// readThrough has the Media Source each server was read through, by any of that server's.
+	readThrough map[int64]int64
 	unavailable []unavailableSource
 	mirror.Comparison
 }
@@ -179,9 +181,13 @@ func (sy *syncer) rereadMirrorPool(ctx context.Context, userID int64) (freshPool
 	if err != nil {
 		return freshPool{}, err
 	}
-	out := freshPool{readable: map[int64]selection{}, unavailable: pool.unavailable, Comparison: mirror.Compare(pool.sources)}
+	out := freshPool{readable: map[int64]selection{}, readThrough: map[int64]int64{}, unavailable: pool.unavailable, Comparison: mirror.Compare(pool.sources)}
 	for _, read := range pool.reads {
 		out.readable[read.source.ID] = read.selection
+		out.readThrough[read.source.ID] = read.source.ID
+		for _, source := range read.sameAs {
+			out.readThrough[source.ID] = read.source.ID
+		}
 	}
 	return out, nil
 }
@@ -209,14 +215,17 @@ func (sy *syncer) falsePlays(ctx context.Context, userID int64) (mirror.FalsePla
 func (f freshPool) check(approved []*approvedChange) map[int64][]*approvedCopy {
 	writable := map[int64][]*approvedCopy{}
 	for _, a := range approved {
+		sourceID := f.readThrough[a.mediaSource.ID]
 		for _, c := range a.copies {
-			c.item = f.Item(a.mediaSource.ID, c.itemID)
+			c.item = f.Item(sourceID, c.itemID)
 			isSameEpisode := c.item.TVDBID == a.tvdbID && c.item.IsSamePlace(a.change.EpisodeRef)
 			switch {
 			case f.isUnavailable(a.mediaSource.ID):
 				c.failure = failureUnreadable
+			case slices.ContainsFunc(writable[sourceID], func(other *approvedCopy) bool { return other.itemID == c.itemID }):
+				c.outcome = copyNotNeeded
 			case c.item.Standing == mirror.Proposed && isSameEpisode:
-				writable[a.mediaSource.ID] = append(writable[a.mediaSource.ID], c)
+				writable[sourceID] = append(writable[sourceID], c)
 			case c.item.Standing == mirror.NotWatched && isSameEpisode && len(f.unavailable) > 0:
 				c.failure = failureUnchecked
 			default:

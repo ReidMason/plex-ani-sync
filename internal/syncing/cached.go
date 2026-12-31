@@ -58,6 +58,9 @@ func (sy *syncer) dropCachedShows(ctx context.Context, sel selection, signInID s
 		sy.shows.invalidate(ctx, sy.showsKey(sel.source.ID, signInID, key))
 	}
 	sy.showsVersions.next(sel.source.ID)
+	for _, source := range sel.sameAs {
+		sy.showsVersions.next(source.ID)
+	}
 }
 
 func (c *cached[T]) invalidate(ctx context.Context, key string) {

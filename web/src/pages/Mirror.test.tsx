@@ -119,6 +119,20 @@ describe("Mirror page", () => {
     expect(screen.getByRole("heading", { name: "Frieren" })).toBeVisible();
   });
 
+  it("says when two included media sources are the same server", async () => {
+    await openMirror({ "GET /api/mirror/plan": { ...plan, sameServers: [{ ...plex, id: 3, url: "http://plex.example.com", sameAs: plex }] } });
+
+    expect(await screen.findByText(/^http:\/\/plex\.example\.com is the same server and account as http:\/\/plex\.local:32400/)).toHaveTextContent("count as one");
+  });
+
+  it("says why there is no plan when every included media source is the same server", async () => {
+    const { user } = await openMirror({ "GET /api/mirror/plan": noPlan, "POST /api/mirror/plan": { status: 409, body: { error: "mirror_same_server" } } });
+
+    await user.click(await screen.findByRole("button", { name: "Make a plan" }));
+
+    expect(await screen.findByText(/all the same server and account/)).toBeVisible();
+  });
+
   it("names the servers a plan is missing and which need signing in again", async () => {
     const unavailableMediaSources = [
       { ...plex, id: 3, url: "http://attic:32400", needsSignIn: false },

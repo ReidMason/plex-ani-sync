@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/ReidMason/plex-ani-sync/internal/jellyfin"
@@ -203,6 +204,8 @@ func (s *Service) loadLibraries(ctx context.Context, userID, sourceID int64) (st
 type OpenSource interface {
 	// SignInID changes when the User signs in to this Media Source again, possibly as someone else. It is empty for kinds that don't sign in per source.
 	SignInID() string
+	// Identity names the server and the account signed in to it, whichever address it is reached at. Two Media Sources with the same one share their watched state.
+	Identity(ctx context.Context) (string, error)
 	// Libraries returns only libraries that hold shows.
 	Libraries(ctx context.Context) ([]media.Library, error)
 	// Shows includes specials.
@@ -213,6 +216,10 @@ type OpenSource interface {
 	// and the server supports it. Repeating it can change the date and raise the play count.
 	// It can also return media.ErrItemGone, or media.ErrUnconfirmed when the item may have been marked.
 	MarkPlayed(ctx context.Context, itemID string, playedAt *time.Time) (*time.Time, error)
+}
+
+func identityOf(kind Kind, parts ...string) string {
+	return strings.Join(append([]string{string(kind)}, parts...), ":")
 }
 
 // Open returns an UnknownKindError for a kind it can't read and a SignInError when the User has no usable sign-in for the Media Source. It doesn't contact the server.

@@ -7,6 +7,7 @@ Recorded from a real Plex 1.43.5 server, for the Plex adapter's contract tests. 
 - A `removed://` guid stands for one that wasn't a `plex://` guid.
 - `episodes` and `episodes_several_in_a_file` hold only chosen Episodes, with `size` and `totalSize` changed to match.
 - Requests list the path, query and paging headers, but not the token or other headers. All were sent with `Accept: application/json`.
+- `GET /identity` wasn't recorded. The app relies on its `machineIdentifier`, as documented at https://developer.plex.tv/pms/.
 
 ## Episode IDs
 

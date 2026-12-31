@@ -171,6 +171,10 @@ func (sy *syncer) readSources(ctx context.Context, userID int64, selections []se
 	if err := g.Wait(); err != nil {
 		return nil, nil, err
 	}
+	return sy.splitUnavailable(ctx, userID, reads)
+}
+
+func (sy *syncer) splitUnavailable(ctx context.Context, userID int64, reads []sourceRead) (readable []sourceRead, unavailable []unavailableSource, err error) {
 	for _, r := range reads {
 		if r.unavailableCause != nil {
 			sy.logger.Warn("media source unavailable", "user_id", userID, "media_source_id", r.source.ID, "error", r.unavailableCause)
@@ -192,12 +196,9 @@ type sourceRead struct {
 }
 
 func (sy *syncer) readSource(ctx context.Context, userID int64, sel selection, read libraryReader) (sourceRead, error) {
-	opened, err := sy.mediaSources.Open(ctx, userID, sel.source)
-	if lacksUsableSignIn(err) || isUnknownKind(err) {
-		return sourceRead{selection: sel, unavailableCause: err}, nil
-	}
-	if err != nil {
-		return sourceRead{}, err
+	opened, unavailableCause, err := sy.openSource(ctx, userID, sel.source)
+	if err != nil || unavailableCause != nil {
+		return sourceRead{selection: sel, unavailableCause: unavailableCause}, err
 	}
 	shows, err := listShows(ctx, sel, opened, read)
 	// Adapters report a cancelled request as unreachable.
@@ -207,9 +208,20 @@ func (sy *syncer) readSource(ctx context.Context, userID int64, sel selection, r
 	return sourceRead{selection: sel, shows: shows, unavailableCause: err}, nil
 }
 
+func (sy *syncer) openSource(ctx context.Context, userID int64, source store.MediaSource) (opened mediasource.OpenSource, unavailableCause, err error) {
+	opened, err = sy.mediaSources.Open(ctx, userID, source)
+	if lacksUsableSignIn(err) || isUnknownKind(err) {
+		return nil, err, nil
+	}
+	return opened, nil, err
+}
+
 type selection struct {
 	source store.MediaSource
 	keys   []string
+	// identity is only set in a Mirror pool, and so are the other Media Sources that share it.
+	identity string
+	sameAs   []store.MediaSource
 }
 
 func groupSelections(rows []store.AnimeLibrary) []selection {

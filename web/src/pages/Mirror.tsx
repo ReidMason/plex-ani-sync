@@ -256,6 +256,11 @@ function Plan({ plan, ...approval }: { plan: MirrorPlan; busy: boolean; marking:
           <AppLink to="/media-sources">Choose anime libraries</AppLink>
         </Alert>
       )}
+      {plan.sameServers?.map((s) => (
+        <Alert key={s.id} variant="info" className="wrap-anywhere">
+          {s.url} is the same server and account as {s.sameAs.url}, so they count as one.
+        </Alert>
+      ))}
       {plan.shows.length > 0 ? <ShowsToChange key={plan.madeAt} shows={plan.shows} {...approval} /> : <NothingToChange plan={plan} />}
       <Skipped skipped={plan.skipped} />
     </SwapFade>

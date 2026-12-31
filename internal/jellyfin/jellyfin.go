@@ -38,6 +38,8 @@ type QuickConnect struct {
 type Client interface {
 	// CheckServer returns ErrUnsupportedVersion or ErrSetupUnfinished when the server can't be signed in to.
 	CheckServer(ctx context.Context, serverURL string) error
+	// ServerID is the same at every address of a server.
+	ServerID(ctx context.Context, serverURL string) (string, error)
 	// SignInWithPassword returns ErrWrongCredentials, or media.ErrNoAccess when the server refuses the user. Reusing a device ID ends its previous sign-in on that server.
 	SignInWithPassword(ctx context.Context, serverURL, deviceID, username, password string) (SignIn, error)
 	QuickConnectEnabled(ctx context.Context, serverURL string) (bool, error)

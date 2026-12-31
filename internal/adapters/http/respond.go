@@ -46,6 +46,7 @@ const (
 	codeAniListNotLinked        errorCode = "anilist_not_linked"
 	codeNoPlan                  errorCode = "no_plan"
 	codeMirrorPoolTooSmall      errorCode = "mirror_pool_too_small"
+	codeMirrorSameServer        errorCode = "mirror_same_server"
 	codeTooFewReachable         errorCode = "too_few_reachable"
 	codeChangesNotInPlan        errorCode = "changes_not_in_plan"
 	codeSharedFileSplit         errorCode = "shared_file_split"

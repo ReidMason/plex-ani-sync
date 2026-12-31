@@ -464,6 +464,8 @@ export interface MirrorPlan {
   skipped: { title: string; mediaSource: MediaSource; reason: string; episodes: MirrorEpisode[] }[];
   unavailableMediaSources: MediaSourceStatus[];
   mediaSourcesWithoutAnimeLibraries: MediaSource[];
+  /** Left out because another included media source reaches the same server and account. */
+  sameServers?: (MediaSource & { sameAs: MediaSource })[];
 }
 
 export function useMirrorPlan() {
@@ -486,6 +488,7 @@ export class TooFewReachable extends Error {
 
 const mirrorErrors: Record<string, string> = {
   mirror_pool_too_small: "Include at least two media sources in Mirror first",
+  mirror_same_server: "The included media sources are all the same server and account, so they count as one. Include another server",
   sync_in_progress: runInProgress,
   no_plan: "There is no plan to apply. Make a new one",
   changes_not_in_plan: "The plan has changed since you opened it, so nothing was marked. Check the plan and try again",

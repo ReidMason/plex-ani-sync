@@ -29,6 +29,7 @@ type Server struct {
 	episodes  map[string][]episode
 	guids     map[string]map[string][]string
 
+	machineIdentifier                  func(host string) string
 	now                                func() time.Time
 	marks                              []string
 	onMark                             func(ratingKey string)
@@ -253,6 +254,7 @@ func New(t *testing.T) *Server {
 	t.Helper()
 	s := &Server{now: time.Now, failing: map[string]bool{}, allowed: map[string]bool{}, forbidden: map[string]bool{}, episodes: map[string][]episode{}, guids: map[string]map[string][]string{}}
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /identity", s.identity)
 	mux.HandleFunc("GET /library/sections", s.sections)
 	mux.HandleFunc("GET /library/sections/{key}/allLeaves", s.allLeaves)
 	mux.HandleFunc("GET /library/sections/{key}/all", s.shows)
@@ -262,7 +264,28 @@ func New(t *testing.T) *Server {
 	t.Cleanup(srv.Close)
 	s.close = srv.Close
 	s.URL = srv.URL
+	s.machineIdentifier = func(string) string { return "machine-" + srv.Listener.Addr().String() }
 	return s
+}
+
+// SetMachineIdentifier changes the server's ID for each address it is reached at, which is otherwise the same for all. An empty one is left out.
+func (s *Server) SetMachineIdentifier(of func(host string) string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.machineIdentifier = of
+}
+
+// Plex answers this without a token.
+func (s *Server) identity(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	id := s.machineIdentifier(r.Host)
+	s.mu.Unlock()
+	container := map[string]any{"size": 0, "claimed": true, "version": "1.43.5"}
+	if id != "" {
+		container["machineIdentifier"] = id
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"MediaContainer": container})
 }
 
 func NewNotPlex(t *testing.T) string {

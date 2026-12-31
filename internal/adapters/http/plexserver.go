@@ -69,6 +69,18 @@ func (c *PlexServer) Source(clientID string) *Source {
 	return &Source{client: c, clientID: clientID}
 }
 
+func (s *Source) ServerID(ctx context.Context, conn media.Connection) (string, error) {
+	type identity struct {
+		MachineIdentifier string `json:"machineIdentifier"`
+	}
+	const path = "/identity"
+	found, err := getContainer[identity](ctx, s, conn, path, nil)
+	if err == nil && found.MachineIdentifier == "" {
+		err = fmt.Errorf("%w: GET %s returned no machineIdentifier", plex.ErrNotPlexServer, path)
+	}
+	return found.MachineIdentifier, err
+}
+
 func (s *Source) Libraries(ctx context.Context, conn media.Connection) ([]media.Library, error) {
 	type directories struct {
 		Size      int `json:"size"`

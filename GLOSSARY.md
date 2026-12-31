@@ -59,7 +59,7 @@ An Episode state: the User has played it at least once on any of their Media Sou
 _Avoid_: Seen, viewed, completed
 
 **Mirror**:
-Marking an Episode as played on a Media Source because it is Watched on another. Only Media Sources the User has enabled for it take part: their Watched Episodes are pooled, and each is brought up to date with the pool. It never marks an Episode unwatched, and the play date it creates on a server is not a real one, so it never counts as when the Episode was last played.
+Marking an Episode as played on a Media Source because it is Watched on another. Only Media Sources the User has enabled for it take part: their Watched Episodes are pooled, and each is brought up to date with the pool. Media Sources that reach one server as the same account count once, while different accounts on it stay separate. It never marks an Episode unwatched, and the play date it creates on a server is not a real one, so it never counts as when the Episode was last played.
 _Avoid_: Sync (that is writing to a Tracker), copy, two-way sync
 
 **Mirror Plan**:

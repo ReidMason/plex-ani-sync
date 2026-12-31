@@ -34,19 +34,38 @@ func NewJellyfinServer(version string) *JellyfinServer {
 	return &JellyfinServer{http: newMediaServerClient(), version: version}
 }
 
-func (c *JellyfinServer) CheckServer(ctx context.Context, serverURL string) error {
+// Field names are camelCase until setup is finished, which encoding/json matches too.
+type jellyfinPublicInfo struct {
+	ID                     string
+	ProductName            string
+	Version                string
+	StartupWizardCompleted *bool
+}
+
+func (c *JellyfinServer) publicInfo(ctx context.Context, serverURL string) (info jellyfinPublicInfo, err error) {
 	resp, err := c.send(ctx, http.MethodGet, serverURL, "/System/Info/Public", "", nil)
 	if err != nil {
-		return err
+		return info, err
 	}
 	defer resp.Body.Close()
-	// Field names are camelCase until setup is finished, which encoding/json matches too.
-	var info struct {
-		ProductName            string
-		Version                string
-		StartupWizardCompleted *bool
+	err = decodeJellyfin(resp, &info)
+	return info, err
+}
+
+func (c *JellyfinServer) ServerID(ctx context.Context, serverURL string) (string, error) {
+	info, err := c.publicInfo(ctx, serverURL)
+	if err != nil {
+		return "", err
 	}
-	if err := decodeJellyfin(resp, &info); err != nil {
+	if info.ID == "" {
+		return "", fmt.Errorf("%w: no server ID", jellyfin.ErrNotJellyfin)
+	}
+	return info.ID, nil
+}
+
+func (c *JellyfinServer) CheckServer(ctx context.Context, serverURL string) error {
+	info, err := c.publicInfo(ctx, serverURL)
+	if err != nil {
 		return err
 	}
 	if info.ProductName != jellyfinProductName {

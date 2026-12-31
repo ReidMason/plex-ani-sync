@@ -34,6 +34,8 @@ func (s *Service) AddPlex(ctx context.Context, userID int64, rawURL string) (Med
 // PlexServers reads and marks items on any Plex server.
 type PlexServers interface {
 	media.Source
+	// ServerID is the same at every address of a server.
+	ServerID(ctx context.Context, c media.Connection) (string, error)
 	// PlayState can also return media.ErrItemGone.
 	PlayState(ctx context.Context, c media.Connection, itemID string) (media.PlayState, error)
 	// MarkPlayed always stamps the server's current time, and raises the play count each time. It returns the date the server then shows,
@@ -64,6 +66,12 @@ type openPlex struct {
 
 // The Plex Account outlives any one sign-in.
 func (openPlex) SignInID() string { return "" }
+
+// A User has one Plex Account for every server.
+func (o openPlex) Identity(ctx context.Context) (string, error) {
+	id, err := o.servers.ServerID(ctx, o.conn)
+	return identityOf(KindPlex, id), err
+}
 
 func (o openPlex) Libraries(ctx context.Context) ([]media.Library, error) {
 	return o.servers.Libraries(ctx, o.conn)

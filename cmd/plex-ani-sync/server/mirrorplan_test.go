@@ -61,7 +61,11 @@ type mirrorPlan struct {
 	} `json:"skipped"`
 	Unavailable      []unavailableMediaSource `json:"unavailableMediaSources"`
 	WithoutLibraries []mediaSource            `json:"mediaSourcesWithoutAnimeLibraries"`
-	Error            string                   `json:"error"`
+	SameServers      []struct {
+		mediaSource
+		SameAs mediaSource `json:"sameAs"`
+	} `json:"sameServers"`
+	Error string `json:"error"`
 }
 
 func (b *browser) mirrorPlanRequest(method string) (int, mirrorPlan) {

@@ -16,6 +16,8 @@ func (h *handlers) makeMirrorPlan(w http.ResponseWriter, _ *http.Request, s stor
 		writeError(w, http.StatusConflict, codeSyncInProgress)
 	case errors.As(err, &tooFew):
 		writeErrorBody(w, http.StatusBadGateway, map[string]any{"error": codeTooFewReachable, "unavailableMediaSources": tooFew.Unavailable})
+	case errors.Is(err, syncing.ErrMirrorPoolSameServer):
+		writeError(w, http.StatusConflict, codeMirrorSameServer)
 	case errors.Is(err, syncing.ErrMirrorPoolTooSmall):
 		writeError(w, http.StatusConflict, codeMirrorPoolTooSmall)
 	case err != nil:

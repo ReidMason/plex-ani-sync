@@ -528,3 +528,27 @@ func TestTheFakeJellyfinAnswersLikeTheRecordings(t *testing.T) {
 		}
 	}
 }
+
+func TestAJellyfinServerIsKnownByItsRecordedID(t *testing.T) {
+	t.Parallel()
+	recorded, _ := replayJellyfin(t, "public_info")
+	for name, c := range map[string]struct {
+		url, id string
+		want    error
+	}{
+		"recorded": {recorded, "00000000000000000000000000000001", nil},
+		"left out": {jellyfinAnswering(t, 200, `{"ProductName":"Jellyfin Server","Version":"12.4.0"}`), "", jellyfin.ErrNotJellyfin},
+		"garbled":  {jellyfinAnswering(t, 200, "<html>"), "", jellyfin.ErrNotJellyfin},
+		"starting": {jellyfinAnswering(t, 503, ""), "", media.ErrUnreachable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			id, err := httpadapter.NewJellyfinServer("1.2.3").ServerID(context.Background(), c.url)
+
+			if id != c.id || !errors.Is(err, c.want) {
+				t.Errorf("got %q, %v, want %q, %v", id, err, c.id, c.want)
+			}
+		})
+	}
+}

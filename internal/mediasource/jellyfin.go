@@ -223,6 +223,11 @@ type openJellyfin struct {
 // Every sign-in has its own device ID.
 func (o openJellyfin) SignInID() string { return o.signIn.DeviceID }
 
+func (o openJellyfin) Identity(ctx context.Context) (string, error) {
+	id, err := o.connector.client.ServerID(ctx, o.source.URL)
+	return identityOf(KindJellyfin, id, o.signIn.UserID), err
+}
+
 func (o openJellyfin) Libraries(ctx context.Context) ([]media.Library, error) {
 	libraries, err := o.connector.client.Libraries(ctx, o.source.URL, o.signIn)
 	return libraries, o.recordAndConvertError(ctx, err)
