@@ -20,10 +20,10 @@ const actions: {
   },
   {
     action: "sync-caches",
-    title: "Plex shows and AniList list",
-    description: "Both are kept for 5 minutes. Clearing them makes the next sync read your Plex libraries and AniList list again.",
+    title: "Shows and AniList list",
+    description: "Both are kept for 5 minutes. Clearing them makes the next sync read your anime libraries and AniList list again.",
     label: "Clear caches",
-    done: "Plex shows and AniList list cleared",
+    done: "Shows and AniList list cleared",
   },
   {
     action: "mapping-dataset",
