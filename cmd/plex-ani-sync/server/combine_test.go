@@ -65,14 +65,16 @@ func TestEpisodesWatchedOnTwoMediaSourcesAreCountedOnce(t *testing.T) {
 	}
 }
 
+var withFourEntries = withFribb(
+	datasettest.FribbEntry{AniDBID: 1, AniListID: 10, TVDBID: 1, Season: tvdb(1), Type: "TV"},
+	datasettest.FribbEntry{AniDBID: 2, AniListID: 20, TVDBID: 2, Season: tvdb(1), Type: "TV"},
+	datasettest.FribbEntry{AniDBID: 3, AniListID: 30, TVDBID: 3, Season: tvdb(1), Type: "TV"},
+	datasettest.FribbEntry{AniDBID: 4, AniListID: 40, TVDBID: 4, Season: tvdb(1), Type: "TV"},
+)
+
 func TestTheLatestPlayOnAnyMediaSourceDecidesWhetherAnEntryIsPausedOrDropped(t *testing.T) {
 	t.Parallel()
-	p, b, first, second := twoMediaSources(t, withFribb(
-		datasettest.FribbEntry{AniDBID: 1, AniListID: 10, TVDBID: 1, Season: tvdb(1), Type: "TV"},
-		datasettest.FribbEntry{AniDBID: 2, AniListID: 20, TVDBID: 2, Season: tvdb(1), Type: "TV"},
-		datasettest.FribbEntry{AniDBID: 3, AniListID: 30, TVDBID: 3, Season: tvdb(1), Type: "TV"},
-		datasettest.FribbEntry{AniDBID: 4, AniListID: 40, TVDBID: 4, Season: tvdb(1), Type: "TV"},
-	))
+	p, b, first, second := twoMediaSources(t, withFourEntries)
 	for _, c := range []struct {
 		title, guid       string
 		onFirst, onSecond int

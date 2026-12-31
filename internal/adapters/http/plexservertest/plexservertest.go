@@ -17,6 +17,8 @@ type Server struct {
 	mu        sync.Mutex
 	allowed   map[string]bool
 	forbidden map[string]bool
+	down      bool
+	failing   map[string]bool
 	requests  int
 	libraries []library
 	episodes  map[string][]episode
@@ -48,6 +50,32 @@ func (s *Server) RemoveLibrary(key string) {
 	defer s.mu.Unlock()
 	s.libraries = slices.DeleteFunc(s.libraries, func(l library) bool { return l.Key == key })
 	delete(s.episodes, key)
+}
+
+// SetDown drops every connection without a response until called with false.
+func (s *Server) SetDown(down bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.down = down
+}
+
+// FailLibrary answers 500 for one library's episodes while the server's other endpoints keep working.
+func (s *Server) FailLibrary(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.failing[key] = true
+}
+
+func (s *Server) dropWhileDown(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		down := s.down
+		s.mu.Unlock()
+		if down {
+			panic(http.ErrAbortHandler)
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // Shutdown stops the server so later requests fail to connect.
@@ -104,6 +132,7 @@ func (s *Server) allLeaves(w http.ResponseWriter, r *http.Request) {
 	allowed, forbidden := s.allowed[token], s.forbidden[token]
 	key := r.PathValue("key")
 	known := slices.ContainsFunc(s.libraries, func(l library) bool { return l.Key == key })
+	failing := s.failing[key]
 	all := append([]episode{}, s.episodes[key]...)
 	s.mu.Unlock()
 	switch {
@@ -115,6 +144,9 @@ func (s *Server) allLeaves(w http.ResponseWriter, r *http.Request) {
 		return
 	case !known:
 		http.Error(w, "not found", http.StatusNotFound)
+		return
+	case failing:
+		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
 	start, _ := strconv.Atoi(r.Header.Get("X-Plex-Container-Start"))
@@ -146,12 +178,12 @@ func (s *Server) AddLibrary(key, kind, title string) {
 // New starts a fake Plex server. Tokens are rejected with 401 until allowed.
 func New(t *testing.T) *Server {
 	t.Helper()
-	s := &Server{allowed: map[string]bool{}, forbidden: map[string]bool{}, episodes: map[string][]episode{}, guids: map[string]map[string][]string{}}
+	s := &Server{failing: map[string]bool{}, allowed: map[string]bool{}, forbidden: map[string]bool{}, episodes: map[string][]episode{}, guids: map[string]map[string][]string{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /library/sections", s.sections)
 	mux.HandleFunc("GET /library/sections/{key}/allLeaves", s.allLeaves)
 	mux.HandleFunc("GET /library/sections/{key}/all", s.shows)
-	srv := httptest.NewServer(mux)
+	srv := httptest.NewServer(s.dropWhileDown(mux))
 	t.Cleanup(srv.Close)
 	s.close = srv.Close
 	s.URL = srv.URL

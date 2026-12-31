@@ -122,7 +122,7 @@ func TestAScheduledApplyRunReportsItsWritesAsActivity(t *testing.T) {
 	got := stream.types(6)
 	writes := got[3:5]
 	inOrder := equalStrings(writes, []string{"change_written", "change_failed"}) || equalStrings(writes, []string{"change_failed", "change_written"})
-	if !equalStrings(got[:3], []string{"started", "reading_plex", "reading_anilist"}) || !inOrder || got[5] != "finished" {
+	if !equalStrings(got[:3], []string{"started", "reading_media_sources", "reading_anilist"}) || !inOrder || got[5] != "finished" {
 		t.Errorf("events %v", got)
 	}
 }

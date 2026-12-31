@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 
 import { AppLink } from "@/components/AppLink";
 import { Time } from "@/components/Time";
+import { UnavailableWarning } from "@/components/UnavailableWarning";
 import { changeNoun } from "@/format";
 import {
   type ApplyResult,
@@ -166,7 +167,7 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
         {error && <Alert variant="destructive">{error}</Alert>}
         {changes.length === 0 ? (
           <Text tone="muted">
-            {filtered ? "No changes match your search or filters." : "Nothing to change. AniList already matches Plex."}
+            {filtered ? "No changes match your search or filters." : "Nothing to change. AniList already matches your media sources."}
           </Text>
         ) : (
           <List
@@ -298,7 +299,7 @@ export function Sync() {
           {noAnimeLibraries ? (
             <SwapFade swapKey="no-libraries">
               <Alert variant="warning">
-                No Plex libraries are marked as anime, so there is nothing to plan.{" "}
+                No libraries are marked as anime, so there is nothing to plan.{" "}
                 <AppLink to="/media-sources">Choose anime libraries</AppLink>
               </Alert>
             </SwapFade>
@@ -312,6 +313,9 @@ export function Sync() {
       {sync.isError && <Alert variant="destructive">{sync.error.message}</Alert>}
       {stored.data && (
         <SwapFade swapKey="plan" className="flex flex-col gap-6">
+      <UnavailableWarning sources={stored.data.unavailableMediaSources}>
+        This plan only covers your other media sources. Changes to paused or dropped are held back until every source can be read.
+      </UnavailableWarning>
       {stored.data?.notice === "not_authorised" && (
         <Alert variant="warning">
           The last scheduled sync could not write to AniList because it is not authorised, so it only refreshed this preview.{" "}

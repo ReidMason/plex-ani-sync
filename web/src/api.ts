@@ -16,6 +16,10 @@ export interface MediaSource {
   kind: "plex";
 }
 
+export interface UnavailableMediaSource extends MediaSource {
+  needsSignIn: boolean;
+}
+
 export interface Library {
   key: string;
   title: string;
@@ -252,7 +256,8 @@ export interface SyncPlan {
     proposed: PlanState;
     reason: string;
   }[];
-  skipped: { title: string; status: "needs_review" | "unmapped"; reason: string }[];
+  skipped: { title: string; status: "mapped" | "needs_review" | "unmapped"; reason: string }[];
+  unavailableMediaSources: UnavailableMediaSource[];
 }
 
 export interface StoredSyncPlan extends SyncPlan {
@@ -360,7 +365,7 @@ export async function saveSchedule(enabled: boolean, mode: ScheduleMode): Promis
 }
 
 export interface ActivityEvent {
-  type: "started" | "reading_plex" | "reading_anilist" | "change_written" | "change_failed" | "finished" | "failed";
+  type: "started" | "reading_media_sources" | "reading_anilist" | "change_written" | "change_failed" | "finished" | "failed";
   at: string;
   trigger?: "scheduled" | "manual";
   mode?: "dry_run" | "apply";
@@ -370,6 +375,7 @@ export interface ActivityEvent {
   failed?: number;
   reason?: string;
   until?: string;
+  unavailableMediaSources?: UnavailableMediaSource[];
 }
 
 export function useRunActivity(): ActivityEvent[] {

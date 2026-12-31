@@ -167,7 +167,7 @@ func (s show) unmappedReason() string {
 		return "No TVDB ID found for TMDB ID " + strconv.FormatInt(s.tmdbID, 10)
 	}
 	if s.tvdbID <= 0 {
-		return "Plex has no TVDB ID for this show"
+		return "No TVDB ID found for this show"
 	}
 	return "No mappings found for TVDB ID " + strconv.FormatInt(s.tvdbID, 10)
 }

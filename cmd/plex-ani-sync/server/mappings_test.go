@@ -433,7 +433,7 @@ func TestUnmappedShowsExplainWhy(t *testing.T) {
 	shows := b.mappedShows()
 
 	for title, want := range map[string]string{
-		"NoGuid":   "Plex has no TVDB ID for this show",
+		"NoGuid":   "No TVDB ID found for this show",
 		"TMDBOnly": "No TVDB ID found for TMDB ID 5",
 		"Unknown":  "No mappings found for TVDB ID 999",
 		"Fine":     "",

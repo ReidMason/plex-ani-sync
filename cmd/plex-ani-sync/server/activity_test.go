@@ -14,18 +14,19 @@ import (
 )
 
 type activityEvent struct {
-	Type      string     `json:"type"`
-	Trigger   string     `json:"trigger"`
-	AniListID int        `json:"anilistId"`
-	Title     string     `json:"title"`
-	Before    *planState `json:"before"`
-	After     *planState `json:"after"`
-	Changes   int        `json:"changes"`
-	Written   int        `json:"written"`
-	Failed    int        `json:"failed"`
-	Reason    string     `json:"reason"`
-	Until     *time.Time `json:"until"`
-	Raw       string     `json:"-"`
+	Type        string                   `json:"type"`
+	Trigger     string                   `json:"trigger"`
+	AniListID   int                      `json:"anilistId"`
+	Title       string                   `json:"title"`
+	Before      *planState               `json:"before"`
+	After       *planState               `json:"after"`
+	Changes     int                      `json:"changes"`
+	Written     int                      `json:"written"`
+	Failed      int                      `json:"failed"`
+	Reason      string                   `json:"reason"`
+	Until       *time.Time               `json:"until"`
+	Unavailable []unavailableMediaSource `json:"unavailableMediaSources"`
+	Raw         string                   `json:"-"`
 }
 
 type activityStream struct {
@@ -111,7 +112,7 @@ func TestAManualSyncReportsItsProgressInOrder(t *testing.T) {
 
 	got := stream.types(3)
 	last := stream.next()
-	if !equalStrings(got, []string{"started", "reading_plex", "reading_anilist"}) || last.Type != "finished" || last.Changes != 1 {
+	if !equalStrings(got, []string{"started", "reading_media_sources", "reading_anilist"}) || last.Type != "finished" || last.Changes != 1 {
 		t.Errorf("events %v then %+v", got, last)
 	}
 }
@@ -183,7 +184,7 @@ func TestAClientConnectingMidRunFirstReceivesTheRunSoFar(t *testing.T) {
 	<-done
 	last := stream.next()
 
-	if !equalStrings(got, []string{"started", "reading_plex", "reading_anilist"}) || last.Type != "finished" {
+	if !equalStrings(got, []string{"started", "reading_media_sources", "reading_anilist"}) || last.Type != "finished" {
 		t.Errorf("events %v then %+v", got, last)
 	}
 }

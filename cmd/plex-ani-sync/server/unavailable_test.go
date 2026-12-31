@@ -1,0 +1,295 @@
+package server_test
+
+import (
+	"bytes"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/ReidMason/plex-ani-sync/internal/adapters/http/anilisttest"
+	"github.com/ReidMason/plex-ani-sync/internal/adapters/http/plexservertest"
+)
+
+func addPlayedShow(srv *plexservertest.Server, title, guid string, daysAgo int) {
+	addEpisodes(srv, title, 1, 1, 2, played(daysAgo))
+	srv.SetShowGUIDs("2", title, guid)
+}
+
+// readableAndFailing has one current, one stalled and one abandoned Show on the first Media Source, and one current Show on the second.
+func readableAndFailing(t *testing.T, opts ...appOption) (p *app, b *browser, readable, failing *plexservertest.Server) {
+	t.Helper()
+	p, b, readable, failing = twoMediaSources(t, append(opts, withFourEntries)...)
+	addPlayedShow(readable, "Current", "tvdb://1", 1)
+	addPlayedShow(readable, "Stalled", "tvdb://2", 20)
+	addPlayedShow(readable, "Abandoned", "tvdb://3", 60)
+	addPlayedShow(failing, "Elsewhere", "tvdb://4", 1)
+	selectAnime(b, readable)
+	selectAnime(b, failing)
+	return p, b, readable, failing
+}
+
+func assertUnavailable(t *testing.T, got []unavailableMediaSource, urls ...string) {
+	t.Helper()
+	if len(got) != len(urls) {
+		t.Fatalf("unavailable %+v, want %v", got, urls)
+	}
+	for i, u := range got {
+		if u.URL != urls[i] || u.ID == 0 || u.Kind != "plex" {
+			t.Errorf("unavailable %+v, want %s", u, urls[i])
+		}
+	}
+}
+
+func TestProgressStillSyncsFromReadableMediaSourcesWhileAnotherIsUnavailable(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		fail        func(*plexservertest.Server)
+		needsSignIn bool
+	}{
+		"down":                      {fail: func(s *plexservertest.Server) { s.SetDown(true) }},
+		"rejecting credentials":     {fail: func(s *plexservertest.Server) { s.Forbid("tok-a") }, needsSignIn: true},
+		"failing to load a Library": {fail: func(s *plexservertest.Server) { s.FailLibrary("2") }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p, b, _, failing := readableAndFailing(t)
+			linkedToList(p, b)
+			c.fail(failing)
+
+			status, plan := b.syncNow()
+
+			if got := plan.change(10); status != http.StatusOK || got == nil || got.Proposed != (planState{"CURRENT", 2}) {
+				t.Fatalf("status %d plan %+v", status, plan)
+			}
+			if plan.change(40) != nil {
+				t.Errorf("plan %+v, want nothing from the Unavailable source", plan)
+			}
+			assertUnavailable(t, plan.Unavailable, failing.URL)
+			if plan.Unavailable[0].NeedsSignIn != c.needsSignIn {
+				t.Errorf("unavailable %+v", plan.Unavailable)
+			}
+		})
+	}
+}
+
+func (p syncPlan) skipped(title string) *planSkip {
+	for i := range p.Skipped {
+		if p.Skipped[i].Title == title {
+			return &p.Skipped[i]
+		}
+	}
+	return nil
+}
+
+func TestPausedAndDroppedChangesAreHeldBackUntilEveryMediaSourceIsReadable(t *testing.T) {
+	t.Parallel()
+	p, b, _, failing := readableAndFailing(t)
+	linkedToList(p, b, anilisttest.ListEntry{MediaID: 30, Status: "CURRENT", Progress: 1})
+	failing.SetDown(true)
+
+	_, partial := b.syncNow()
+	failing.SetDown(false)
+	_, complete := b.syncNow()
+
+	if len(partial.Changes) != 1 || partial.change(10) == nil {
+		t.Errorf("partial changes %+v, want only the current Show", partial.Changes)
+	}
+	for title, reason := range map[string]string{
+		"Stalled":   "Would be marked paused, held back until every media source can be read",
+		"Abandoned": "Would be marked dropped, held back until every media source can be read",
+	} {
+		if got := partial.skipped(title); got == nil || got.Reason != reason || got.Status != "mapped" {
+			t.Errorf("%s skipped as %+v, want %q", title, got, reason)
+		}
+	}
+	for id, want := range map[int]planState{10: {"CURRENT", 2}, 20: {"PAUSED", 2}, 30: {"DROPPED", 2}, 40: {"CURRENT", 2}} {
+		if got := complete.change(id); got == nil || got.Proposed != want {
+			t.Errorf("entry %d: %+v, want %+v", id, got, want)
+		}
+	}
+	if len(complete.Skipped) != 0 || len(complete.Unavailable) != 0 {
+		t.Errorf("complete plan %+v", complete)
+	}
+}
+
+func TestASyncFailsAndKeepsTheLastGoodPlanWhenTheSignInEveryMediaSourceUsesCannotBeRead(t *testing.T) {
+	t.Parallel()
+	p, b, _, _ := readableAndFailing(t)
+	linkedToList(p, b)
+	b.syncNow()
+	_, good := b.storedPlan()
+	p.stop()
+
+	restarted := startApp(t, restartOf(p), withEncryptionKey(bytes.Repeat([]byte{3}, 32)))
+	alice := restarted.signedIn("sub-alice", "Alice")
+	stream := alice.activityStream()
+	status, plan := alice.syncNow()
+	_, stored := alice.storedPlan()
+
+	if status != http.StatusInternalServerError || plan.Error != "internal_error" {
+		t.Errorf("status %d plan %+v", status, plan)
+	}
+	if e := lastEventOfRun(stream); e.Type != "failed" || e.Reason != "media_source_unavailable" {
+		t.Errorf("event %+v", e)
+	}
+	if !stored.ComputedAt.Equal(good.ComputedAt) || len(stored.Changes) != len(good.Changes) {
+		t.Errorf("stored %+v, want %+v", stored, good)
+	}
+}
+
+func TestASyncFailsAndKeepsTheLastGoodPlanWhenEveryMediaSourceIsUnavailable(t *testing.T) {
+	t.Parallel()
+	p, b, first, second := readableAndFailing(t)
+	linkedToList(p, b)
+	b.syncNow()
+	_, good := b.storedPlan()
+	first.SetDown(true)
+	second.SetDown(true)
+	stream := b.activityStream()
+
+	status, plan := b.syncNow()
+	_, stored := b.storedPlan()
+
+	if status != http.StatusBadGateway || plan.Error != "unreachable" {
+		t.Errorf("status %d plan %+v", status, plan)
+	}
+	if e := lastEventOfRun(stream); e.Type != "failed" || e.Reason != "media_source_unavailable" {
+		t.Errorf("event %+v", e)
+	}
+	if !stored.ComputedAt.Equal(good.ComputedAt) || len(stored.Changes) != 4 || len(stored.Unavailable) != 0 {
+		t.Errorf("stored %+v, want %+v", stored, good)
+	}
+}
+
+func TestNoHistoryIsUsedFromAMediaSourceWithOneUnloadableAnimeLibrary(t *testing.T) {
+	t.Parallel()
+	p, b, readable, failing := twoMediaSources(t, withFourEntries)
+	addPlayedShow(readable, "Current", "tvdb://1", 1)
+	selectAnime(b, readable)
+	addPlayedShow(failing, "Elsewhere", "tvdb://4", 1)
+	failing.AddLibrary("3", "show", "More Anime")
+	b.selectAnimeLibraries(b.mustAdd(failing.URL).ID, []string{"2", "3"})
+	linkedToList(p, b)
+	failing.FailLibrary("3")
+
+	_, plan := b.syncNow()
+
+	if len(plan.Changes) != 1 || plan.change(10) == nil {
+		t.Errorf("changes %+v, want none from the source with a failing Library", plan.Changes)
+	}
+	assertUnavailable(t, plan.Unavailable, failing.URL)
+}
+
+func TestALibraryRemovedFromAHealthyMediaSourceIsNotAnOutage(t *testing.T) {
+	t.Parallel()
+	p, b, _, healthy := readableAndFailing(t)
+	linkedToList(p, b)
+	healthy.RemoveLibrary("2")
+
+	status, plan := b.syncNow()
+
+	if status != http.StatusOK || len(plan.Unavailable) != 0 || len(plan.Changes) != 3 {
+		t.Errorf("status %d plan %+v", status, plan)
+	}
+}
+
+func TestUnavailableMediaSourcesAreKeptWithTheStoredPlanAndReportedWhenTheRunFinishes(t *testing.T) {
+	t.Parallel()
+	p, b, _, failing := readableAndFailing(t)
+	linkedToList(p, b)
+	failing.SetDown(true)
+	stream := b.activityStream()
+
+	b.syncNow()
+
+	_, stored := b.storedPlan()
+	assertUnavailable(t, stored.Unavailable, failing.URL)
+	if stored.skipped("Abandoned") == nil {
+		t.Errorf("stored %+v", stored)
+	}
+	finished := lastEventOfRun(stream)
+	if finished.Type != "finished" {
+		t.Errorf("event %+v", finished)
+	}
+	assertUnavailable(t, finished.Unavailable, failing.URL)
+}
+
+func TestAPlanStoredBeforeUnavailableMediaSourcesWereRecordedStillLoads(t *testing.T) {
+	t.Parallel()
+	p, b, _, _ := readableAndFailing(t)
+	linkedToList(p, b)
+	b.syncNow()
+	p.execSQL(t, "UPDATE sync_plans SET plan = plan - 'unavailableMediaSources'")
+
+	status, stored := b.storedPlan()
+
+	if status != http.StatusOK || len(stored.Changes) != 4 || stored.Unavailable == nil || len(stored.Unavailable) != 0 {
+		t.Errorf("status %d stored %+v", status, stored)
+	}
+}
+
+func TestAnApplyRunMissingAMediaSourceWritesOnlyWhatWasNotHeldBackAndIsNotRetried(t *testing.T) {
+	t.Parallel()
+	p, b, _, failing := readableAndFailing(t, withAniListCredentials())
+	authorisedOnList(p, b, anilisttest.ListEntry{MediaID: 30, Status: "CURRENT", Progress: 1})
+	failing.SetDown(true)
+	b.setSchedule(true, "apply")
+	stream := b.activityStream()
+
+	p.advance(24 * time.Hour)
+	stored := b.awaitApplied()
+	finished := lastEventOfRun(stream)
+	failing.SetDown(false)
+	p.advance(3 * time.Hour)
+	_, later := b.storedPlan()
+
+	if stored.Outcome != "succeeded" || stored.Written != 1 || stored.skipped("Abandoned") == nil {
+		t.Errorf("stored %+v", stored)
+	}
+	assertUnavailable(t, stored.Unavailable, failing.URL)
+	assertUnavailable(t, finished.Unavailable, failing.URL)
+	for _, e := range p.anilist.List("alice_anime") {
+		if want := map[int]planState{10: {"CURRENT", 2}, 30: {"CURRENT", 1}}[e.MediaID]; (planState{e.Status, e.Progress}) != want {
+			t.Errorf("list entry %+v, want %+v", e, want)
+		}
+	}
+	if p.anilist.Writes() != 1 || !later.ComputedAt.Equal(stored.ComputedAt) {
+		t.Errorf("writes %d, recomputed at %v after %v", p.anilist.Writes(), later.ComputedAt, stored.ComputedAt)
+	}
+}
+
+func TestTheNextMidnightPicksUpWhatAPartialScheduledSyncMissed(t *testing.T) {
+	t.Parallel()
+	p, b, _, failing := readableAndFailing(t)
+	linkedToList(p, b)
+	failing.SetDown(true)
+	b.setSchedule(true, "dry_run")
+	p.advance(24 * time.Hour)
+	partial := b.awaitStoredPlan()
+	failing.SetDown(false)
+	p.advance(3 * time.Hour)
+	_, unretried := b.storedPlan()
+
+	p.advance(21 * time.Hour)
+	complete := b.awaitPlan(func(s storedSyncPlan) bool { return !s.ComputedAt.Equal(partial.ComputedAt) })
+
+	assertUnavailable(t, partial.Unavailable, failing.URL)
+	if partial.Outcome != "succeeded" || !unretried.ComputedAt.Equal(partial.ComputedAt) {
+		t.Errorf("partial %+v then %+v", partial, unretried)
+	}
+	if len(complete.Unavailable) != 0 || complete.change(30) == nil || complete.change(40) == nil {
+		t.Errorf("complete %+v", complete)
+	}
+}
+
+func TestTheMappingsListStillFailsWhileAnyMediaSourceIsUnavailable(t *testing.T) {
+	t.Parallel()
+	_, b, _, failing := readableAndFailing(t)
+	failing.SetDown(true)
+
+	status, _ := b.anime()
+
+	if status != http.StatusBadGateway {
+		t.Errorf("status %d", status)
+	}
+}

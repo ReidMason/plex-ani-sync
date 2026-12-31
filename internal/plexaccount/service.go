@@ -32,6 +32,7 @@ var (
 	ErrNotLinked      = errors.New("plex account not linked")
 	ErrAlreadyAdded   = errors.New("media source already added")
 	ErrUnknownLibrary = errors.New("unknown library")
+	ErrUnusableSignIn = errors.New("stored plex sign-in unusable")
 )
 
 // UpstreamError marks a failure of a plex.tv request.
@@ -222,6 +223,7 @@ func (s *Service) AddMediaSource(ctx context.Context, userID int64, rawURL strin
 	return MediaSource{ID: row.ID, URL: row.URL, Kind: Kind(row.Kind)}, nil
 }
 
+// AccountToken returns ErrNotLinked without a Plex Account and ErrUnusableSignIn when its stored credential can't be opened.
 func (s *Service) AccountToken(ctx context.Context, userID int64) (string, error) {
 	sealed, err := s.db.PlexAccountToken(ctx, userID)
 	if errors.Is(err, store.ErrNotFound) {
@@ -231,7 +233,10 @@ func (s *Service) AccountToken(ctx context.Context, userID int64) (string, error
 		return "", err
 	}
 	token, err := s.box.Open(sealed)
-	return string(token), err
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", ErrUnusableSignIn, err)
+	}
+	return string(token), nil
 }
 
 type Library struct {

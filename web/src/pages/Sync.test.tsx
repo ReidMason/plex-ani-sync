@@ -15,6 +15,7 @@ const change = (anilistId: number, title: string, current: { status: string; pro
 const plan = {
   changes: [change(1, "Frieren"), change(2, "Bleach"), change(3, "Naruto", { status: "PLANNING", progress: 0 })],
   skipped: [{ title: "Mystery Show", status: "unmapped", reason: "No mapping found" }],
+  unavailableMediaSources: [],
   computedAt: new Date().toISOString(),
   trigger: "manual",
   outcome: "succeeded",
@@ -123,5 +124,41 @@ describe("Sync page selection", () => {
     expect(screen.queryByText("No mapping found")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Skipped \(1\)/ }));
     expect(await screen.findByText("No mapping found")).toBeVisible();
+  });
+});
+
+describe("Sync page with an Unavailable Media Source", () => {
+  const unavailable = (id: number, url: string) => ({ id, url, kind: "plex", needsSignIn: false });
+
+  it("warns about each source the plan is missing and that changes were held back", async () => {
+    const unavailableMediaSources = [unavailable(1, "http://attic:32400"), unavailable(2, "http://cabin:32400")];
+    await renderApp({ ...routes, "GET /api/sync/plan": { ...plan, unavailableMediaSources } }, "/sync");
+
+    const warning = (await screen.findByText(/http:\/\/attic:32400/)).closest("[role]");
+    expect(warning).toHaveTextContent("http://cabin:32400");
+    expect(warning).toHaveTextContent(/Changes to paused or dropped are held back/);
+  });
+
+  it("drops the warning once a refreshed plan reaches every source", async () => {
+    let current = { ...plan, unavailableMediaSources: [unavailable(1, "http://attic:32400")] };
+    const { user } = await renderApp(
+      {
+        ...routes,
+        "GET /api/sync/plan": () => current,
+        "POST /api/sync": () => (current = { ...plan, computedAt: new Date(Date.now() + 1000).toISOString() }),
+      },
+      "/sync",
+    );
+    await screen.findByText(/http:\/\/attic:32400/);
+
+    await user.click(screen.getByRole("button", { name: "Refresh plan" }));
+
+    await waitFor(() => expect(screen.queryByText(/http:\/\/attic:32400/)).not.toBeInTheDocument());
+  });
+
+  it("shows no warning when every source was read", async () => {
+    await openSync();
+
+    expect(screen.queryByText(/Could not read/)).not.toBeInTheDocument();
   });
 });

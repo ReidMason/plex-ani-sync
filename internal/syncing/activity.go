@@ -13,41 +13,42 @@ import (
 type activityReason string
 
 const (
-	eventStarted        = "started"
-	eventReadingPlex    = "reading_plex"
-	eventReadingAniList = "reading_anilist"
-	eventChangeWritten  = "change_written"
-	eventChangeFailed   = "change_failed"
-	eventFinished       = "finished"
-	eventFailed         = "failed"
+	eventStarted             = "started"
+	eventReadingMediaSources = "reading_media_sources"
+	eventReadingAniList      = "reading_anilist"
+	eventChangeWritten       = "change_written"
+	eventChangeFailed        = "change_failed"
+	eventFinished            = "finished"
+	eventFailed              = "failed"
 
 	subscriberBuffer = 256
 )
 
 const (
-	reasonThrottled          = activityReason("throttled")
-	reasonUserNotFound       = activityReason("user_not_found")
-	reasonPrivateList        = activityReason("private_list")
-	reasonNotAuthorised      = activityReason("anilist_not_authorised")
-	reasonPlexUnavailable    = activityReason("plex_unavailable")
-	reasonAniListUnavailable = activityReason("anilist_unavailable")
-	reasonInternal           = activityReason("internal_error")
+	reasonThrottled              = activityReason("throttled")
+	reasonUserNotFound           = activityReason("user_not_found")
+	reasonPrivateList            = activityReason("private_list")
+	reasonNotAuthorised          = activityReason("anilist_not_authorised")
+	reasonMediaSourceUnavailable = activityReason("media_source_unavailable")
+	reasonAniListUnavailable     = activityReason("anilist_unavailable")
+	reasonInternal               = activityReason("internal_error")
 )
 
 type ActivityEvent struct {
-	Type      string      `json:"type"`
-	At        time.Time   `json:"at"`
-	Trigger   syncTrigger `json:"trigger,omitempty"`
-	Mode      syncMode    `json:"mode,omitempty"`
-	AniListID int64       `json:"anilistId,omitempty"`
-	Title     string      `json:"title,omitempty"`
-	Before    *auditState `json:"before,omitempty"`
-	After     *auditState `json:"after,omitempty"`
-	Changes   *int        `json:"changes,omitempty"`
-	Written   *int        `json:"written,omitempty"`
-	Failed    *int        `json:"failed,omitempty"`
-	Reason    string      `json:"reason,omitempty"`
-	Until     *time.Time  `json:"until,omitempty"`
+	Type        string            `json:"type"`
+	At          time.Time         `json:"at"`
+	Trigger     syncTrigger       `json:"trigger,omitempty"`
+	Mode        syncMode          `json:"mode,omitempty"`
+	AniListID   int64             `json:"anilistId,omitempty"`
+	Title       string            `json:"title,omitempty"`
+	Before      *auditState       `json:"before,omitempty"`
+	After       *auditState       `json:"after,omitempty"`
+	Changes     *int              `json:"changes,omitempty"`
+	Written     *int              `json:"written,omitempty"`
+	Failed      *int              `json:"failed,omitempty"`
+	Reason      string            `json:"reason,omitempty"`
+	Until       *time.Time        `json:"until,omitempty"`
+	Unavailable []unavailableJSON `json:"unavailableMediaSources,omitempty"`
 }
 
 type userActivity struct {
@@ -68,8 +69,9 @@ func newActivityPublisher(now func() time.Time) *activityPublisher {
 }
 
 type runActivity struct {
-	pub    *activityPublisher
-	userID int64
+	pub         *activityPublisher
+	userID      int64
+	unavailable []unavailableJSON
 }
 
 func (a *activityPublisher) begin(userID int64, trigger syncTrigger, mode syncMode) *runActivity {
@@ -82,8 +84,8 @@ func (a *activityPublisher) begin(userID int64, trigger syncTrigger, mode syncMo
 	return r
 }
 
-func (r *runActivity) readingPlex()    { r.emit(ActivityEvent{Type: eventReadingPlex}) }
-func (r *runActivity) readingAniList() { r.emit(ActivityEvent{Type: eventReadingAniList}) }
+func (r *runActivity) readingMediaSources() { r.emit(ActivityEvent{Type: eventReadingMediaSources}) }
+func (r *runActivity) readingAniList()      { r.emit(ActivityEvent{Type: eventReadingAniList}) }
 
 func (r *runActivity) changeWritten(id int64, title string, before *auditState, after auditState) {
 	r.emit(ActivityEvent{Type: eventChangeWritten, AniListID: id, Title: title, Before: before, After: &after})
@@ -94,7 +96,7 @@ func (r *runActivity) changeFailed(id int64, title string, before *auditState, a
 }
 
 func (r *runActivity) finished(changes, written, failed int) {
-	r.emit(ActivityEvent{Type: eventFinished, Changes: &changes, Written: &written, Failed: &failed})
+	r.emit(ActivityEvent{Type: eventFinished, Changes: &changes, Written: &written, Failed: &failed, Unavailable: r.unavailable})
 	r.end()
 }
 
@@ -200,7 +202,7 @@ func activityFailure(err error) (activityReason, *time.Time) {
 	case errors.Is(err, anilist.ErrUnauthorised):
 		return reasonNotAuthorised, nil
 	case errors.As(err, &media):
-		return reasonPlexUnavailable, nil
+		return reasonMediaSourceUnavailable, nil
 	case errors.Is(err, anilist.ErrUnavailable):
 		return reasonAniListUnavailable, nil
 	default:
