@@ -40,15 +40,21 @@ type uncoveredJSON struct {
 	Episodes []int `json:"episodes"`
 }
 
+type mediaSourceJSON struct {
+	ID   int64  `json:"id"`
+	URL  string `json:"url"`
+	Kind string `json:"kind"`
+}
+
 type ShowView struct {
-	MediaSourceID int64             `json:"mediaSourceId"`
-	Title         string            `json:"title"`
-	Status        mappingStatus     `json:"status"`
-	Reason        string            `json:"reason"`
-	ExternalIDs   map[string]string `json:"externalIds"`
-	Mappings      []mappingJSON     `json:"mappings"`
-	Seasons       []seasonJSON      `json:"seasons"`
-	Uncovered     []uncoveredJSON   `json:"uncoveredEpisodes"`
+	MediaSources []mediaSourceJSON `json:"mediaSources"`
+	Title        string            `json:"title"`
+	Status       mappingStatus     `json:"status"`
+	Reason       string            `json:"reason"`
+	ExternalIDs  map[string]string `json:"externalIds"`
+	Mappings     []mappingJSON     `json:"mappings"`
+	Seasons      []seasonJSON      `json:"seasons"`
+	Uncovered    []uncoveredJSON   `json:"uncoveredEpisodes"`
 }
 
 func toShowsJSON(shows []show) []ShowView {
@@ -61,8 +67,11 @@ func toShowsJSON(shows []show) []ShowView {
 
 func (s show) toJSON() ShowView {
 	out := ShowView{
-		MediaSourceID: s.sourceID, Title: s.title, Status: s.status, Reason: s.reason,
+		MediaSources: []mediaSourceJSON{}, Title: s.title, Status: s.status, Reason: s.reason,
 		ExternalIDs: map[string]string{}, Mappings: []mappingJSON{}, Seasons: []seasonJSON{}, Uncovered: []uncoveredJSON{},
+	}
+	for _, source := range s.sources {
+		out.MediaSources = append(out.MediaSources, mediaSourceJSON{ID: source.id, URL: source.url, Kind: source.kind})
 	}
 	for key, id := range map[string]string{"tvdb": s.externalIDs.TVDB, "tmdb": s.externalIDs.TMDB, "imdb": s.externalIDs.IMDB} {
 		if id != "" {
@@ -122,10 +131,14 @@ func (sy *syncer) userShows(ctx context.Context, userID int64) ([]show, mediaLoo
 		}
 		for i, sel := range selections {
 			for _, ms := range perSource[i] {
-				out = append(out, newShow(sel.sourceID, ms))
+				out = append(out, newShow(sel.source, ms))
 			}
 		}
 	}
+	if err := sy.resolveTVDBIDs(ctx, out); err != nil {
+		return nil, mediaLookup{}, err
+	}
+	out = combineCopies(out)
 	lookup, err := sy.attachMappings(ctx, out)
 	if err != nil {
 		return nil, mediaLookup{}, err
@@ -135,17 +148,15 @@ func (sy *syncer) userShows(ctx context.Context, userID int64) ([]show, mediaLoo
 }
 
 type selection struct {
-	sourceID int64
-	url      string
-	kind     string
-	keys     []string
+	source mediaSource
+	keys   []string
 }
 
 func groupSelections(rows []store.AnimeLibrary) []selection {
 	var out []selection
 	for _, row := range rows {
-		if n := len(out); n == 0 || out[n-1].sourceID != row.MediaSourceID {
-			out = append(out, selection{sourceID: row.MediaSourceID, url: row.URL, kind: row.Kind})
+		if n := len(out); n == 0 || out[n-1].source.id != row.MediaSourceID {
+			out = append(out, selection{source: mediaSource{id: row.MediaSourceID, url: row.URL, kind: row.Kind}})
 		}
 		last := &out[len(out)-1]
 		last.keys = append(last.keys, row.LibraryKey)
@@ -155,8 +166,8 @@ func groupSelections(rows []store.AnimeLibrary) []selection {
 
 // Selected libraries that no longer exist on the server are skipped.
 func (sy *syncer) listShows(ctx context.Context, sel selection, token string) ([]media.Show, error) {
-	conn := media.Connection{URL: sel.url, Token: token}
-	existing, err := sy.plex.LibrariesOf(ctx, sel.kind, conn)
+	conn := media.Connection{URL: sel.source.url, Token: token}
+	existing, err := sy.plex.LibrariesOf(ctx, sel.source.kind, conn)
 	if err != nil {
 		return nil, err
 	}
@@ -167,8 +178,8 @@ func (sy *syncer) listShows(ctx context.Context, sel selection, token string) ([
 	g, gctx := errgroup.WithContext(ctx)
 	for i, key := range keys {
 		g.Go(func() (err error) {
-			perLibrary[i], err = sy.shows.get(gctx, showsKey(sel.sourceID, key), func() ([]media.Show, error) {
-				return sy.plex.Shows(gctx, sel.kind, conn, key)
+			perLibrary[i], err = sy.shows.get(gctx, showsKey(sel.source.id, key), func() ([]media.Show, error) {
+				return sy.plex.Shows(gctx, sel.source.kind, conn, key)
 			})
 			return err
 		})
@@ -180,9 +191,6 @@ func (sy *syncer) listShows(ctx context.Context, sel selection, token string) ([
 }
 
 func (sy *syncer) attachMappings(ctx context.Context, shows []show) (mediaLookup, error) {
-	if err := sy.resolveTVDBIDs(ctx, shows); err != nil {
-		return mediaLookup{}, err
-	}
 	var ids []int64
 	for _, s := range shows {
 		if s.tvdbID > 0 {
@@ -216,24 +224,7 @@ func (sy *syncer) attachMappings(ctx context.Context, shows []show) (mediaLookup
 				anilistID: row.AniListID, entryFirstEpisode: row.EntryFirstEpisode, entryLastEpisode: row.EntryLastEpisode,
 			})
 		}
-		if len(s.mappings) > 0 {
-			s.status = statusMapped
-			s.uncovered = s.uncoveredEpisodes()
-			reasons := s.countMismatches(entries)
-			if len(s.uncovered) > 0 {
-				reasons = append(reasons, "episodes not covered by any mapping: "+describeUncovered(s.uncovered))
-			}
-			if s.titleMismatch(entries) {
-				reasons = append(reasons, "title looks very different from the mapped AniList entry's titles")
-			}
-			if len(reasons) > 0 {
-				s.status = statusNeedsReview
-				s.reason = strings.Join(reasons, "; ")
-			}
-		}
-		if s.status == statusUnmapped {
-			s.reason = s.unmappedReason()
-		}
+		s.assess(entries)
 	}
 	return lookup, nil
 }

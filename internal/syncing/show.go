@@ -36,8 +36,14 @@ type uncovered struct {
 	episodes []int
 }
 
+type mediaSource struct {
+	id   int64
+	url  string
+	kind string
+}
+
 type show struct {
-	sourceID    int64
+	sources     []mediaSource
 	title       string
 	status      mappingStatus
 	reason      string
@@ -49,8 +55,8 @@ type show struct {
 	uncovered   []uncovered
 }
 
-func newShow(sourceID int64, m media.Show) show {
-	out := show{sourceID: sourceID, title: m.Title, status: statusUnmapped, externalIDs: m.ExternalIDs}
+func newShow(source mediaSource, m media.Show) show {
+	out := show{sources: []mediaSource{source}, title: m.Title, status: statusUnmapped, externalIDs: m.ExternalIDs}
 	out.tvdbID, _ = strconv.ParseInt(m.ExternalIDs.TVDB, 10, 64)
 	out.tmdbID, _ = strconv.ParseInt(m.ExternalIDs.TMDB, 10, 64)
 	for _, season := range m.Seasons {
@@ -91,6 +97,27 @@ func describeUncovered(u []uncovered) string {
 		parts = append(parts, "season "+strconv.Itoa(s.season)+" episodes "+strings.Join(nums, ", "))
 	}
 	return strings.Join(parts, "; ")
+}
+
+func (s *show) assess(entries map[int]anilist.Media) {
+	if len(s.mappings) == 0 {
+		s.status = statusUnmapped
+		s.reason = s.unmappedReason()
+		return
+	}
+	s.status = statusMapped
+	s.uncovered = s.uncoveredEpisodes()
+	reasons := s.countMismatches(entries)
+	if len(s.uncovered) > 0 {
+		reasons = append(reasons, "episodes not covered by any mapping: "+describeUncovered(s.uncovered))
+	}
+	if s.titleMismatch(entries) {
+		reasons = append(reasons, "title looks very different from the mapped AniList entry's titles")
+	}
+	if len(reasons) > 0 {
+		s.status = statusNeedsReview
+	}
+	s.reason = strings.Join(reasons, "; ")
 }
 
 func (s show) countMismatches(entries map[int]anilist.Media) []string {

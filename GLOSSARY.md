@@ -37,17 +37,17 @@ A Library a User has chosen as holding anime. Only Anime Libraries are scanned; 
 _Avoid_: Synced library, enabled library
 
 **Show**:
-A series in an Anime Library, made up of Seasons.
+A series in one or more Anime Libraries, made up of Seasons. Copies on different Media Sources that share a TVDB ID are one Show, holding every Episode any copy has.
 _Avoid_: Series, title
 
 **Season**:
 A numbered group of Episodes within a Show.
 
 **Episode**:
-A single installment of a Season. It is Watched once the User has played it on their Media Source.
+A single installment of a Season. It is the same Episode on whichever Media Sources hold it.
 
 **Watched**:
-An Episode state: the User's Plex Account has played it at least once. Carries when it was last played.
+An Episode state: the User has played it at least once on any of their Media Sources. Carries when it was last played on any of them.
 _Avoid_: Seen, viewed, completed
 
 **Tracker**:
@@ -78,11 +78,11 @@ A Show whose Mappings exist but disagree with the Episodes it has, such as diffe
 _Avoid_: Broken, invalid
 
 **Progress**:
-The number of an Entry's Episodes that are Watched, counted across every Season Mapped to it. Episodes need not be consecutive.
+The number of an Entry's Episodes that are Watched, counted across every Season Mapped to it. Episodes need not be consecutive. An Episode counts once however many Media Sources it was played on.
 _Avoid_: Position, last episode
 
 **Sync Plan**:
-The changes a sync would make to a User's Tracker, each with the Entry's current and proposed state and a reason, plus the Shows skipped and why. The latest one is kept with when and how it was computed; a manual run or a Scheduled Sync replaces it. The User then chooses which of its changes to Sync.
+The changes a sync would make to a User's Tracker, each with the Entry's current and proposed state and a reason, plus the Shows skipped and why. It has at most one change per Entry, however many Media Sources contributed. The latest one is kept with when and how it was computed; a manual run or a Scheduled Sync replaces it. The User then chooses which of its changes to Sync.
 _Avoid_: Diff, preview
 
 **Sync**:

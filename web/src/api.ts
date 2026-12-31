@@ -39,7 +39,7 @@ interface AnimeMapping {
 }
 
 export interface AnimeShow {
-  mediaSourceId: number;
+  mediaSources: MediaSource[];
   title: string;
   status: "mapped" | "needs_review" | "unmapped";
   reason: string;

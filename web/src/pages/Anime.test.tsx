@@ -5,8 +5,10 @@ import { renderApp } from "@/test/renderApp";
 
 const episode = (number: number, watched: boolean) => ({ number, title: `Episode ${number}`, watched, lastWatchedAt: null });
 
+const plexSource = { id: 1, url: "http://plex.local:32400", kind: "plex" };
+
 const partlyMapped = {
-  mediaSourceId: 1,
+  mediaSources: [plexSource],
   title: "Partly Mapped Show",
   status: "needs_review",
   reason: "Episode 2 has no AniList entry",
@@ -16,7 +18,7 @@ const partlyMapped = {
 };
 
 const fullyMapped = {
-  mediaSourceId: 1,
+  mediaSources: [plexSource],
   title: "Fully Mapped Show",
   status: "mapped",
   reason: "",
@@ -63,6 +65,30 @@ describe("mappings page", () => {
     await user.click(screen.getByRole("button", { name: /Episodes watched/ }));
     expect(screen.getByText("1. Episode 1").parentElement).toContainElement(screen.getByLabelText("Watched", { selector: "span" }));
     expect(screen.getByText("2. Episode 2").parentElement).toContainElement(screen.getByLabelText("Not watched"));
+  });
+
+  it("names both media sources on the one row of a show they share", async () => {
+    const shared = {
+      ...partlyMapped,
+      mediaSources: [
+        plexSource,
+        { id: 2, url: "https://plex.example.com", kind: "plex" },
+      ],
+    };
+    await renderApp({ "GET /api/anime": [shared] }, "/mappings");
+
+    const rows = await screen.findAllByRole("button", { name: /Partly Mapped Show/ });
+    expect(rows).toHaveLength(1);
+    expect(within(rows[0]).getByText(plexSource.url)).toBeInTheDocument();
+    expect(within(rows[0]).getByText("https://plex.example.com")).toBeInTheDocument();
+  });
+
+  it("names the only media source of a show", async () => {
+    await renderApp({ "GET /api/anime": [partlyMapped] }, "/mappings");
+
+    const row = await screen.findByRole("button", { name: /Partly Mapped Show/ });
+    expect(within(row).getByText(plexSource.url)).toBeInTheDocument();
+    expect(within(row).getAllByText(/^https?:/)).toHaveLength(1);
   });
 
   it("points to media sources when there is no anime", async () => {

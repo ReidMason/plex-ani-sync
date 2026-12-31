@@ -145,21 +145,15 @@ func (sy *syncer) planFor(ctx context.Context, shows []show, lookup mediaLookup,
 		totals[int64(e.MediaID)] = e.Episodes
 	}
 
+	unresolved := sy.reassessMapped(ctx, shows, lookup, totals)
+
 	plan := SyncPlan{Changes: []planChange{}, Skipped: []skippedJSON{}}
 	for _, show := range shows {
 		if show.status != statusMapped {
 			plan.Skipped = append(plan.Skipped, skippedJSON{Title: show.title, Status: show.status, Reason: show.reason})
 		}
 	}
-	facts := entryFactsOf(shows)
-	var needTotal []int
-	for _, f := range facts {
-		if totals[f.anilistID] == nil {
-			needTotal = append(needTotal, int(f.anilistID))
-		}
-	}
-	unresolved := sy.aniListMetadata.fetchAbsent(ctx, lookup, needTotal)
-	for _, f := range facts {
+	for _, f := range entryFactsOf(shows) {
 		f.total = totals[f.anilistID]
 		if f.total == nil {
 			if unresolved[int(f.anilistID)] {
@@ -178,6 +172,31 @@ func (sy *syncer) planFor(ctx context.Context, shows []show, lookup mediaLookup,
 		}
 	}
 	return plan
+}
+
+func (sy *syncer) reassessMapped(ctx context.Context, shows []show, lookup mediaLookup, listTotals map[int64]*int) (unresolved map[int]bool) {
+	var ids []int
+	for _, s := range shows {
+		if s.status != statusMapped {
+			continue
+		}
+		for _, m := range s.mappings {
+			ids = append(ids, int(m.anilistID))
+		}
+	}
+	slices.Sort(ids)
+	unresolved = sy.aniListMetadata.fetchAbsent(ctx, lookup, slices.Compact(ids))
+	for id := range unresolved {
+		if total := listTotals[int64(id)]; total != nil && lookup.media[id].Episodes == nil {
+			lookup.media[id] = anilist.Media{ID: id, Episodes: total}
+		}
+	}
+	for i := range shows {
+		if shows[i].status == statusMapped {
+			shows[i].assess(lookup.media)
+		}
+	}
+	return unresolved
 }
 
 func (sy *syncer) storePlan(ctx context.Context, userID int64, plan SyncPlan, trigger syncTrigger, mode syncMode) error {
