@@ -202,7 +202,7 @@ func (sy *syncer) falsePlays(ctx context.Context, userID int64) (mirror.FalsePla
 	for i, r := range rows {
 		e := r.Episode
 		plays[i] = mirror.FalsePlay{
-			ItemID: r.ItemID, AttemptedAt: r.AttemptedAt,
+			ServerIdentity: r.MediaSourceIdentity, ItemID: r.ItemID, AttemptedAt: r.AttemptedAt,
 			TVDBID: e.ShowTVDBID, EpisodeRef: mirror.EpisodeRef{Season: e.Season, Number: e.Number, LastNumber: e.LastNumber},
 			ExternalIDs:   media.ExternalIDs{TVDB: e.TVDBID, TMDB: e.TMDBID, IMDB: e.IMDBID},
 			ShownPlayedAt: r.ShownPlayedAt, RealPlayedAt: r.RealPlayedAt,
@@ -275,7 +275,7 @@ func (sy *syncer) writeToServer(ctx context.Context, userID int64, target select
 		return
 	}
 	defer sy.dropCachedShows(context.WithoutCancel(ctx), target, opened.SignInID())
-	server := &serverWrites{syncer: sy, userID: userID, source: target.source, opened: opened}
+	server := &serverWrites{syncer: sy, userID: userID, source: target.source, identity: target.identity, opened: opened}
 	var g errgroup.Group
 	g.SetLimit(maxConcurrentMarks)
 	for _, file := range groupByFile(copies) {
@@ -316,9 +316,10 @@ func countWritten(copies []*approvedCopy) int {
 
 type serverWrites struct {
 	*syncer
-	userID int64
-	source store.MediaSource
-	opened mediasource.OpenSource
+	userID   int64
+	source   store.MediaSource
+	identity string
+	opened   mediasource.OpenSource
 
 	mu         sync.Mutex
 	unanswered int
@@ -480,7 +481,7 @@ func (w *serverWrites) whyRefused(ctx context.Context) string {
 func (w *serverWrites) recordOf(c *approvedCopy) store.MirrorRecord {
 	ids := c.item.ExternalIDs
 	return store.MirrorRecord{
-		UserID: w.userID, AttemptedAt: w.now(), MediaSourceURL: w.source.URL, MediaSourceKind: w.source.Kind, ItemID: c.itemID,
+		UserID: w.userID, AttemptedAt: w.now(), MediaSourceURL: w.source.URL, MediaSourceKind: w.source.Kind, MediaSourceIdentity: w.identity, ItemID: c.itemID,
 		ShowTitle: c.item.ShowTitle, EpisodeTitle: c.item.Title, RealPlayedAt: c.item.LastPlayedAt,
 		Episode: store.MirroredEpisode{
 			ShowTVDBID: c.item.TVDBID, Season: c.item.Season, Number: c.item.Number, LastNumber: c.item.LastNumber, TVDBID: ids.TVDB, TMDBID: ids.TMDB, IMDBID: ids.IMDB,

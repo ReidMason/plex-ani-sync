@@ -160,7 +160,7 @@ func (sy *syncer) mirrorSources(ctx context.Context, userID int64, reads []sourc
 		for _, s := range read.shows {
 			known := identified[0]
 			identified = identified[1:]
-			falsePlays.Correct(known.tvdbID, s.Seasons)
+			falsePlays.Correct(read.identity, known.tvdbID, s.Seasons)
 			sources[i].Shows = append(sources[i].Shows, mirror.Show{Title: s.Title, TVDBID: known.tvdbID, NoTVDBIDReason: known.missingTVDBReason(), Seasons: s.Seasons})
 		}
 	}

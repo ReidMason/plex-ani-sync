@@ -35,30 +35,31 @@ func (q *Queries) FinishMirrorRecord(ctx context.Context, arg FinishMirrorRecord
 const insertMirrorRecord = `-- name: InsertMirrorRecord :one
 INSERT INTO mirror_records (
     user_id, attempted_at, media_source_url, media_source_kind, item_id, show_tvdb_id, show_title, season, episode_number, last_episode_number,
-    episode_title, episode_tvdb_id, episode_tmdb_id, episode_imdb_id, real_played_at, outcome, failure
+    episode_title, episode_tvdb_id, episode_tmdb_id, episode_imdb_id, real_played_at, outcome, failure, media_source_identity
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
 RETURNING id
 `
 
 type InsertMirrorRecordParams struct {
-	UserID            int64
-	AttemptedAt       pgtype.Timestamptz
-	MediaSourceUrl    string
-	MediaSourceKind   string
-	ItemID            string
-	ShowTvdbID        int64
-	ShowTitle         string
-	Season            int32
-	EpisodeNumber     pgtype.Int4
-	LastEpisodeNumber pgtype.Int4
-	EpisodeTitle      string
-	EpisodeTvdbID     string
-	EpisodeTmdbID     string
-	EpisodeImdbID     string
-	RealPlayedAt      pgtype.Timestamptz
-	Outcome           string
-	Failure           string
+	UserID              int64
+	AttemptedAt         pgtype.Timestamptz
+	MediaSourceUrl      string
+	MediaSourceKind     string
+	ItemID              string
+	ShowTvdbID          int64
+	ShowTitle           string
+	Season              int32
+	EpisodeNumber       pgtype.Int4
+	LastEpisodeNumber   pgtype.Int4
+	EpisodeTitle        string
+	EpisodeTvdbID       string
+	EpisodeTmdbID       string
+	EpisodeImdbID       string
+	RealPlayedAt        pgtype.Timestamptz
+	Outcome             string
+	Failure             string
+	MediaSourceIdentity string
 }
 
 func (q *Queries) InsertMirrorRecord(ctx context.Context, arg InsertMirrorRecordParams) (int64, error) {
@@ -80,6 +81,7 @@ func (q *Queries) InsertMirrorRecord(ctx context.Context, arg InsertMirrorRecord
 		arg.RealPlayedAt,
 		arg.Outcome,
 		arg.Failure,
+		arg.MediaSourceIdentity,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -87,7 +89,7 @@ func (q *Queries) InsertMirrorRecord(ctx context.Context, arg InsertMirrorRecord
 }
 
 const listFalsePlays = `-- name: ListFalsePlays :many
-SELECT item_id, attempted_at, show_tvdb_id, season, episode_number, last_episode_number, episode_tvdb_id, episode_tmdb_id, episode_imdb_id,
+SELECT media_source_identity, item_id, attempted_at, show_tvdb_id, season, episode_number, last_episode_number, episode_tvdb_id, episode_tmdb_id, episode_imdb_id,
     shown_played_at, real_played_at
 FROM mirror_records
 WHERE user_id = $1 AND outcome <> 'failed' AND (shown_played_at IS NULL OR shown_played_at IS DISTINCT FROM real_played_at)
@@ -95,17 +97,18 @@ ORDER BY id
 `
 
 type ListFalsePlaysRow struct {
-	ItemID            string
-	AttemptedAt       pgtype.Timestamptz
-	ShowTvdbID        int64
-	Season            int32
-	EpisodeNumber     pgtype.Int4
-	LastEpisodeNumber pgtype.Int4
-	EpisodeTvdbID     string
-	EpisodeTmdbID     string
-	EpisodeImdbID     string
-	ShownPlayedAt     pgtype.Timestamptz
-	RealPlayedAt      pgtype.Timestamptz
+	MediaSourceIdentity string
+	ItemID              string
+	AttemptedAt         pgtype.Timestamptz
+	ShowTvdbID          int64
+	Season              int32
+	EpisodeNumber       pgtype.Int4
+	LastEpisodeNumber   pgtype.Int4
+	EpisodeTvdbID       string
+	EpisodeTmdbID       string
+	EpisodeImdbID       string
+	ShownPlayedAt       pgtype.Timestamptz
+	RealPlayedAt        pgtype.Timestamptz
 }
 
 func (q *Queries) ListFalsePlays(ctx context.Context, userID int64) ([]ListFalsePlaysRow, error) {
@@ -118,6 +121,7 @@ func (q *Queries) ListFalsePlays(ctx context.Context, userID int64) ([]ListFalse
 	for rows.Next() {
 		var i ListFalsePlaysRow
 		if err := rows.Scan(
+			&i.MediaSourceIdentity,
 			&i.ItemID,
 			&i.AttemptedAt,
 			&i.ShowTvdbID,

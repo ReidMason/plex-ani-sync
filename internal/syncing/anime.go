@@ -135,8 +135,10 @@ func (sy *syncer) userShows(ctx context.Context, userID int64) (mediaRead, error
 		return mediaRead{}, unavailable[0].cause
 	}
 	shows := []show{}
+	var identities []string
 	for _, read := range reads {
 		for _, s := range countedShows(read) {
+			identities = append(identities, read.identity)
 			shows = append(shows, newShow(read.source, s))
 		}
 	}
@@ -147,8 +149,8 @@ func (sy *syncer) userShows(ctx context.Context, userID int64) (mediaRead, error
 	if err != nil {
 		return mediaRead{}, err
 	}
-	for _, s := range shows {
-		falsePlays.Correct(s.tvdbID, s.seasons)
+	for i, s := range shows {
+		falsePlays.Correct(identities[i], s.tvdbID, s.seasons)
 	}
 	shows = combineCopies(shows)
 	lookup, err := sy.attachMappings(ctx, shows)
@@ -205,7 +207,19 @@ func (sy *syncer) readSource(ctx context.Context, userID int64, sel selection, r
 	if ctx.Err() != nil {
 		return sourceRead{}, ctx.Err()
 	}
+	if err == nil && sel.identity == "" {
+		sel.identity = sy.identityIfKnown(ctx, userID, sel.source.ID, opened)
+	}
 	return sourceRead{selection: sel, shows: shows, unavailableCause: err}, nil
+}
+
+func (sy *syncer) identityIfKnown(ctx context.Context, userID, sourceID int64, opened mediasource.OpenSource) string {
+	identity, err := opened.Identity(ctx)
+	if err != nil {
+		sy.logger.Warn("media source could not be identified", "user_id", userID, "media_source_id", sourceID, "error", err)
+		return ""
+	}
+	return identity
 }
 
 func (sy *syncer) openSource(ctx context.Context, userID int64, source store.MediaSource) (opened mediasource.OpenSource, unavailableCause, err error) {
@@ -219,9 +233,10 @@ func (sy *syncer) openSource(ctx context.Context, userID int64, source store.Med
 type selection struct {
 	source store.MediaSource
 	keys   []string
-	// identity is only set in a Mirror pool, and so are the other Media Sources that share it.
+	// identity is empty when it couldn't be read, which only a Mirror treats as Unavailable.
 	identity string
-	sameAs   []store.MediaSource
+	// sameAs has the other Media Sources with this identity in a Mirror pool.
+	sameAs []store.MediaSource
 }
 
 func groupSelections(rows []store.AnimeLibrary) []selection {

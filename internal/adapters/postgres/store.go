@@ -423,7 +423,7 @@ func (s *Store) InsertMirrorRecord(ctx context.Context, r store.MirrorRecord) (i
 		UserID: r.UserID, AttemptedAt: ts(r.AttemptedAt), MediaSourceUrl: r.MediaSourceURL, MediaSourceKind: r.MediaSourceKind, ItemID: r.ItemID,
 		ShowTvdbID: e.ShowTVDBID, ShowTitle: r.ShowTitle, Season: int32(e.Season), EpisodeNumber: int4(e.Number), LastEpisodeNumber: int4(e.LastNumber),
 		EpisodeTitle: r.EpisodeTitle, EpisodeTvdbID: e.TVDBID, EpisodeTmdbID: e.TMDBID, EpisodeImdbID: e.IMDBID,
-		RealPlayedAt: tsOrNull(r.RealPlayedAt), Outcome: r.Result.Outcome, Failure: r.Result.Failure,
+		RealPlayedAt: tsOrNull(r.RealPlayedAt), Outcome: r.Result.Outcome, Failure: r.Result.Failure, MediaSourceIdentity: r.MediaSourceIdentity,
 	})
 }
 
@@ -458,7 +458,7 @@ func (s *Store) ListFalsePlays(ctx context.Context, userID int64) ([]store.False
 	out := make([]store.FalsePlay, len(rows))
 	for i, r := range rows {
 		out[i] = store.FalsePlay{
-			ItemID: r.ItemID, AttemptedAt: r.AttemptedAt.Time,
+			MediaSourceIdentity: r.MediaSourceIdentity, ItemID: r.ItemID, AttemptedAt: r.AttemptedAt.Time,
 			Episode: store.MirroredEpisode{
 				ShowTVDBID: r.ShowTvdbID, Season: int(r.Season), Number: intPtr(r.EpisodeNumber), LastNumber: intPtr(r.LastEpisodeNumber),
 				TVDBID: r.EpisodeTvdbID, TMDBID: r.EpisodeTmdbID, IMDBID: r.EpisodeImdbID,

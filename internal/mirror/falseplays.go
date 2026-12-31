@@ -15,11 +15,13 @@ const undatedTolerance = 10 * time.Minute
 type FalsePlay struct {
 	TVDBID int64
 	EpisodeRef
-	ItemID        string
-	ExternalIDs   media.ExternalIDs
-	AttemptedAt   time.Time
-	ShownPlayedAt *time.Time
-	RealPlayedAt  *time.Time
+	// ServerIdentity names the server and account, or is empty when that wasn't known.
+	ServerIdentity string
+	ItemID         string
+	ExternalIDs    media.ExternalIDs
+	AttemptedAt    time.Time
+	ShownPlayedAt  *time.Time
+	RealPlayedAt   *time.Time
 }
 
 // FalsePlays finds the plays that weren't real, on any server and whichever address it now has.
@@ -45,15 +47,16 @@ func NewFalsePlays(plays []FalsePlay) FalsePlays {
 // The database keeps microseconds, while Jellyfin gives a tenth of one.
 func dateKey(at time.Time) int64 { return at.UnixMicro() }
 
-// Correct replaces the false play dates of one Show in place with the real ones, or with none.
-func (f FalsePlays) Correct(tvdbID int64, seasons []media.Season) {
+// Correct replaces the false play dates of one Show in place with the real ones, or with none when that wasn't known or the Episode may be another one now.
+// The server's identity can be empty.
+func (f FalsePlays) Correct(serverIdentity string, tvdbID int64, seasons []media.Season) {
 	for _, season := range seasons {
 		for i := range season.Episodes {
 			e := &season.Episodes[i]
 			corrected := false
 			for n := range e.Copies {
-				if play, found := f.find(readCopy{tvdbID: tvdbID, season: season.Number, episode: *e, Copy: e.Copies[n]}); found {
-					e.Copies[n].LastWatchedAt, e.Copies[n].Mirrored, corrected = play.RealPlayedAt, true, true
+				if realPlayedAt, found := f.find(readCopy{serverIdentity: serverIdentity, tvdbID: tvdbID, season: season.Number, episode: *e, Copy: e.Copies[n]}); found {
+					e.Copies[n].LastWatchedAt, e.Copies[n].Mirrored, corrected = realPlayedAt, true, true
 				}
 			}
 			if !corrected {
@@ -69,41 +72,76 @@ func (f FalsePlays) Correct(tvdbID int64, seasons []media.Season) {
 
 // readCopy is a copy with the Episode it was read as.
 type readCopy struct {
-	tvdbID  int64
-	season  int
-	episode media.Episode
+	serverIdentity string
+	tvdbID         int64
+	season         int
+	episode        media.Episode
 	media.Copy
 }
 
-func (f FalsePlays) find(c readCopy) (FalsePlay, bool) {
+// likeness says how sure it is that a false play is of the Episode a copy was read as.
+type likeness int
+
+const (
+	unrelated likeness = iota
+	// doubtful means its date is false, but the real one can be another Episode's.
+	doubtful
+	samePlace
+	sameID
+)
+
+func (f FalsePlays) find(c readCopy) (realPlayedAt *time.Time, found bool) {
 	if c.LastWatchedAt == nil {
-		return FalsePlay{}, false
+		return nil, false
+	}
+	best := unrelated
+	consider := func(p FalsePlay) {
+		if l := p.likenessTo(c); l > best {
+			best, realPlayedAt = l, p.RealPlayedAt
+		}
 	}
 	for _, p := range f.byDate[dateKey(*c.LastWatchedAt)] {
-		// The server may have identified the item as another Episode since.
-		if p.ItemID == c.ItemID || p.isOf(c) {
-			return p, true
+		consider(p)
+	}
+	if best == unrelated {
+		for _, p := range f.undated {
+			if c.LastWatchedAt.Sub(p.AttemptedAt).Abs() <= undatedTolerance {
+				consider(p)
+			}
 		}
 	}
-	for _, p := range f.undated {
-		if c.LastWatchedAt.Sub(p.AttemptedAt).Abs() <= undatedTolerance && p.isOf(c) {
-			return p, true
-		}
+	if best <= doubtful {
+		realPlayedAt = nil
 	}
-	return FalsePlay{}, false
+	return realPlayedAt, best != unrelated
 }
 
-func (p FalsePlay) isOf(c readCopy) bool {
-	if p.TVDBID != c.tvdbID {
-		return false
+func (p FalsePlay) likenessTo(c readCopy) likeness {
+	isSameServer := p.ServerIdentity != "" && p.ServerIdentity == c.serverIdentity
+	isUnknownServer := p.ServerIdentity == "" || c.serverIdentity == ""
+	// Item IDs repeat across servers.
+	isSameItem := p.ItemID == c.ItemID && (isSameServer || isUnknownServer)
+	if p.TVDBID == c.tvdbID {
+		switch compareIDs(&heldEpisode{ids: p.ExternalIDs}, &heldEpisode{ids: c.ExternalIDs}) {
+		case sameIDs:
+			return sameID
+		case conflictingIDs:
+			return doubtful
+		case noProviderInCommon:
+			if !p.holds(c.season, c.episode) {
+				break
+			}
+			// Another server can number the Show differently.
+			if isSameServer || isSameItem {
+				return samePlace
+			}
+			return doubtful
+		}
 	}
-	switch compareIDs(&heldEpisode{ids: p.ExternalIDs}, &heldEpisode{ids: c.ExternalIDs}) {
-	case sameIDs, conflictingIDs:
-		return true
-	case differentIDs:
-		return false
+	if isSameItem {
+		return doubtful
 	}
-	return p.holds(c.season, c.episode)
+	return unrelated
 }
 
 func (r EpisodeRef) holds(season int, e media.Episode) bool {

@@ -10,6 +10,7 @@ Plex stamps a marked Episode with the current time and ignores any date sent wit
 - Records of mirrored plays must outlive the Media Source, or its false dates would count once the server is added again.
 - Plex shows the time of the Mirror as when the Episode was watched.
 - Marking an Episode that is already played raises its play count on Plex, so servers are re-read just before writing.
+- A false date is only replaced by the real one while the Episode is certainly the same: by its own IDs, or by its place in the Show on the same server. If the item has been identified as another Episode since, its date is dropped instead, so an Entry with no other date is treated as being watched.
 - Marking the same server through two addresses would do the same, so Media Sources are told apart by the server's own ID (Plex's `machineIdentifier`, Jellyfin's `Id`) and, for Jellyfin, the user. One whose ID can't be read is Unavailable to Mirror.
 - When Plex gives no clear answer to a mark, such as an error of its own, the date it may have created is unknown. A play of that Episode within ten minutes of the attempt is then taken as Mirror's, which a real one started afterwards is too long to be.
 - Whether marking one Episode of a shared Plex file also marks the others is unknown. They are approved, recorded and marked together, and skipped once the User has played one of them there.

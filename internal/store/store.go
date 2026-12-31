@@ -150,10 +150,12 @@ type MirrorRecord struct {
 	AttemptedAt     time.Time
 	MediaSourceURL  string
 	MediaSourceKind string
-	ItemID          string
-	ShowTitle       string
-	Episode         MirroredEpisode
-	EpisodeTitle    string
+	// MediaSourceIdentity names the server and account, whatever the address.
+	MediaSourceIdentity string
+	ItemID              string
+	ShowTitle           string
+	Episode             MirroredEpisode
+	EpisodeTitle        string
 	// RealPlayedAt is when the Episode was last played, as far as was known at the time.
 	RealPlayedAt *time.Time
 	Result       MirrorResult
@@ -181,11 +183,12 @@ type MirrorResult struct {
 // FalsePlay is a mirrored play whose date on the server isn't the real one. ShownPlayedAt is nil when the date couldn't be read back, as the item may
 // still have been marked. RealPlayedAt is nil when that wasn't known.
 type FalsePlay struct {
-	ItemID        string
-	Episode       MirroredEpisode
-	AttemptedAt   time.Time
-	ShownPlayedAt *time.Time
-	RealPlayedAt  *time.Time
+	MediaSourceIdentity string
+	ItemID              string
+	Episode             MirroredEpisode
+	AttemptedAt         time.Time
+	ShownPlayedAt       *time.Time
+	RealPlayedAt        *time.Time
 }
 
 type TrackerStatus struct {
