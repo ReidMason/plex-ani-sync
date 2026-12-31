@@ -119,7 +119,6 @@ func (b *browser) pollSigningInAgain(sourceID int64, request string) (int, quick
 	return status, got
 }
 
-// watchedByTwoUsers has a Show that alice has watched to Episode 2 and bob to Episode 5, and is signed in to as alice.
 func watchedByTwoUsers(t *testing.T, opts ...appOption) (*app, *browser, *jellyfinservertest.Server, mediaSource) {
 	t.Helper()
 	p, b, srv := jellyfinOnly(t, append(opts, withFourEntries)...)

@@ -25,7 +25,6 @@ const recordedLibrary = "00000000000000000000000000000007"
 
 var recordedSignIn = jellyfin.SignIn{Token: "tok", UserID: "00000000000000000000000000000002", DeviceID: "device-1"}
 
-// matches reports whether the request asks for everything the recorded one did; it may ask for more.
 func (r jellyfinRecording) matches(path string, query url.Values) bool {
 	if path != r.Request.Path {
 		return false
@@ -38,7 +37,6 @@ func (r jellyfinRecording) matches(path string, query url.Values) bool {
 	return true
 }
 
-// replayJellyfinReads answers each request with the first recording it matches.
 func replayJellyfinReads(t *testing.T, names ...string) string {
 	t.Helper()
 	recordings := make([]jellyfinRecording, len(names))
@@ -193,7 +191,6 @@ func jellyfinItems(total int, items ...jellyfinItem) string {
 	return string(raw)
 }
 
-// jellyfinWithEpisodes lists one show and answers each page of episodes with the given function.
 func jellyfinWithEpisodes(t *testing.T, answer func(start, limit int) string) string {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

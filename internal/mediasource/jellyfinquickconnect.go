@@ -22,15 +22,14 @@ type QuickConnect struct {
 	Request []byte `json:"request"`
 }
 
-// quickConnectPurpose is all that a request may be used for.
 type quickConnectPurpose struct {
 	UserID    int64
 	ServerURL string
-	// MediaSourceID is the Media Source to sign in to again, or 0 to add the server.
+	// 0 when adding a server.
 	MediaSourceID int64
 }
 
-// quickConnectRequest is sealed before it leaves the app, as its secret can be exchanged for a token.
+// Sealed before it leaves the app, as its secret can be exchanged for a token.
 type quickConnectRequest struct {
 	quickConnectPurpose
 	Replaces replaceable
@@ -99,7 +98,6 @@ func (j jellyfinConnector) startQuickConnect(ctx context.Context, purpose quickC
 	return QuickConnect{Code: started.Code, Request: sealed}, err
 }
 
-// openQuickConnect returns jellyfin.ErrQuickConnectExpired for a request issued for any other purpose.
 func (j jellyfinConnector) openQuickConnect(purpose quickConnectPurpose, sealed []byte) (quickConnectRequest, error) {
 	var request quickConnectRequest
 	plain, err := j.box.Open(sealed)
@@ -109,7 +107,7 @@ func (j jellyfinConnector) openQuickConnect(purpose quickConnectPurpose, sealed 
 	return request, nil
 }
 
-// confirmQuickConnect is needed because Jellyfin hands out the same token for a code even after it was revoked.
+// Jellyfin hands out the same token for a code even after it was revoked.
 func (j jellyfinConnector) confirmQuickConnect(ctx context.Context, serverURL string, signIn jellyfin.SignIn) error {
 	err := j.client.CheckSignIn(ctx, serverURL, signIn)
 	if errors.Is(err, jellyfin.ErrSignInRejected) {
@@ -118,7 +116,6 @@ func (j jellyfinConnector) confirmQuickConnect(ctx context.Context, serverURL st
 	return err
 }
 
-// finishQuickConnect returns nil while the code awaits approval.
 func (j jellyfinConnector) finishQuickConnect(ctx context.Context, request quickConnectRequest) (*jellyfin.SignIn, error) {
 	approved, err := j.client.QuickConnectApproved(ctx, request.ServerURL, request.Secret)
 	if err != nil || !approved {

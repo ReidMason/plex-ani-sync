@@ -43,7 +43,7 @@ type heldResponses struct {
 	release  chan struct{}
 }
 
-// quickConnect is signed in on approval, so every exchange of its secret returns that one token.
+// Jellyfin issues the token on approval, so every exchange returns that one, even once revoked.
 type quickConnect struct {
 	code, deviceID, userID, userName, token string
 }
@@ -290,7 +290,7 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 	writeSignIn(w, s.issueToken(auth["DeviceId"], u.id), u.id, in.Username)
 }
 
-// issueToken ends the user's earlier sign-in with the same device ID. The caller holds the lock.
+// The caller holds the lock.
 func (s *Server) issueToken(deviceID, userID string) string {
 	for token, session := range s.sessions {
 		if session.DeviceID == deviceID && session.UserID == userID {

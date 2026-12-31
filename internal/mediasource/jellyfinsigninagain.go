@@ -78,7 +78,6 @@ const (
 	oneSignIn signInChoice = "one"
 )
 
-// replaceable is what a new sign-in may take the place of; DeviceID is set only for oneSignIn.
 type replaceable struct {
 	Which    signInChoice
 	DeviceID string
@@ -115,7 +114,6 @@ func (s *Service) checkedJellyfinSource(ctx context.Context, userID, sourceID in
 	return src, s.jellyfin.client.CheckServer(ctx, src.URL)
 }
 
-// replaceJellyfinSignIn revokes whichever sign-in ends up unused. A non-nil replaces is the only sign-in it may replace.
 func (s *Service) replaceJellyfinSignIn(ctx context.Context, userID int64, src store.MediaSource, signIn jellyfin.SignIn, replaces replaceable) (MediaSource, error) {
 	// The server has already signed the app in, so a User who leaves now must still get the result.
 	ctx = context.WithoutCancel(ctx)
@@ -132,7 +130,6 @@ func (s *Service) replaceJellyfinSignIn(ctx context.Context, userID int64, src s
 	return mediaSourceOf(src), nil
 }
 
-// swapJellyfinSignIn returns the sign-in it replaced, or nil when there was none or signIn was already saved, as repeated Quick Connect polls get the same one.
 func (s *Service) swapJellyfinSignIn(ctx context.Context, userID, sourceID int64, signIn jellyfin.SignIn, replaces replaceable) (replaced *store.JellyfinSignIn, err error) {
 	err = s.db.InTx(ctx, func(tx store.Store) error {
 		if _, err := tx.LockMediaSource(ctx, sourceID, userID); err != nil {

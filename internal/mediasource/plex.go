@@ -30,7 +30,6 @@ func (s *Service) AddPlex(ctx context.Context, userID int64, rawURL string) (Med
 	return mediaSourceOf(row), nil
 }
 
-// plexConnector reads every Plex Media Source of a User with their one Plex Account.
 type plexConnector struct {
 	account *plexaccount.Service
 	reader  media.Source
@@ -52,7 +51,7 @@ type openPlex struct {
 	conn   media.Connection
 }
 
-// SignInID is empty, as the Plex Account outlives any one sign-in.
+// The Plex Account outlives any one sign-in.
 func (openPlex) SignInID() string { return "" }
 
 func (o openPlex) Libraries(ctx context.Context) ([]media.Library, error) {
@@ -73,7 +72,7 @@ func (p plexConnector) recheckSignIns(ctx context.Context, userID int64, rejecte
 	return sameForAll(rejected, needed), err
 }
 
-// signOut does nothing, as the Plex Account outlives any one Media Source.
+// The Plex Account outlives any one Media Source.
 func (plexConnector) signOut(context.Context, store.MediaSource) {}
 
 func sameForAll(sources []store.MediaSource, needed bool) map[int64]bool {

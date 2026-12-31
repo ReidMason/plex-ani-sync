@@ -65,7 +65,6 @@ func sameJSON(a, b []byte) bool {
 	return reflect.DeepEqual(x, y)
 }
 
-// replayJellyfin answers only the recorded request with the recorded response, and returns the Authorization headers it was sent.
 func replayJellyfin(t *testing.T, name string) (serverURL string, authorization *[]string) {
 	t.Helper()
 	rec := jellyfinRecordingOf(t, name)
@@ -405,7 +404,7 @@ func mergeFields(into map[string]any, example any) {
 	}
 }
 
-// assertKnownFields fails for any field the recorded value lacks, so the fake can't offer something Jellyfin doesn't.
+// The fake must not offer a field that Jellyfin doesn't.
 func assertKnownFields(t *testing.T, path string, fake, recorded any) {
 	t.Helper()
 	if items, isList := fake.([]any); isList {

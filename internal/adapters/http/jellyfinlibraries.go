@@ -95,7 +95,7 @@ func (c *JellyfinServer) Shows(ctx context.Context, serverURL string, s jellyfin
 	return out, nil
 }
 
-// seriesOf looks up the series that aren't listed, as Jellyfin lists only one of a show's copies in a Library.
+// Jellyfin lists only one of a show's copies in a Library, so the others are looked up by ID.
 func (c *JellyfinServer) seriesOf(ctx context.Context, serverURL string, s jellyfin.SignIn, shows []jellyfinShow, listed []jellyfinItem) ([]jellyfinItem, error) {
 	byID := make(map[string]jellyfinItem, len(listed))
 	for _, item := range listed {
@@ -127,7 +127,7 @@ func (c *JellyfinServer) seriesOf(ctx context.Context, serverURL string, s jelly
 
 var errJellyfinItemsChanged = errors.New("items changed while they were read")
 
-// libraryItems starts again when the Library changes midway, as items can then move to a page that was already read.
+// When a Library changes midway, items can move to a page that was already read.
 func (c *JellyfinServer) libraryItems(ctx context.Context, serverURL string, s jellyfin.SignIn, libraryKey, itemType string) ([]jellyfinItem, error) {
 	query := url.Values{
 		"parentId": {libraryKey}, "includeItemTypes": {itemType}, "recursive": {"true"}, "isMissing": {"false"},
@@ -149,7 +149,6 @@ func (c *JellyfinServer) libraryItems(ctx context.Context, serverURL string, s j
 	return nil, fmt.Errorf("%w: %w", jellyfin.ErrNotJellyfin, errJellyfinItemsChanged)
 }
 
-// allPages returns errJellyfinItemsChanged unless every page agrees on the total and together they hold that many items.
 func (c *JellyfinServer) allPages(ctx context.Context, serverURL string, s jellyfin.SignIn, query url.Values) ([]jellyfinItem, error) {
 	first, err := c.page(ctx, serverURL, s, query, 0)
 	if err != nil {
@@ -210,7 +209,6 @@ func (c *JellyfinServer) page(ctx context.Context, serverURL string, s jellyfin.
 	return page, nil
 }
 
-// items returns a response that has both a list and a total, with an ID on every item.
 func (c *JellyfinServer) items(ctx context.Context, serverURL string, s jellyfin.SignIn, path string, query url.Values) (jellyfinItems, error) {
 	query.Set("userId", s.UserID)
 	resp, err := c.send(ctx, http.MethodGet, serverURL, path+"?"+query.Encode(), c.authorization(s.DeviceID, s.Token), nil)
@@ -288,7 +286,6 @@ func (s jellyfinShow) add(item jellyfinItem) {
 	}
 }
 
-// withJellyfinFile adds one of the files that hold an Episode, which is Watched when any of them is.
 func withJellyfinFile(e media.Episode, item jellyfinItem, number int) media.Episode {
 	e.Number = number
 	e.Title = cmp.Or(e.Title, item.Name)

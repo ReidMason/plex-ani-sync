@@ -33,15 +33,10 @@ type UnknownKindError struct{ Kind Kind }
 
 func (e UnknownKindError) Error() string { return fmt.Sprintf("unknown media source kind %q", e.Kind) }
 
-// connector holds everything that differs between kinds of Media Source.
 type connector interface {
-	// open returns a SignInError when the User has no usable sign-in for the Media Source.
 	open(ctx context.Context, userID int64, src store.MediaSource) (OpenSource, error)
-	// signInsNeeded reports, by Media Source ID, which sources need the User to sign in again.
 	signInsNeeded(ctx context.Context, userID int64, sources []store.MediaSource) (map[int64]bool, error)
-	// recheckSignIns is signInsNeeded for sources that rejected their credentials, without trusting earlier answers.
 	recheckSignIns(ctx context.Context, userID int64, rejected []store.MediaSource) (map[int64]bool, error)
-	// signOut ends a sign-in that belongs only to this Media Source, as a best effort.
 	signOut(ctx context.Context, src store.MediaSource)
 }
 

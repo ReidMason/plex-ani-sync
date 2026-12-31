@@ -38,7 +38,6 @@ func (j jellyfinConnector) signInWithPassword(ctx context.Context, serverURL, us
 	return j.client.SignInWithPassword(ctx, serverURL, uuid.NewString(), username, password)
 }
 
-// checkNewJellyfin returns the normalised address of a server the User can sign in to and hasn't added yet.
 func (s *Service) checkNewJellyfin(ctx context.Context, userID int64, rawURL string) (string, error) {
 	serverURL, err := media.NormalizeServerURL(rawURL)
 	if err != nil {
@@ -70,7 +69,6 @@ func (s *Service) saveJellyfin(ctx context.Context, userID int64, serverURL stri
 	return mediaSourceOf(src), nil
 }
 
-// sourceSignedInWith returns ErrAlreadyAdded when the server's Media Source uses another sign-in.
 func (s *Service) sourceSignedInWith(ctx context.Context, userID int64, serverURL, deviceID string) (store.MediaSource, error) {
 	sources, err := s.db.ListMediaSources(ctx, userID)
 	if err != nil {
@@ -107,7 +105,6 @@ func (s *Service) insertJellyfin(ctx context.Context, userID int64, serverURL st
 
 var errUnusableJellyfinSignIn = fmt.Errorf("stored jellyfin sign-in unusable: %w", media.ErrNoAccess)
 
-// jellyfinConnector uses the sign-in that belongs to each Jellyfin Media Source.
 type jellyfinConnector struct {
 	client jellyfin.Client
 	box    *secretbox.Box
@@ -126,7 +123,7 @@ func (j jellyfinConnector) open(ctx context.Context, _ int64, src store.MediaSou
 	return openJellyfin{connector: j, source: src, signIn: signIn}, nil
 }
 
-// signInsNeeded answers from what reads last found, so a server that is slow or down doesn't hold up the list.
+// A server that is slow or down must not hold up the list.
 func (j jellyfinConnector) signInsNeeded(ctx context.Context, _ int64, sources []store.MediaSource) (map[int64]bool, error) {
 	needed := map[int64]bool{}
 	for _, src := range sources {
@@ -167,7 +164,6 @@ func (j jellyfinConnector) revoke(ctx context.Context, serverURL string, signIn 
 	}
 }
 
-// signIn also reports whether the server refused the token when it was last used. It returns errUnusableJellyfinSignIn when the stored token is missing or can't be opened.
 func (j jellyfinConnector) signIn(ctx context.Context, src store.MediaSource) (signIn jellyfin.SignIn, rejected bool, err error) {
 	stored, err := j.db.JellyfinSignIn(ctx, src.ID)
 	if errors.Is(err, store.ErrNotFound) {
@@ -202,7 +198,7 @@ type openJellyfin struct {
 	signIn    jellyfin.SignIn
 }
 
-// SignInID is the device ID, as every sign-in has its own.
+// Every sign-in has its own device ID.
 func (o openJellyfin) SignInID() string { return o.signIn.DeviceID }
 
 func (o openJellyfin) Libraries(ctx context.Context) ([]media.Library, error) {
@@ -215,7 +211,7 @@ func (o openJellyfin) Shows(ctx context.Context, libraryKey string) ([]media.Sho
 	return shows, o.recordAndConvertError(ctx, err)
 }
 
-// recordAndConvertError records whether the server accepted the sign-in, which a read that failed for another reason doesn't show.
+// A read that failed for another reason doesn't show whether the sign-in was accepted.
 func (o openJellyfin) recordAndConvertError(ctx context.Context, readErr error) error {
 	rejected := errors.Is(readErr, jellyfin.ErrSignInRejected)
 	if readErr != nil && !rejected {
