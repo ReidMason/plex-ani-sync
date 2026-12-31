@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/Items",
+    "query": {
+      "userId": "00000000000000000000000000000002",
+      "ids": "00000000000000000000000000000104",
+      "fields": "ProviderIds",
+      "enableUserData": "true"
+    }
+  },
+  "status": 200,
+  "contentType": "application/json; charset=utf-8",
+  "body": {
+    "Items": [
+      {
+        "Name": "The Land Where Souls Rest",
+        "ServerId": "00000000000000000000000000000001",
+        "Id": "00000000000000000000000000000104",
+        "ProductionYear": 2023,
+        "IndexNumber": 4,
+        "ParentIndexNumber": 1,
+        "ProviderIds": {
+          "Imdb": "tt29277817",
+          "Tmdb": "4698539",
+          "Tvdb": "9993739"
+        },
+        "IsFolder": false,
+        "Type": "Episode",
+        "UserData": {
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 0,
+          "IsFavorite": false,
+          "Played": false,
+          "ItemId": "00000000000000000000000000000104"
+        },
+        "SeriesName": "Frieren: Beyond Journey's End",
+        "SeriesId": "00000000000000000000000000000008",
+        "SeasonId": "0000000000000000000000000000000d",
+        "SeasonName": "Season 1",
+        "LocationType": "FileSystem"
+      }
+    ],
+    "TotalRecordCount": 1,
+    "StartIndex": 0
+  }
+}
