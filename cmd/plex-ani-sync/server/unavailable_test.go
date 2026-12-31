@@ -2,13 +2,17 @@ package server_test
 
 import (
 	"bytes"
+	"context"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/ReidMason/plex-ani-sync/internal/adapters/http/anilisttest"
 	"github.com/ReidMason/plex-ani-sync/internal/adapters/http/plexservertest"
+	"github.com/ReidMason/plex-ani-sync/internal/adapters/postgres"
+	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
 
 func addPlayedShow(srv *plexservertest.Server, title, guid string, daysAgo int) {
@@ -226,6 +230,77 @@ func TestALibraryRemovedFromAHealthyMediaSourceDoesNotMakeItUnavailable(t *testi
 	}
 }
 
+func TestOnlyTheUnavailableMediaSourceIsNamedWhenAnotherHadItsLibraryRemoved(t *testing.T) {
+	t.Parallel()
+	p, b, trimmed, failing := readableAndFailing(t)
+	trimmed.AddLibrary("3", "show", "More Anime")
+	b.selectAnimeLibraries(b.mediaSources()[0].ID, []string{"2", "3"})
+	linkedToList(p, b)
+	trimmed.RemoveLibrary("3")
+	failing.SetDown(true)
+
+	status, plan := b.syncNow()
+
+	if status != http.StatusOK || len(plan.Changes) != 1 || plan.change(10) == nil {
+		t.Errorf("status %d changes %+v, want only the current Show", status, plan.Changes)
+	}
+	if plan.skipped("Stalled") == nil || plan.skipped("Abandoned") == nil {
+		t.Errorf("skipped %+v, want paused and dropped held back", plan.Skipped)
+	}
+	assertUnavailable(t, plan.Unavailable, failing.URL)
+}
+
+func TestHoldingBackUsesAnEpisodeCountFirstFetchedDuringTheSync(t *testing.T) {
+	t.Parallel()
+	p, b, readable, failing := readableAndFailing(t)
+	addEpisodes(readable, "Stalled", 1, 3, 3, nil)
+	p.anilist.Set(anilisttest.Media{ID: 20, Episodes: ptr(3), Title: anilisttest.Title{Romaji: "Stalled"}})
+	p.anilist.Set(anilisttest.Media{ID: 30, Episodes: ptr(2), Title: anilisttest.Title{Romaji: "Abandoned"}})
+	linkedToList(p, b)
+	failing.SetDown(true)
+
+	_, plan := b.syncNow()
+
+	if got := plan.change(30); got == nil || got.Proposed != (planState{"COMPLETED", 2}) {
+		t.Errorf("a finished Show: %+v, want it completed rather than held back", got)
+	}
+	if got := plan.skipped("Stalled"); plan.change(20) != nil || got == nil || got.Reason != "Would be marked paused, held back until every media source can be read" {
+		t.Errorf("an unfinished Show: change %+v skipped %+v, want it held back", plan.change(20), got)
+	}
+}
+
+func TestASyncCancelledWhileReadingAMediaSourceKeepsTheLastGoodPlan(t *testing.T) {
+	t.Parallel()
+	captured, logs := withCapturedLogs()
+	p, b, first, second := readableAndFailing(t, captured)
+	linkedToList(p, b)
+	b.syncNow()
+	_, good := b.storedPlan()
+	stream := b.activityStream()
+	firstArrived, releaseFirst := first.HoldRequests()
+	defer releaseFirst()
+	secondArrived, releaseSecond := second.HoldRequests()
+	defer releaseSecond()
+
+	cancelled := b.syncNowInBackground(context.Background())
+	<-firstArrived
+	<-secondArrived
+	p.stop()
+	status := <-cancelled
+
+	restarted := startApp(t, restartOf(p))
+	_, stored := restarted.signedIn("sub-alice", "Alice").storedPlan()
+	if e := lastEventOfRun(stream); status == http.StatusOK || e.Type != "failed" {
+		t.Errorf("status %d event %+v, want the run to fail", status, e)
+	}
+	if strings.Contains(logs.String(), "media source unavailable") {
+		t.Error("a cancelled read was reported as an Unavailable Media Source")
+	}
+	if !stored.ComputedAt.Equal(good.ComputedAt) || stored.Outcome != "succeeded" || len(stored.Changes) != 4 || len(stored.Unavailable) != 0 {
+		t.Errorf("stored %+v, want %+v", stored, good)
+	}
+}
+
 func TestUnavailableMediaSourcesAreKeptWithTheStoredPlanAndReportedWhenTheRunFinishes(t *testing.T) {
 	t.Parallel()
 	p, b, _, failing := readableAndFailing(t)
@@ -249,15 +324,34 @@ func TestUnavailableMediaSourcesAreKeptWithTheStoredPlanAndReportedWhenTheRunFin
 
 func TestAPlanStoredBeforeUnavailableMediaSourcesWereRecordedStillLoads(t *testing.T) {
 	t.Parallel()
-	p, b, _, _ := readableAndFailing(t)
-	linkedToList(p, b)
-	b.syncNow()
-	p.execSQL(t, "UPDATE sync_plans SET plan = plan - 'unavailableMediaSources'")
+	p := startApp(t)
+	b := p.signedIn("sub-alice", "Alice")
+	p.storePlan(t, "sub-alice", `{"changes":[{"anilistId":10,"title":"Current","seasons":[1],"runs":[{"season":1,"first":1,"last":2,"partial":false}],"current":null,"proposed":{"status":"CURRENT","progress":2},"reason":"Not on your AniList list; 2 episodes watched"}],"skipped":[]}`)
 
 	status, stored := b.storedPlan()
 
-	if status != http.StatusOK || len(stored.Changes) != 4 || stored.Unavailable == nil || len(stored.Unavailable) != 0 {
+	if got := stored.change(10); status != http.StatusOK || got == nil || got.Proposed != (planState{"CURRENT", 2}) {
 		t.Errorf("status %d stored %+v", status, stored)
+	}
+	if stored.Unavailable == nil || len(stored.Unavailable) != 0 {
+		t.Errorf("unavailable %+v, want an empty list", stored.Unavailable)
+	}
+}
+
+func (p *app) storePlan(t *testing.T, subject, plan string) {
+	t.Helper()
+	ctx := context.Background()
+	db, err := postgres.Open(ctx, p.dbURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	userID, err := db.UpsertUser(ctx, p.provider.URL, subject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpsertSyncPlan(ctx, store.NewSyncPlan{UserID: userID, Plan: []byte(plan), ComputedAt: p.clock.Now(), Trigger: "manual", Outcome: "succeeded", Mode: "dry_run"}); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -328,6 +422,31 @@ func TestAnApplyRunMissingAMediaSourceWritesOnlyWhatWasNotHeldBackAndIsNotRetrie
 	}
 	if p.anilist.Writes() != 1 || !later.ComputedAt.Equal(stored.ComputedAt) {
 		t.Errorf("writes %d, recomputed at %v after %v", p.anilist.Writes(), later.ComputedAt, stored.ComputedAt)
+	}
+}
+
+func TestAScheduledSyncWithEveryMediaSourceUnavailableKeepsThePlanAndRetriesHourly(t *testing.T) {
+	t.Parallel()
+	p, b, first, second := readableAndFailing(t)
+	linkedToList(p, b)
+	b.syncNow()
+	_, good := b.storedPlan()
+	first.SetDown(true)
+	second.SetDown(true)
+	b.setSchedule(true, "dry_run")
+
+	p.advance(24 * time.Hour)
+	failed := b.awaitPlan(func(s storedSyncPlan) bool { return s.Outcome == "failed" })
+	first.SetDown(false)
+	second.SetDown(false)
+	p.advance(time.Hour)
+	recovered := b.awaitPlan(func(s storedSyncPlan) bool { return s.Outcome == "succeeded" })
+
+	if !failed.ComputedAt.Equal(good.ComputedAt) || len(failed.Changes) != 4 || len(failed.Unavailable) != 0 {
+		t.Errorf("failed %+v, want the plan from %v kept", failed, good.ComputedAt)
+	}
+	if recovered.Trigger != "scheduled" || !recovered.ComputedAt.After(good.ComputedAt) || len(recovered.Unavailable) != 0 {
+		t.Errorf("recovered %+v", recovered)
 	}
 }
 

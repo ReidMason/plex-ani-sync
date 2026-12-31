@@ -20,6 +20,8 @@ type Server struct {
 	down      bool
 	failing   map[string]bool
 	garbled   bool
+	hold      chan struct{}
+	arrived   chan struct{}
 	requests  int
 	libraries []library
 	episodes  map[string][]episode
@@ -74,11 +76,25 @@ func (s *Server) Garble() {
 	s.garbled = true
 }
 
-func (s *Server) dropWhileDown(next http.Handler) http.Handler {
+// HoldRequests makes requests block once they arrive, until release is called; arrived receives one value per held request.
+func (s *Server) HoldRequests() (arrived <-chan struct{}, release func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.hold = make(chan struct{})
+	s.arrived = make(chan struct{}, 16)
+	hold := s.hold
+	return s.arrived, sync.OnceFunc(func() { close(hold) })
+}
+
+func (s *Server) misbehave(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
-		down, garbled := s.down, s.garbled
+		down, garbled, hold, arrived := s.down, s.garbled, s.hold, s.arrived
 		s.mu.Unlock()
+		if hold != nil {
+			arrived <- struct{}{}
+			<-hold
+		}
 		if down {
 			panic(http.ErrAbortHandler)
 		}
@@ -195,7 +211,7 @@ func New(t *testing.T) *Server {
 	mux.HandleFunc("GET /library/sections", s.sections)
 	mux.HandleFunc("GET /library/sections/{key}/allLeaves", s.allLeaves)
 	mux.HandleFunc("GET /library/sections/{key}/all", s.shows)
-	srv := httptest.NewServer(s.dropWhileDown(mux))
+	srv := httptest.NewServer(s.misbehave(mux))
 	t.Cleanup(srv.Close)
 	s.close = srv.Close
 	s.URL = srv.URL
