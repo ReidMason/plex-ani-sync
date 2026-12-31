@@ -98,10 +98,24 @@ describe("choosing Anime Libraries", () => {
 describe("adding a Jellyfin server", () => {
   const jellyfin = { id: 2, url: "http://den:8096/jellyfin", kind: "jellyfin", needsSignIn: false };
 
-  const fillIn = async (user: Awaited<ReturnType<typeof renderApp>>["user"]) => {
+  const quickConnectPath = "/api/media-sources/jellyfin/quick-connect";
+  const plexOnly = [source(1, "http://attic:32400", false)];
+  const checks = (quickConnectEnabled: boolean) => ({
+    ...routes,
+    "GET /api/media-sources": plexOnly,
+    "POST /api/media-sources/jellyfin/check": { quickConnectEnabled },
+  });
+
+  type User = Awaited<ReturnType<typeof renderApp>>["user"];
+
+  const enterAddress = async (user: User) => {
     await user.click(await screen.findByRole("radio", { name: "Jellyfin" }));
     await user.type(screen.getByLabelText("Jellyfin server address"), "den:8096/jellyfin");
-    await user.type(screen.getByLabelText("Username"), "reid");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+  };
+
+  const enterPassword = async (user: User) => {
+    await user.type(await screen.findByLabelText("Username"), "reid");
     await user.type(screen.getByLabelText("Password"), "hunter2");
     await user.click(screen.getByRole("button", { name: "Add server" }));
   };
@@ -110,8 +124,8 @@ describe("adding a Jellyfin server", () => {
     let added = false;
     const { api, user } = await renderApp(
       {
-        ...routes,
-        "GET /api/media-sources": () => (added ? [source(1, "http://attic:32400", false), jellyfin] : [source(1, "http://attic:32400", false)]),
+        ...checks(false),
+        "GET /api/media-sources": () => (added ? [...plexOnly, jellyfin] : plexOnly),
         "POST /api/media-sources/jellyfin": () => {
           added = true;
           return { status: 201, body: jellyfin };
@@ -120,7 +134,8 @@ describe("adding a Jellyfin server", () => {
       "/media-sources",
     );
 
-    await fillIn(user);
+    await enterAddress(user);
+    await enterPassword(user);
 
     expect((await rowOf("http://den:8096/jellyfin")).getByText("Jellyfin")).toBeVisible();
     expect((await rowOf("http://attic:32400")).getByText("Plex")).toBeVisible();
@@ -129,7 +144,126 @@ describe("adding a Jellyfin server", () => {
       username: "reid",
       password: "hunter2",
     });
-    expect(screen.getByLabelText("Password")).toHaveValue("");
+    expect(screen.getByLabelText("Jellyfin server address")).toHaveValue("");
+    expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
+  });
+
+  it("offers only the password when Quick Connect is disabled", async () => {
+    const { api, user } = await renderApp(checks(false), "/media-sources");
+
+    await enterAddress(user);
+
+    expect(await screen.findByLabelText("Password")).toBeVisible();
+    expect(screen.queryByText(/Quick Connect/)).not.toBeInTheDocument();
+    expect(api.requestsTo("POST", quickConnectPath)).toHaveLength(0);
+  });
+
+  it("shows a code first and adds the server once it is approved", async () => {
+    let approved = false;
+    const { api, user } = await renderApp(
+      {
+        ...checks(true),
+        "GET /api/media-sources": () => (approved ? [...plexOnly, jellyfin] : plexOnly),
+        [`POST ${quickConnectPath}`]: { code: "482913", request: "sealed" },
+        [`POST ${quickConnectPath}/poll`]: () => ({ status: 200, body: approved ? { status: "added", mediaSource: jellyfin } : { status: "pending" } }),
+      },
+      "/media-sources",
+    );
+
+    await enterAddress(user);
+    expect(await screen.findByText("482913")).toBeVisible();
+    expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
+    await waitFor(() => expect(api.requestsTo("POST", `${quickConnectPath}/poll`)).not.toHaveLength(0));
+    approved = true;
+
+    expect((await screen.findByText("http://den:8096/jellyfin", undefined, { timeout: 4000 })).closest("li")).toBeVisible();
+    expect(screen.queryByText("482913")).not.toBeInTheDocument();
+    expect(await api.requestsTo("POST", `${quickConnectPath}/poll`)[0].json()).toEqual({ url: "den:8096/jellyfin", request: "sealed" });
+  });
+
+  it("replaces an expired code with a new one", async () => {
+    let started = 0;
+    const { user } = await renderApp(
+      {
+        ...checks(true),
+        [`POST ${quickConnectPath}`]: () => {
+          started += 1;
+          return started === 1 ? { code: "111111", request: "first" } : { code: "222222", request: "second" };
+        },
+        [`POST ${quickConnectPath}/poll`]: async (request: Request) =>
+          (await request.json()).request === "first"
+            ? { status: 404, body: { error: "quick_connect_expired" } }
+            : { status: 200, body: { status: "pending" } },
+      },
+      "/media-sources",
+    );
+
+    await enterAddress(user);
+    expect(await screen.findByRole("alert")).toHaveTextContent("That code has expired");
+    expect(screen.queryByText("111111")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Get a new code" }));
+
+    expect(await screen.findByText("222222")).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  });
+
+  it("keeps the code and keeps checking while the server can't be reached", async () => {
+    let polls = 0;
+    const { user } = await renderApp(
+      {
+        ...checks(true),
+        [`POST ${quickConnectPath}`]: { code: "482913", request: "sealed" },
+        [`POST ${quickConnectPath}/poll`]: () => {
+          polls += 1;
+          return polls === 1 ? { status: 502, body: { error: "unreachable" } } : { status: 200, body: { status: "pending" } };
+        },
+      },
+      "/media-sources",
+    );
+
+    await enterAddress(user);
+
+    expect(await screen.findByText("Can't reach the server right now. Still trying")).toBeVisible();
+    expect(screen.getByText("482913")).toBeVisible();
+    expect(await screen.findByText("Waiting for approval", undefined, { timeout: 4000 })).toBeVisible();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("can switch from the code to a password and back", async () => {
+    const { user } = await renderApp(
+      {
+        ...checks(true),
+        [`POST ${quickConnectPath}`]: { code: "482913", request: "sealed" },
+        [`POST ${quickConnectPath}/poll`]: { status: 200, body: { status: "pending" } },
+      },
+      "/media-sources",
+    );
+    await enterAddress(user);
+
+    await user.click(await screen.findByRole("button", { name: "Use a password instead" }));
+    expect(screen.getByLabelText("Password")).toBeVisible();
+    expect(screen.queryByText("482913")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Use Quick Connect instead" }));
+    expect(await screen.findByText("482913")).toBeVisible();
+  });
+
+  it("drops the code when the address changes", async () => {
+    const { user } = await renderApp(
+      {
+        ...checks(true),
+        [`POST ${quickConnectPath}`]: { code: "482913", request: "sealed" },
+        [`POST ${quickConnectPath}/poll`]: { status: 200, body: { status: "pending" } },
+      },
+      "/media-sources",
+    );
+    await enterAddress(user);
+    await screen.findByText("482913");
+
+    await user.type(screen.getByLabelText("Jellyfin server address"), "2");
+
+    expect(screen.queryByText("482913")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
   });
 
   it.each([
@@ -138,23 +272,31 @@ describe("adding a Jellyfin server", () => {
     [422, "not_jellyfin_server", "That address answered, but not as a Jellyfin server. If it redirects, enter the address it leads to"],
     [422, "jellyfin_too_old", "That server is older than Jellyfin 12.0. Upgrade it, then try again"],
     [422, "jellyfin_setup_unfinished", "That Jellyfin server hasn't been set up yet. Finish its setup, then try again"],
-    [403, "wrong_credentials", "Jellyfin rejected that username or password"],
-    [403, "no_access", "Jellyfin refused that user. Check the user is enabled and allowed to connect from here"],
     [409, "already_added", "That server is already added"],
-  ])("explains a %i %s", async (status, error, message) => {
+  ])("explains a %i %s before asking for a sign-in", async (status, error, message) => {
     const { user } = await renderApp(
-      {
-        ...routes,
-        "GET /api/media-sources": [source(1, "http://attic:32400", false)],
-        "POST /api/media-sources/jellyfin": { status, body: { error } },
-      },
+      { ...checks(true), "POST /api/media-sources/jellyfin/check": { status, body: { error } } },
       "/media-sources",
     );
 
-    await fillIn(user);
+    await enterAddress(user);
 
     expect(await screen.findByRole("alert")).toHaveTextContent(message);
     expect(screen.getByLabelText("Jellyfin server address")).toHaveValue("den:8096/jellyfin");
+    expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [403, "wrong_credentials", "Jellyfin rejected that username or password"],
+    [403, "no_access", "Jellyfin refused that user. Check the user is enabled and allowed to connect from here"],
+  ])("explains a %i %s", async (status, error, message) => {
+    const { user } = await renderApp({ ...checks(false), "POST /api/media-sources/jellyfin": { status, body: { error } } }, "/media-sources");
+
+    await enterAddress(user);
+    await enterPassword(user);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(screen.getByLabelText("Username")).toHaveValue("reid");
   });
 
   it("is offered first without a Plex Account, and removes the server again", async () => {

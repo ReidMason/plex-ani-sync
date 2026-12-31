@@ -81,6 +81,8 @@ const addJellyfinErrors: Record<string, string> = {
   jellyfin_too_old: "That server is older than Jellyfin 12.0. Upgrade it, then try again",
   jellyfin_setup_unfinished: "That Jellyfin server hasn't been set up yet. Finish its setup, then try again",
   wrong_credentials: "Jellyfin rejected that username or password",
+  quick_connect_disabled: "Quick Connect is turned off on that server. Use a password instead",
+  quick_connect_expired: "That code has expired. Get a new one to try again",
   no_access: "Jellyfin refused that user. Check the user is enabled and allowed to connect from here",
   already_added: "That server is already added",
 };
@@ -153,6 +155,43 @@ export function addJellyfinServer(server: { url: string; username: string; passw
     failure: "Adding the server failed",
     explain: explainWith(addJellyfinErrors, "Adding the server failed"),
   });
+}
+
+export function checkJellyfinServer(url: string): Promise<{ quickConnectEnabled: boolean }> {
+  return requestJSON("/api/media-sources/jellyfin/check", {
+    method: "POST",
+    body: { url },
+    failure: "Checking the server failed",
+    explain: explainWith(addJellyfinErrors, "Checking the server failed"),
+  });
+}
+
+export function startQuickConnect(url: string): Promise<{ code: string; request: string }> {
+  return requestJSON("/api/media-sources/jellyfin/quick-connect", {
+    method: "POST",
+    body: { url },
+    failure: "Getting a code failed",
+    explain: explainWith(addJellyfinErrors, "Getting a code failed"),
+  });
+}
+
+class TemporarilyUnreachable extends Error {}
+
+export async function pollQuickConnect(url: string, request: string, signal: AbortSignal): Promise<"pending" | "added" | "unreachable"> {
+  const failure = "Checking the code failed";
+  try {
+    const body = await requestJSON<{ status: "pending" | "added" }>("/api/media-sources/jellyfin/quick-connect/poll", {
+      method: "POST",
+      body: { url, request },
+      signal,
+      failure,
+      explain: async (res) => ([502, 503, 504].includes(res.status) ? new TemporarilyUnreachable() : explainWith(addJellyfinErrors, failure)(res)),
+    });
+    return body.status;
+  } catch (err) {
+    if (err instanceof TemporarilyUnreachable || err instanceof TypeError) return "unreachable";
+    throw err;
+  }
 }
 
 export function createPin(): Promise<Pin> {

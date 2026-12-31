@@ -50,14 +50,34 @@ func (s *Service) checkNewJellyfin(ctx context.Context, userID int64, rawURL str
 	return serverURL, s.jellyfin.client.CheckServer(ctx, serverURL)
 }
 
-// saveJellyfin signs out again when the Media Source can't be saved, so no unused sign-in is left on the server.
+// saveJellyfin signs out again when the Media Source can't be saved, so no unused sign-in is left on the server. Saving the same sign-in twice returns the source it already has.
 func (s *Service) saveJellyfin(ctx context.Context, userID int64, serverURL string, signIn jellyfin.SignIn) (MediaSource, error) {
 	src, err := s.insertJellyfin(ctx, userID, serverURL, signIn)
+	if errors.Is(err, ErrAlreadyAdded) {
+		src, err = s.sourceSignedInWith(ctx, userID, serverURL, signIn.DeviceID)
+	}
 	if err != nil {
 		s.jellyfin.revoke(context.WithoutCancel(ctx), serverURL, signIn)
 		return MediaSource{}, err
 	}
 	return MediaSource{ID: src.ID, URL: src.URL, Kind: Kind(src.Kind)}, nil
+}
+
+// sourceSignedInWith returns ErrAlreadyAdded when the server's Media Source uses another sign-in.
+func (s *Service) sourceSignedInWith(ctx context.Context, userID int64, serverURL, deviceID string) (store.MediaSource, error) {
+	sources, err := s.db.ListMediaSources(ctx, userID)
+	if err != nil {
+		return store.MediaSource{}, err
+	}
+	i := slices.IndexFunc(sources, func(src store.MediaSource) bool { return src.URL == serverURL })
+	if i < 0 {
+		return store.MediaSource{}, ErrAlreadyAdded
+	}
+	saved, err := s.db.JellyfinSignIn(ctx, sources[i].ID)
+	if errors.Is(err, store.ErrNotFound) || err == nil && saved.DeviceID != deviceID {
+		return store.MediaSource{}, ErrAlreadyAdded
+	}
+	return sources[i], err
 }
 
 func (s *Service) insertJellyfin(ctx context.Context, userID int64, serverURL string, signIn jellyfin.SignIn) (src store.MediaSource, err error) {

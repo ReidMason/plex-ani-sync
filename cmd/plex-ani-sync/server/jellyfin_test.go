@@ -3,6 +3,7 @@ package server_test
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -14,10 +15,10 @@ import (
 
 const jellyfinPassword = "correct-horse-battery"
 
-func (b *browser) addJellyfin(serverURL, username, password string) (int, mediaSource, mediaError) {
+func (b *browser) postJSON(path string, body any) (int, []byte) {
 	b.t.Helper()
-	payload, _ := json.Marshal(map[string]string{"url": serverURL, "username": username, "password": password})
-	req, _ := http.NewRequest(http.MethodPost, b.app.URL+"/api/media-sources/jellyfin", bytes.NewReader(payload))
+	payload, _ := json.Marshal(body)
+	req, _ := http.NewRequest(http.MethodPost, b.app.URL+path, bytes.NewReader(payload))
 	req.Header.Set("Content-Type", "application/json")
 	for _, c := range b.cookies {
 		req.AddCookie(c)
@@ -27,13 +28,18 @@ func (b *browser) addJellyfin(serverURL, username, password string) (int, mediaS
 		b.t.Fatal(err)
 	}
 	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, raw
+}
+
+func (b *browser) addJellyfin(serverURL, username, password string) (int, mediaSource, mediaError) {
+	b.t.Helper()
+	status, raw := b.postJSON("/api/media-sources/jellyfin", map[string]string{"url": serverURL, "username": username, "password": password})
 	var src mediaSource
 	var e mediaError
-	raw := new(bytes.Buffer)
-	_, _ = raw.ReadFrom(resp.Body)
-	_ = json.Unmarshal(raw.Bytes(), &src)
-	_ = json.Unmarshal(raw.Bytes(), &e)
-	return resp.StatusCode, src, e
+	_ = json.Unmarshal(raw, &src)
+	_ = json.Unmarshal(raw, &e)
+	return status, src, e
 }
 
 func (b *browser) mustAddJellyfin(srv *jellyfinservertest.Server) mediaSource {

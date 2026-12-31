@@ -2,6 +2,7 @@ package httpadapter_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -36,6 +37,14 @@ type jellyfinRecording struct {
 	Body        json.RawMessage `json:"body"`
 }
 
+func (r jellyfinRecording) uri() string {
+	query := url.Values{}
+	for name, value := range r.Request.Query {
+		query.Set(name, value)
+	}
+	return (&url.URL{Path: r.Request.Path, RawQuery: query.Encode()}).RequestURI()
+}
+
 func jellyfinRecordingOf(t *testing.T, name string) jellyfinRecording {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join("testdata", "jellyfin", name+".json"))
@@ -63,7 +72,7 @@ func replayJellyfin(t *testing.T, name string) (serverURL string, authorization 
 	authorization = &[]string{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
-		if r.Method != rec.Request.Method || r.URL.RequestURI() != rec.Request.Path || !sameJSON(body, rec.Request.Body) {
+		if r.Method != rec.Request.Method || r.URL.RequestURI() != rec.uri() || !sameJSON(body, rec.Request.Body) {
 			t.Errorf("request %s %s doesn't match recording %s", r.Method, r.URL, name)
 		}
 		*authorization = append(*authorization, r.Header.Get("Authorization"))
@@ -74,7 +83,7 @@ func replayJellyfin(t *testing.T, name string) (serverURL string, authorization 
 		var text string
 		switch {
 		case string(rec.Body) == "null":
-		case json.Unmarshal(rec.Body, &text) == nil:
+		case !strings.HasPrefix(rec.ContentType, "application/json") && json.Unmarshal(rec.Body, &text) == nil:
 			_, _ = io.WriteString(w, text)
 		default:
 			_, _ = w.Write(rec.Body)
@@ -129,6 +138,120 @@ func TestJellyfinSignOutMatchesTheRecording(t *testing.T) {
 	const header = `MediaBrowser Client="Plex Ani Sync", Device="Server", DeviceId="device-1", Version="1.2.3", Token="tok"`
 	if err != nil || len(*authorization) != 1 || (*authorization)[0] != header {
 		t.Errorf("authorization = %q, err = %v", *authorization, err)
+	}
+}
+
+const (
+	pendingSecret = "fake-quick-connect-secret-3"
+	expiredSecret = "fake-quick-connect-secret-2"
+	unknownSecret = "fake-quick-connect-secret-1"
+)
+
+func TestJellyfinReportsTheRecordedQuickConnectAvailability(t *testing.T) {
+	t.Parallel()
+	url, _ := replayJellyfin(t, "quick_connect_enabled")
+
+	if enabled, err := httpadapter.NewJellyfinServer("1.2.3").QuickConnectEnabled(context.Background(), url); err != nil || !enabled {
+		t.Errorf("enabled = %v, err = %v", enabled, err)
+	}
+	if enabled, err := httpadapter.NewJellyfinServer("1.2.3").QuickConnectEnabled(context.Background(), jellyfinAnswering(t, 200, "false")); err != nil || enabled {
+		t.Errorf("when off: enabled = %v, err = %v", enabled, err)
+	}
+}
+
+func TestJellyfinQuickConnectStartMatchesTheRecording(t *testing.T) {
+	t.Parallel()
+	url, authorization := replayJellyfin(t, "quick_connect_start")
+
+	got, err := httpadapter.NewJellyfinServer("1.2.3").StartQuickConnect(context.Background(), url, "device-1")
+
+	if want := (jellyfin.QuickConnect{Code: "123456", Secret: pendingSecret}); err != nil || got != want {
+		t.Errorf("got %+v, %v", got, err)
+	}
+	const header = `MediaBrowser Client="Plex Ani Sync", Device="Server", DeviceId="device-1", Version="1.2.3"`
+	if len(*authorization) != 1 || (*authorization)[0] != header {
+		t.Errorf("authorization = %q", *authorization)
+	}
+}
+
+func TestJellyfinQuickConnectPollingMatchesTheRecordings(t *testing.T) {
+	t.Parallel()
+	for recording, c := range map[string]struct {
+		secret   string
+		approved bool
+		err      error
+	}{
+		"quick_connect_pending":        {pendingSecret, false, nil},
+		"quick_connect_approved":       {pendingSecret, true, nil},
+		"quick_connect_expired":        {expiredSecret, false, jellyfin.ErrQuickConnectExpired},
+		"quick_connect_unknown_secret": {unknownSecret, false, jellyfin.ErrQuickConnectExpired},
+	} {
+		url, _ := replayJellyfin(t, recording)
+		approved, err := httpadapter.NewJellyfinServer("1.2.3").QuickConnectApproved(context.Background(), url, c.secret)
+		if approved != c.approved || !errors.Is(err, c.err) {
+			t.Errorf("%s: approved = %v, err = %v", recording, approved, err)
+		}
+	}
+}
+
+func TestJellyfinQuickConnectExchangeMatchesTheRecordings(t *testing.T) {
+	t.Parallel()
+	signIn := jellyfin.SignIn{Token: "fake-access-token-2", UserID: "00000000000000000000000000000002", DeviceID: "device-1"}
+	for recording, c := range map[string]struct {
+		secret string
+		want   jellyfin.SignIn
+		err    error
+	}{
+		"quick_connect_exchange":           {pendingSecret, signIn, nil},
+		"quick_connect_exchange_again":     {pendingSecret, signIn, nil},
+		"quick_connect_exchange_too_early": {pendingSecret, jellyfin.SignIn{}, jellyfin.ErrQuickConnectExpired},
+		"quick_connect_exchange_expired":   {expiredSecret, jellyfin.SignIn{}, jellyfin.ErrQuickConnectExpired},
+	} {
+		url, authorization := replayJellyfin(t, recording)
+		got, err := httpadapter.NewJellyfinServer("1.2.3").SignInWithQuickConnect(context.Background(), url, "device-1", c.secret)
+		if got != c.want || !errors.Is(err, c.err) {
+			t.Errorf("%s: got %+v, err = %v", recording, got, err)
+		}
+		if len(*authorization) != 1 || !strings.Contains((*authorization)[0], `DeviceId="device-1"`) {
+			t.Errorf("%s: authorization = %q", recording, *authorization)
+		}
+	}
+}
+
+func TestJellyfinQuickConnectFailuresBeyondTheRecordings(t *testing.T) {
+	t.Parallel()
+	c := httpadapter.NewJellyfinServer("1.2.3")
+	start := func(url string) error {
+		_, err := c.StartQuickConnect(context.Background(), url, "device-1")
+		return err
+	}
+	poll := func(url string) error {
+		_, err := c.QuickConnectApproved(context.Background(), url, pendingSecret)
+		return err
+	}
+	exchange := func(url string) error {
+		_, err := c.SignInWithQuickConnect(context.Background(), url, "device-1", pendingSecret)
+		return err
+	}
+	for name, tc := range map[string]struct {
+		call   func(string) error
+		status int
+		body   string
+		want   error
+	}{
+		"start when turned off":                   {start, 401, "", jellyfin.ErrQuickConnectDisabled},
+		"start without a secret":                  {start, 200, `{"Code":"123456"}`, jellyfin.ErrNotJellyfin},
+		"poll during a server error":              {poll, 500, "Error processing request.", media.ErrUnreachable},
+		"poll while rate limited":                 {poll, 429, "", media.ErrUnreachable},
+		"poll while a proxy has lost its server":  {poll, 404, "404 page not found", media.ErrUnreachable},
+		"poll answered by something else":         {poll, 200, "<html>", jellyfin.ErrNotJellyfin},
+		"exchange during a server error":          {exchange, 500, "", media.ErrUnreachable},
+		"exchange for a user who may not sign in": {exchange, 403, "", media.ErrNoAccess},
+		"exchange that returns no token":          {exchange, 200, `{"User":{"Id":"1"}}`, jellyfin.ErrNotJellyfin},
+	} {
+		if err := tc.call(jellyfinAnswering(t, tc.status, tc.body)); !errors.Is(err, tc.want) {
+			t.Errorf("%s: err = %v, want %v", name, err, tc.want)
+		}
 	}
 }
 
@@ -276,7 +399,11 @@ func TestTheFakeJellyfinAnswersLikeTheRecordings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, step := range []struct{ recording, token string }{
+	var code, secret string
+	for _, step := range []struct {
+		recording, token string
+		before           func()
+	}{
 		{recording: "public_info"},
 		{recording: "sign_in_password"},
 		{recording: "sign_in_wrong_password"},
@@ -285,16 +412,25 @@ func TestTheFakeJellyfinAnswersLikeTheRecordings(t *testing.T) {
 		{recording: "episodes_1", token: signIn.Token},
 		{recording: "revoked_token_libraries", token: "revoked"},
 		{recording: "sign_out", token: signIn.Token},
+		{recording: "quick_connect_enabled"},
+		{recording: "quick_connect_start"},
+		{recording: "quick_connect_pending"},
+		{recording: "quick_connect_exchange_too_early"},
+		{recording: "quick_connect_approved", before: func() { fake.Approve(code, "test-user") }},
+		{recording: "quick_connect_exchange"},
+		{recording: "quick_connect_exchange_again"},
+		{recording: "quick_connect_unknown_secret"},
+		{recording: "quick_connect_expired", before: fake.ExpireCodes},
+		{recording: "quick_connect_exchange_expired"},
 	} {
+		if step.before != nil {
+			step.before()
+		}
 		rec := jellyfinRecordingOf(t, step.recording)
-		query := url.Values{}
-		for name, value := range rec.Request.Query {
-			query.Set(name, value)
-		}
-		if query.Has("userId") {
-			query.Set("userId", signIn.UserID)
-		}
-		req, _ := http.NewRequest(rec.Request.Method, fake.URL+rec.Request.Path+"?"+query.Encode(), bytes.NewReader(rec.Request.Body))
+		uri := strings.ReplaceAll(rec.uri(), pendingSecret, cmp.Or(secret, pendingSecret))
+		uri = strings.ReplaceAll(uri, recordedSignIn.UserID, signIn.UserID)
+		reqBody := bytes.ReplaceAll(rec.Request.Body, []byte(pendingSecret), []byte(cmp.Or(secret, pendingSecret)))
+		req, _ := http.NewRequest(rec.Request.Method, fake.URL+uri, bytes.NewReader(reqBody))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", `MediaBrowser Client="Test", Device="Test", DeviceId="device-2", Version="1", Token="`+step.token+`"`)
 		resp, err := http.DefaultClient.Do(req)
@@ -313,6 +449,10 @@ func TestTheFakeJellyfinAnswersLikeTheRecordings(t *testing.T) {
 			assertKnownFields(t, step.recording, got, want)
 			if a, b := itemCount(got), itemCount(want); a != b {
 				t.Errorf("%s: %d items, recorded %d", step.recording, a, b)
+			}
+			if step.recording == "quick_connect_start" {
+				started := got.(map[string]any)
+				code, secret = started["Code"].(string), started["Secret"].(string)
 			}
 		}
 	}

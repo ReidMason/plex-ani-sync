@@ -31,6 +31,8 @@ const (
 	codeJellyfinTooOld          errorCode = "jellyfin_too_old"
 	codeJellyfinSetupUnfinished errorCode = "jellyfin_setup_unfinished"
 	codeWrongCredentials        errorCode = "wrong_credentials"
+	codeQuickConnectDisabled    errorCode = "quick_connect_disabled"
+	codeQuickConnectExpired     errorCode = "quick_connect_expired"
 	codeNoAccess                errorCode = "no_access"
 	codeAlreadyAdded            errorCode = "already_added"
 	codeInvalidBody             errorCode = "invalid_body"
