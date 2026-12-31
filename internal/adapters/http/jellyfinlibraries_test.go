@@ -225,6 +225,9 @@ func numbersOf(episodes []media.Episode) string {
 	out := make([]string, len(episodes))
 	for i, e := range episodes {
 		out[i] = strconv.Itoa(e.Number)
+		if e.Unnumbered {
+			out[i] = "?"
+		}
 	}
 	return strings.Join(out, " ")
 }
@@ -241,9 +244,9 @@ func TestJellyfinCountsEachEpisodeAFileHoldsOnce(t *testing.T) {
 		"ending at a year":        {[]jellyfinItem{jellyfinEpisode(5, jellyfinItem{"IndexNumberEnd": 1999})}, "5"},
 		"ending at the limit":     {[]jellyfinItem{jellyfinEpisode(5, jellyfinItem{"IndexNumberEnd": 9223372036854775807})}, "5"},
 		"overlapping files":       {[]jellyfinItem{jellyfinEpisode(5, jellyfinItem{"IndexNumberEnd": 7}), jellyfinEpisode(6, nil), jellyfinEpisode(8, nil)}, "5 6 7 8"},
-		"without a season":        {[]jellyfinItem{jellyfinEpisode(5, jellyfinItem{"ParentIndexNumber": nil}), jellyfinEpisode(6, nil)}, "6"},
-		"without a number":        {[]jellyfinItem{jellyfinEpisode(5, jellyfinItem{"IndexNumber": nil}), jellyfinEpisode(6, nil)}, "6"},
-		"with a negative number":  {[]jellyfinItem{jellyfinEpisode(5, jellyfinItem{"IndexNumber": -5, "IndexNumberEnd": 5}), jellyfinEpisode(6, nil)}, "6"},
+		"without a number":        {[]jellyfinItem{jellyfinEpisode(5, jellyfinItem{"IndexNumber": nil}), jellyfinEpisode(6, nil)}, "? 6"},
+		"with a negative number":  {[]jellyfinItem{jellyfinEpisode(5, jellyfinItem{"IndexNumber": -5, "IndexNumberEnd": 5}), jellyfinEpisode(6, nil)}, "? 6"},
+		"several without numbers": {[]jellyfinItem{jellyfinEpisode(5, jellyfinItem{"IndexNumber": nil}), jellyfinEpisode(6, jellyfinItem{"IndexNumber": nil})}, "? ?"},
 		"without a show":          {[]jellyfinItem{jellyfinEpisode(5, jellyfinItem{"SeriesId": nil}), jellyfinEpisode(6, nil)}, "6"},
 		"virtual despite asking":  {[]jellyfinItem{jellyfinEpisode(5, jellyfinItem{"LocationType": "Virtual"}), jellyfinEpisode(6, nil)}, "6"},
 		"only ignored ones":       {[]jellyfinItem{jellyfinEpisode(5, jellyfinItem{"LocationType": "Virtual"})}, ""},
@@ -256,6 +259,31 @@ func TestJellyfinCountsEachEpisodeAFileHoldsOnce(t *testing.T) {
 				t.Errorf("got %q, %v, want %q", numbersOf(got), err, c.want)
 			}
 		})
+	}
+}
+
+func TestAJellyfinEpisodeWithoutASeasonIsASpecialWithoutANumber(t *testing.T) {
+	t.Parallel()
+	item := jellyfinEpisode(5, jellyfinItem{"ParentIndexNumber": nil, "Name": "x", "ProviderIds": jellyfinItem{"Tvdb": "50"}})
+	url := jellyfinWithEpisodes(t, func(int, int) string { return jellyfinItems(1, item) })
+
+	got, err := httpadapter.NewJellyfinServer("1.2.3").Shows(context.Background(), url, recordedSignIn, "1")
+
+	copies := []media.Copy{{ItemID: "episode-5", ExternalIDs: media.ExternalIDs{TVDB: "50"}}}
+	want := []media.Show{{Title: "One Piece", Seasons: []media.Season{{Number: 0, Episodes: []media.Episode{{Copies: copies, Unnumbered: true, Title: "x"}}}}}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, %v, want %+v", got, err, want)
+	}
+}
+
+func TestAnUnnumberedEpisodeOfAShowJellyfinDoesNotKnowDoesNotHideTheOthers(t *testing.T) {
+	t.Parallel()
+	items := []jellyfinItem{jellyfinEpisode(1, nil), jellyfinEpisode(2, jellyfinItem{"SeriesId": "series-2", "IndexNumber": nil})}
+
+	got, err := jellyfinEpisodesRead(t, jellyfinWithEpisodes(t, func(int, int) string { return jellyfinItems(len(items), items...) }))
+
+	if err != nil || numbersOf(got) != "1" {
+		t.Errorf("got %q, %v, want only the known show", numbersOf(got), err)
 	}
 }
 

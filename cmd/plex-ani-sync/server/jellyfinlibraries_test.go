@@ -175,6 +175,27 @@ func TestJellyfinProgressCountsEveryEpisodeAFileHoldsAndNoneWithoutAFileOrNumber
 	}
 }
 
+func TestJellyfinShowsAndSeasonsWithOnlyUnnumberedEpisodesAreLeftOutOfMappings(t *testing.T) {
+	t.Parallel()
+	_, b, srv := jellyfinOnly(t)
+	addJellyfinEpisodes(srv, "Numbered", "1", 1, 1, nil)
+	for _, e := range []jellyfinservertest.Episode{
+		{Show: "Numbered", Season: 1, WithoutNumber: true},
+		{Show: "Numbered", Season: 2, WithoutNumber: true},
+		{Show: "Unnumbered", Season: 1, WithoutNumber: true},
+		{Show: "Without seasons", Number: 1, WithoutSeason: true},
+	} {
+		srv.AddEpisode(jellyfinAnime, e)
+	}
+	b.addJellyfinAnime(srv)
+
+	_, shows := b.anime()
+
+	if len(shows) != 1 || shows[0].Title != "Numbered" || len(shows[0].Seasons) != 1 || len(shows[0].Seasons[0].Episodes) != 1 {
+		t.Errorf("shows %+v, want only the numbered Episode", shows)
+	}
+}
+
 func TestEveryEpisodeOfALargeJellyfinLibraryIsRead(t *testing.T) {
 	t.Parallel()
 	p, b, srv := jellyfinOnly(t, withFourEntries)

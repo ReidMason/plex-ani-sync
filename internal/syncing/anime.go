@@ -136,7 +136,7 @@ func (sy *syncer) userShows(ctx context.Context, userID int64) (mediaRead, error
 	}
 	shows := []show{}
 	for _, read := range reads {
-		for _, s := range read.shows {
+		for _, s := range countedShows(read) {
 			shows = append(shows, newShow(read.source, s))
 		}
 	}

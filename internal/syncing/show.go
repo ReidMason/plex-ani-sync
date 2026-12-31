@@ -9,6 +9,7 @@ import (
 
 	"github.com/ReidMason/plex-ani-sync/internal/anilist"
 	"github.com/ReidMason/plex-ani-sync/internal/media"
+	"github.com/ReidMason/plex-ani-sync/internal/mediasource"
 	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
 
@@ -58,6 +59,28 @@ func newShow(source store.MediaSource, m media.Show) show {
 	for _, season := range m.Seasons {
 		if season.Number != specialsSeason {
 			out.seasons = append(out.seasons, season)
+		}
+	}
+	return out
+}
+
+// countedShows leaves out Jellyfin Episodes without a number, which can't be Mapped. Plex ones count as Episode 0.
+func countedShows(read sourceRead) []media.Show {
+	if mediasource.Kind(read.source.Kind) != mediasource.KindJellyfin {
+		return read.shows
+	}
+	var out []media.Show
+	for _, s := range read.shows {
+		var seasons []media.Season
+		for _, season := range s.Seasons {
+			numbered := slices.DeleteFunc(slices.Clone(season.Episodes), func(e media.Episode) bool { return e.Unnumbered })
+			if len(numbered) > 0 {
+				seasons = append(seasons, media.Season{Number: season.Number, Episodes: numbered})
+			}
+		}
+		if len(seasons) > 0 {
+			s.Seasons = seasons
+			out = append(out, s)
 		}
 	}
 	return out

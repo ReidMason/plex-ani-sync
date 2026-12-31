@@ -339,6 +339,35 @@ func TestEpisodesWithoutANumberAreMatchedOnlyByID(t *testing.T) {
 	plan.assertProposed(t, second.URL, "Frieren 1x?")
 }
 
+func TestJellyfinEpisodesWithoutANumberAreMirroredLikePlexOnes(t *testing.T) {
+	t.Parallel()
+	b, plex := animeSetup(t, startApp(t))
+	addEpisodes(plex, "Frieren", 1, 7, 7, playedWithGUIDs("tvdb://7"))
+	addEpisodes(plex, "Frieren", 1, 8, 8, playedWithGUIDs("tvdb://8", "tmdb://80"))
+	addEpisodes(plex, "Frieren", 1, 9, 9, withGUIDs("tvdb://9"))
+	selectFrierenOn(b, plex)
+	jellyfin := newJellyfinWithAnime(t)
+	jellyfin.SetProviderIDs(jellyfinAnime, "Frieren", map[string]string{"Tvdb": "77"})
+	for _, e := range []jellyfinservertest.Episode{
+		{ProviderIDs: map[string]string{"Tvdb": "7"}},
+		{ProviderIDs: map[string]string{"Tvdb": "8", "Tmdb": "81"}},
+		{ProviderIDs: map[string]string{"Tvdb": "9"}, PlayedBy: playedByAlice(1)},
+	} {
+		e.Show, e.Season, e.WithoutNumber, e.Title = "Frieren", 1, true, "x"
+		jellyfin.AddEpisode(jellyfinAnime, e)
+	}
+	b.addJellyfinAnime(jellyfin)
+	b.includeAllInMirror()
+
+	plan := b.mustMakeMirrorPlan()
+
+	plan.assertProposed(t, plex.URL, "Frieren 1x9")
+	plan.assertProposed(t, jellyfin.URL, "Frieren 1x?")
+	plan.assertSkipped(t, "Frieren 1x? on "+jellyfin.URL+": The TVDB, TMDB or IMDB IDs disagree with those on another server")
+	b.mustApplyMirrorPlan(plan.changesOn(jellyfin.URL)...).assertCounts(t, 1, 0, 0)
+	assertMarks(t, jellyfin, map[string][]string{jellyfinItem(0): {dateSent(1)}})
+}
+
 func TestUnmappedAndNeedsReviewShowsAndPartWatchedEpisodesAreProposedLikeAnyOther(t *testing.T) {
 	t.Parallel()
 	p := startApp(t, withFribb(frierenSeasonOne))
