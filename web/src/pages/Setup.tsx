@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 
 import { type MediaSource, type Me, plexInUse, useAniListStatus, useDiscoveredServers, useMediaSources } from "@/api";
 import { AddJellyfinServer } from "@/components/AddJellyfinServer";
@@ -11,56 +11,15 @@ import { LibraryPicker } from "@/components/LibraryPicker";
 import { MediaSourceKind, MediaSourceKindPicker } from "@/components/MediaSourceKind";
 import { PlexSignIn } from "@/components/PlexSignIn";
 import { ReSignInBanner } from "@/components/ReSignInBanner";
-import { Button, Card, CardContent, Heading, List, ListItem, ListItemBody, ListItemLeading, ListItemTrailing, Separator, StatusDot, Text } from "@reidmason/ui";
+import { StepCard, type StepCardProps } from "@/components/StepCard";
+import { Button, List, ListItem, ListItemBody, ListItemLeading, ListItemTrailing, StatusDot } from "@reidmason/ui";
 import { refreshAll } from "@/refresh";
 
-const stepCount = 3;
-
-function Progress({ current }: { current: number }) {
-  return (
-    <ol className="flex gap-1.5" aria-label="Setup progress">
-      {Array.from({ length: stepCount }, (_, i) => (
-        <li
-          key={i}
-          aria-current={i + 1 === current ? "step" : undefined}
-          className={`h-1 flex-1 rounded-full ${i + 1 <= current ? "bg-primary" : "bg-border"}`}
-        />
-      ))}
-    </ol>
-  );
-}
-
-function SetupFrame({
-  step,
-  title,
-  description,
-  footer,
-  children,
-}: {
-  step: number;
-  title: string;
-  description: string;
-  footer: ReactNode;
-  children: ReactNode;
-}) {
+function SetupFrame(props: Omit<StepCardProps, "progressLabel" | "stepCount">) {
   return (
     <main className="flex min-h-screen flex-col items-center justify-center gap-8 p-6">
       <Brand />
-      <Card className="w-full max-w-lg">
-        <CardContent className="flex flex-col gap-6">
-          <Progress current={step} />
-          <div className="flex flex-col gap-1">
-            <Text size="sm" tone="muted">
-              Step {step} of {stepCount}
-            </Text>
-            <Heading level={1}>{title}</Heading>
-            <Text tone="muted">{description}</Text>
-          </div>
-          {children}
-          <Separator />
-          <div className="flex items-center justify-between gap-3">{footer}</div>
-        </CardContent>
-      </Card>
+      <StepCard progressLabel="Setup progress" stepCount={3} {...props} />
     </main>
   );
 }

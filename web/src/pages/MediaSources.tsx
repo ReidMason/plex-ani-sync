@@ -1,86 +1,78 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { Link } from "@tanstack/react-router";
 
-import { type MediaSource, type MediaSourceStatus, type Me, plexInUse, removeMediaSource } from "@/api";
-import { AddJellyfinServer } from "@/components/AddJellyfinServer";
-import { AddServer } from "@/components/AddServer";
+import { type MediaSourceStatus, type Me, plexInUse, removeMediaSource } from "@/api";
 import { JellyfinSignInAgain } from "@/components/JellyfinSignInAgain";
 import { LibraryPicker } from "@/components/LibraryPicker";
-import { MediaSourceKind, MediaSourceKindPicker } from "@/components/MediaSourceKind";
-import { PlexSignIn } from "@/components/PlexSignIn";
+import { MediaSourceHeading } from "@/components/MediaSourceKind";
 import { ReSignInBanner } from "@/components/ReSignInBanner";
-import {
-  Alert,
-  Badge,
-  Button,
-  Card,
-  CardContent,
-  List,
-  ListItem,
-  ListItemBody,
-  ListItemLeading,
-  ListItemTrailing,
-  PageHeader,
-  StatusDot,
-} from "@reidmason/ui";
 import { refreshAll } from "@/refresh";
+import { Alert, Badge, Button, Card, CardContent, EmptyState, PageHeader } from "@reidmason/ui";
+
+function AddServerLink() {
+  return (
+    <Button asChild>
+      <Link to="/media-sources/add">Add a server</Link>
+    </Button>
+  );
+}
 
 export function MediaSources({ me, sources }: { me: Me; sources: MediaSourceStatus[] }) {
   const queryClient = useQueryClient();
-  const onChanged = () => refreshAll(queryClient);
-  const plex = plexInUse(me, sources);
-  const [kindToAdd, setKindToAdd] = useState<MediaSource["kind"]>(plex ? "plex" : "jellyfin");
-  const [addingAnother, setAddingAnother] = useState(false);
-  const showJellyfinForm = addingAnother || !sources.some((s) => s.kind === "jellyfin");
   const remove = useMutation({
     mutationFn: removeMediaSource,
-    onSuccess: onChanged,
+    onSuccess: () => refreshAll(queryClient),
   });
+  const empty = sources.length === 0;
 
   return (
     <>
-      <PageHeader title="Media sources" description="Servers your watch history is read from." />
-      <ReSignInBanner plex={plex} />
-      <List empty="No media sources yet.">
-        {sources.map((s) => (
-          <ListItem key={s.id} className="flex-wrap">
-            <ListItemLeading>
-              {s.needsSignIn ? <StatusDot variant="warning" aria-hidden /> : <StatusDot variant="success" role="img" aria-label="Connected" />}
-            </ListItemLeading>
-            <ListItemBody className="min-w-44 font-mono text-sm break-all">{s.url}</ListItemBody>
-            <ListItemTrailing>
-              <MediaSourceKind kind={s.kind} />
-              {s.needsSignIn && <Badge variant="warning">Needs sign-in</Badge>}
-              <Button variant="outline" size="sm" disabled={remove.isPending} onClick={() => remove.mutate(s.id)}>
-                Remove
-              </Button>
-            </ListItemTrailing>
-            <div className="basis-full pl-5">
-              {s.kind === "jellyfin" && s.needsSignIn ? <JellyfinSignInAgain mediaSourceId={s.id} /> : <LibraryPicker mediaSourceId={s.id} />}
-            </div>
-          </ListItem>
-        ))}
-      </List>
+      <PageHeader title="Media sources" description="Servers your watch history is read from." actions={!empty && <AddServerLink />} />
+      <ReSignInBanner plex={plexInUse(me, sources)} />
       {remove.isError && <Alert variant="destructive">{remove.error.message}</Alert>}
-      <Card>
-        <CardContent className="flex flex-col gap-6">
-          <MediaSourceKindPicker value={kindToAdd} onChange={setKindToAdd} />
-          {kindToAdd === "jellyfin" &&
-            (showJellyfinForm ? (
-              <AddJellyfinServer
-                onAdded={() => {
-                  setAddingAnother(false);
-                  onChanged();
-                }}
-              />
-            ) : (
-              <Button variant="ghost" size="sm" className="self-start text-muted-foreground" onClick={() => setAddingAnother(true)}>
-                Add another Jellyfin server
-              </Button>
-            ))}
-          {kindToAdd === "plex" && (plex ? <AddServer onAdded={onChanged} /> : <PlexSignIn onLinked={onChanged} />)}
-        </CardContent>
-      </Card>
+      {empty ? (
+        <EmptyState
+          headingLevel={2}
+          title="No media sources yet."
+          description="Add your Plex or Jellyfin server to start syncing what you watch."
+          action={<AddServerLink />}
+        />
+      ) : (
+        <ul className="grid items-start gap-4 lg:grid-cols-2">
+          {sources.map((s) => (
+            <ServerCard key={s.id} source={s} removing={remove.isPending} onRemove={() => remove.mutate(s.id)} />
+          ))}
+        </ul>
+      )}
     </>
+  );
+}
+
+function ServerCard({ source, removing, onRemove }: { source: MediaSourceStatus; removing: boolean; onRemove: () => void }) {
+  return (
+    <Card asChild>
+      <li>
+        <CardContent className="flex flex-col gap-5">
+          <MediaSourceHeading source={source} />
+          <div className="flex items-center justify-between gap-3">
+            {source.needsSignIn ? (
+              <Badge variant="warning">Needs sign-in</Badge>
+            ) : (
+              <Badge variant="success" dot>
+                Connected
+              </Badge>
+            )}
+            <Button variant="ghost" size="sm" className="text-muted-foreground" disabled={removing} onClick={onRemove}>
+              Remove
+            </Button>
+          </div>
+          {source.kind === "jellyfin" && source.needsSignIn ? (
+            <JellyfinSignInAgain mediaSourceId={source.id} />
+          ) : (
+            <LibraryPicker mediaSourceId={source.id} />
+          )}
+        </CardContent>
+      </li>
+    </Card>
   );
 }

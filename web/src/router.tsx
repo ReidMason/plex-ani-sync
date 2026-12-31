@@ -3,7 +3,9 @@ import { useEffect, useState } from "react";
 
 import { Unauthenticated, plexIsLinked, useMe, useMediaSources } from "@/api";
 import { AppShell } from "@/components/AppShell";
+import { type Kind, kindNames } from "@/components/MediaSourceKind";
 import { Spinner, Text } from "@reidmason/ui";
+import { ChooseKind, ConnectServer } from "@/pages/AddMediaSource";
 import { Anime } from "@/pages/Anime";
 import { AuditLog } from "@/pages/AuditLog";
 import { MediaSources } from "@/pages/MediaSources";
@@ -36,6 +38,13 @@ const rootRoute = createRootRoute({ component: Gate });
 const overviewRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: () => <Page page="overview" /> });
 const mappingsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/mappings", component: Anime });
 const mediaSourcesRoute = createRoute({ getParentRoute: () => rootRoute, path: "/media-sources", component: () => <Page page="media-sources" /> });
+const addMediaSourceRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/media-sources/add",
+  validateSearch: ({ kind }: Record<string, unknown>): { kind?: Kind } =>
+    typeof kind === "string" && kind in kindNames ? { kind: kind as Kind } : {},
+  component: AddMediaSource,
+});
 const setupConnectRoute = createRoute({ getParentRoute: () => rootRoute, path: "/setup/connect", component: () => <Page page="setup-connect" /> });
 const setupServersRoute = createRoute({ getParentRoute: () => rootRoute, path: "/setup/servers", component: () => <Page page="setup-servers" /> });
 const syncRoute = createRoute({ getParentRoute: () => rootRoute, path: "/sync", component: Sync });
@@ -44,7 +53,7 @@ const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/set
 const setupAniListRoute = createRoute({ getParentRoute: () => rootRoute, path: "/setup/anilist", component: SetupAniList });
 
 export const router = createRouter({
-  routeTree: rootRoute.addChildren([overviewRoute, mappingsRoute, syncRoute, auditRoute, mediaSourcesRoute, settingsRoute, setupConnectRoute, setupServersRoute, setupAniListRoute]),
+  routeTree: rootRoute.addChildren([overviewRoute, mappingsRoute, syncRoute, auditRoute, mediaSourcesRoute, addMediaSourceRoute, settingsRoute, setupConnectRoute, setupServersRoute, setupAniListRoute]),
 });
 
 declare module "@tanstack/react-router" {
@@ -74,7 +83,7 @@ function Gate() {
   const setupStep = connected ? "/setup/servers" : "/setup/connect";
   const inSetup = pathname.startsWith("/setup");
   const onAniListStep = connected && pathname === "/setup/anilist";
-  const mayStayWithoutSources = pathname === setupStep || pathname === "/media-sources";
+  const mayStayWithoutSources = pathname === setupStep || pathname.startsWith("/media-sources");
   if (sources.data.length === 0 ? !mayStayWithoutSources : inSetup && pathname !== setupStep && !onAniListStep) {
     return <Navigate to={setupStep} replace />;
   }
@@ -96,4 +105,12 @@ function Page({ page }: { page: PageName }) {
     case "setup-servers":
       return plexIsLinked(me) ? <SetupServers sources={sources} /> : <SetupAnimeLibraries me={me} sources={sources} />;
   }
+}
+
+function AddMediaSource() {
+  const { kind } = addMediaSourceRoute.useSearch();
+  const me = useMe().data;
+  const sources = useMediaSources(false).data;
+  if (!me || !sources) return null;
+  return kind ? <ConnectServer key={kind} kind={kind} me={me} sources={sources} /> : <ChooseKind />;
 }

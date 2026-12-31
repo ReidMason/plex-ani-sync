@@ -25,7 +25,7 @@ describe("media source status", () => {
     const cabin = await rowOf("http://cabin:32400");
     expect(attic.getByText("Needs sign-in")).toBeVisible();
     expect(cabin.queryByText("Needs sign-in")).not.toBeInTheDocument();
-    expect(cabin.getByRole("img", { name: "Connected" })).toBeInTheDocument();
+    expect(cabin.getByText("Connected")).toBeInTheDocument();
   });
 
   it("clears the status and keeps the Media Sources once signed in to Plex again", async () => {
@@ -52,8 +52,8 @@ describe("media source status", () => {
 
     await waitFor(() => expect(screen.queryByText("Needs sign-in")).not.toBeInTheDocument(), { timeout: 4000 });
     const attic = await rowOf("http://attic:32400");
-    expect(attic.getByRole("img", { name: "Connected" })).toBeInTheDocument();
-    expect(await attic.findByRole("checkbox", { name: "Anime" })).toBeChecked();
+    expect(attic.getByText("Connected")).toBeInTheDocument();
+    expect(await attic.findByRole("button", { name: "Anime" })).toHaveAttribute("aria-pressed", "true");
   });
 });
 
@@ -80,15 +80,15 @@ describe("choosing Anime Libraries", () => {
     );
     const row = await rowOf(den.url);
 
-    await user.click(await row.findByRole("checkbox", { name: "Anime" }));
+    await user.click(await row.findByRole("button", { name: "Anime" }));
 
     await waitFor(() => expect(api.requestsTo("GET", "/api/media-sources/2/libraries")).toHaveLength(2));
-    expect(row.getByRole("checkbox", { name: "Anime" })).toBeChecked();
-    expect(row.getByRole("checkbox", { name: "Shows" })).not.toBeChecked();
+    expect(row.getByRole("button", { name: "Anime" })).toHaveAttribute("aria-pressed", "true");
+    expect(row.getByRole("button", { name: "Shows" })).toHaveAttribute("aria-pressed", "false");
     expect(await api.requestsTo("PUT", "/api/media-sources/2/anime-libraries")[0].json()).toEqual({ keys: ["a"] });
   });
 
-  it("warns about a chosen Library that is gone until it is unticked", async () => {
+  it("warns about a chosen Library that is gone until it is deselected", async () => {
     let selected = ["a", "b"];
     const { api, user } = await renderApp(
       {
@@ -106,13 +106,13 @@ describe("choosing Anime Libraries", () => {
       "/media-sources",
     );
     const row = await rowOf(den.url);
-    expect(await row.findByText(/This library is no longer on the server/)).toBeVisible();
+    expect(await row.findByText(/Anime is no longer on the server/)).toBeVisible();
 
-    await user.click(row.getByRole("checkbox", { name: "Anime" }));
+    await user.click(row.getByRole("button", { name: "Anime" }));
 
-    await waitFor(() => expect(row.queryByRole("checkbox", { name: "Anime" })).not.toBeInTheDocument());
-    expect(row.queryByText(/This library is no longer on the server/)).not.toBeInTheDocument();
-    expect(row.getByRole("checkbox", { name: "Shows" })).toBeChecked();
+    await waitFor(() => expect(row.queryByRole("button", { name: "Anime" })).not.toBeInTheDocument());
+    expect(row.queryByText(/Anime is no longer on the server/)).not.toBeInTheDocument();
+    expect(row.getByRole("button", { name: "Shows" })).toHaveAttribute("aria-pressed", "true");
     expect(await api.requestsTo("PUT", "/api/media-sources/2/anime-libraries")[0].json()).toEqual({ keys: ["b"] });
   });
 
@@ -137,8 +137,8 @@ describe("adding a Jellyfin server", () => {
   type User = Awaited<ReturnType<typeof renderApp>>["user"];
 
   const enterAddress = async (user: User) => {
-    await user.click(await screen.findByRole("radio", { name: "Jellyfin" }));
-    await user.type(screen.getByLabelText("Jellyfin server address"), "den:8096/jellyfin");
+    await user.click(await screen.findByRole("link", { name: "Jellyfin" }));
+    await user.type(await screen.findByLabelText("Jellyfin server address"), "den:8096/jellyfin");
     await user.click(screen.getByRole("button", { name: "Continue" }));
   };
 
@@ -148,39 +148,42 @@ describe("adding a Jellyfin server", () => {
     await user.click(screen.getByRole("button", { name: "Add server" }));
   };
 
-  it("lists it as Jellyfin beside a Plex server and forgets the password", async () => {
+  it("asks which of its Libraries are anime, then lists it beside the Plex server", async () => {
     let added = false;
     const { api, user } = await renderApp(
       {
         ...checks(false),
         "GET /api/media-sources": () => (added ? [...plexOnly, jellyfin] : plexOnly),
+        "GET /api/media-sources/2/libraries": [{ key: "b", title: "Shows", selected: false, missing: false }],
         "POST /api/media-sources/jellyfin": () => {
           added = true;
           return { status: 201, body: jellyfin };
         },
       },
-      "/media-sources",
+      "/media-sources/add",
     );
 
     await enterAddress(user);
     await enterPassword(user);
 
-    expect((await rowOf("http://den:8096/jellyfin")).getByText("Jellyfin")).toBeVisible();
-    expect((await rowOf("http://attic:32400")).getByText("Plex")).toBeVisible();
+    expect(await screen.findByRole("heading", { level: 1, name: "Choose your anime libraries" })).toBeVisible();
+    expect(await screen.findByRole("button", { name: "Shows" })).toBeVisible();
+    expect(screen.queryByText("http://attic:32400")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("link", { name: "Done" }));
+
+    expect((await rowOf("http://den:8096/jellyfin")).getByRole("heading", { name: "Jellyfin" })).toBeVisible();
+    expect((await rowOf("http://attic:32400")).getByRole("heading", { name: "Plex" })).toBeVisible();
     expect(await api.requestsTo("POST", "/api/media-sources/jellyfin")[0].json()).toEqual({
       url: "https://den:8096/jellyfin",
       username: "reid",
       password: "hunter2",
     });
     expect(screen.queryByLabelText("Jellyfin server address")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Add another Jellyfin server" }));
-    expect(screen.getByLabelText("Jellyfin server address")).toHaveValue("");
   });
 
   it("offers only the password when Quick Connect is disabled", async () => {
-    const { api, user } = await renderApp(checks(false), "/media-sources");
+    const { api, user } = await renderApp(checks(false), "/media-sources/add");
 
     await enterAddress(user);
 
@@ -198,7 +201,7 @@ describe("adding a Jellyfin server", () => {
         [`POST ${quickConnectPath}`]: { code: "482913", request: "sealed" },
         [`POST ${quickConnectPath}/poll`]: () => ({ status: 200, body: approved ? { status: "approved", mediaSource: jellyfin } : { status: "pending" } }),
       },
-      "/media-sources",
+      "/media-sources/add",
     );
 
     await enterAddress(user);
@@ -211,7 +214,7 @@ describe("adding a Jellyfin server", () => {
     await waitFor(() => expect(api.requestsTo("POST", `${quickConnectPath}/poll`)).not.toHaveLength(0));
     approved = true;
 
-    expect((await screen.findByText("http://den:8096/jellyfin", undefined, { timeout: 4000 })).closest("li")).toBeVisible();
+    expect(await screen.findByText("http://den:8096/jellyfin", undefined, { timeout: 4000 })).toBeVisible();
     expect(screen.queryByText("482913")).not.toBeInTheDocument();
     expect(await api.requestsTo("POST", `${quickConnectPath}/poll`)[0].json()).toEqual({ url: "https://den:8096/jellyfin", request: "sealed" });
   });
@@ -230,7 +233,7 @@ describe("adding a Jellyfin server", () => {
             ? { status: 404, body: { error: "quick_connect_expired" } }
             : { status: 200, body: { status: "pending" } },
       },
-      "/media-sources",
+      "/media-sources/add",
     );
 
     await enterAddress(user);
@@ -258,7 +261,7 @@ describe("adding a Jellyfin server", () => {
           return { status: 201, body: jellyfin };
         },
       },
-      "/media-sources",
+      "/media-sources/add",
     );
 
     await enterAddress(user);
@@ -267,7 +270,7 @@ describe("adding a Jellyfin server", () => {
     expect(screen.queryByRole("button", { name: /new code|Quick Connect/ })).not.toBeInTheDocument();
     await enterPassword(user);
 
-    expect(await rowOf("http://den:8096/jellyfin")).toBeDefined();
+    expect(await screen.findByText("http://den:8096/jellyfin")).toBeVisible();
     expect(api.requestsTo("POST", `${quickConnectPath}/poll`)).toHaveLength(polls);
   });
 
@@ -282,7 +285,7 @@ describe("adding a Jellyfin server", () => {
           return polls === 1 ? { status: 502, body: { error: "unreachable" } } : { status: 200, body: { status: "pending" } };
         },
       },
-      "/media-sources",
+      "/media-sources/add",
     );
 
     await enterAddress(user);
@@ -300,7 +303,7 @@ describe("adding a Jellyfin server", () => {
         [`POST ${quickConnectPath}`]: { code: "482913", request: "sealed" },
         [`POST ${quickConnectPath}/poll`]: { status: 200, body: { status: "pending" } },
       },
-      "/media-sources",
+      "/media-sources/add",
     );
     await enterAddress(user);
 
@@ -319,7 +322,7 @@ describe("adding a Jellyfin server", () => {
         [`POST ${quickConnectPath}`]: { code: "482913", request: "sealed" },
         [`POST ${quickConnectPath}/poll`]: { status: 200, body: { status: "pending" } },
       },
-      "/media-sources",
+      "/media-sources/add",
     );
     await enterAddress(user);
     await screen.findByText("482913");
@@ -340,7 +343,7 @@ describe("adding a Jellyfin server", () => {
   ])("explains a %i %s before asking for a sign-in", async (status, error, message) => {
     const { user } = await renderApp(
       { ...checks(true), "POST /api/media-sources/jellyfin/check": { status, body: { error } } },
-      "/media-sources",
+      "/media-sources/add",
     );
 
     await enterAddress(user);
@@ -354,7 +357,7 @@ describe("adding a Jellyfin server", () => {
     [403, "wrong_credentials", "Jellyfin rejected that username or password"],
     [403, "no_access", "Jellyfin refused that user. Check the user is enabled and allowed to connect from here"],
   ])("explains a %i %s", async (status, error, message) => {
-    const { user } = await renderApp({ ...checks(false), "POST /api/media-sources/jellyfin": { status, body: { error } } }, "/media-sources");
+    const { user } = await renderApp({ ...checks(false), "POST /api/media-sources/jellyfin": { status, body: { error } } }, "/media-sources/add");
 
     await enterAddress(user);
     await enterPassword(user);
@@ -363,13 +366,26 @@ describe("adding a Jellyfin server", () => {
     expect(screen.getByLabelText("Username")).toHaveValue("reid");
   });
 
-  it("is offered first without a Plex Account, and removes the server again", async () => {
-    let sources = [jellyfin];
+  it("goes back to choosing the kind of server", async () => {
+    const { user } = await renderApp(checks(true), "/media-sources");
+    await user.click(await screen.findByRole("link", { name: "Add a server" }));
+    await user.click(await screen.findByRole("link", { name: "Jellyfin" }));
+
+    await user.click(await screen.findByRole("link", { name: "Back" }));
+
+    expect(await screen.findByRole("link", { name: "Plex" })).toBeVisible();
+    expect(screen.queryByLabelText("Jellyfin server address")).not.toBeInTheDocument();
+  });
+});
+
+describe("removing a Media Source", () => {
+  it("takes the last one off the page and offers to add another", async () => {
+    let sources = [{ id: 2, url: "http://den:8096", kind: "jellyfin", needsSignIn: false }];
     const { user } = await renderApp(
       {
+        ...routes,
         "GET /api/me": { displayName: "Reid", version: "1.2.3" },
         "GET /api/media-sources": () => sources,
-        "GET /api/media-sources/2/libraries": [],
         "DELETE /api/media-sources/2": () => {
           sources = [];
           return null;
@@ -377,13 +393,12 @@ describe("adding a Jellyfin server", () => {
       },
       "/media-sources",
     );
-    expect(await screen.findByRole("button", { name: "Add another Jellyfin server" })).toBeVisible();
-    expect(screen.queryByLabelText("Jellyfin server address")).not.toBeInTheDocument();
 
-    await user.click((await rowOf("http://den:8096/jellyfin")).getByRole("button", { name: "Remove" }));
+    await user.click((await rowOf("http://den:8096")).getByRole("button", { name: "Remove" }));
 
-    await waitFor(() => expect(screen.queryByText("http://den:8096/jellyfin")).not.toBeInTheDocument());
-    expect(screen.getByLabelText("Jellyfin server address")).toBeVisible();
+    expect(await screen.findByText("No media sources yet.")).toBeVisible();
+    await user.click(screen.getByRole("link", { name: "Add a server" }));
+    expect(await screen.findByRole("link", { name: "Jellyfin" })).toBeVisible();
   });
 });
 
@@ -407,7 +422,7 @@ describe("signing in to a Jellyfin server again", () => {
 
   const expectSignedInWithLibrariesKept = async () => {
     const row = await rowOf("http://den:8096");
-    expect(await row.findByRole("checkbox", { name: "Anime" }, { timeout: 4000 })).toBeChecked();
+    expect(await row.findByRole("button", { name: "Anime" }, { timeout: 4000 })).toHaveAttribute("aria-pressed", "true");
     expect(row.queryByText("Needs sign-in")).not.toBeInTheDocument();
     expect(row.queryByRole("button", { name: "Sign in again" })).not.toBeInTheDocument();
   };
@@ -544,14 +559,20 @@ describe("adding Plex to a Jellyfin setup", () => {
   it.each([
     ["without a Plex Account", noPlex],
     ["whose unused Plex Account needs sign-in", fakeMe(true)],
-  ])("lets a User %s sign in to Plex and then offers its servers", async (_, before) => {
+  ])("lets a User %s sign in to Plex, add a server and choose its Libraries", async (_, before) => {
     vi.stubGlobal("open", vi.fn(() => null));
     let linked = false;
+    let added = false;
     const { user } = await renderApp(
       {
         ...routes,
         "GET /api/me": () => (linked ? fakeMe() : before),
-        "GET /api/media-sources": [den],
+        "GET /api/media-sources": () => (added ? [den, source(1, "http://attic:32400", false)] : [den]),
+        "GET /api/media-sources/1/libraries": [{ key: "1", title: "Anime", selected: false, missing: false }],
+        "POST /api/media-sources": () => {
+          added = true;
+          return { status: 201, body: source(1, "http://attic:32400", false) };
+        },
         "POST /api/plex/pins": { id: 1, code: "abc", authUrl: "http://plex.test/auth" },
         "POST /api/plex/pins/1/poll": () => {
           linked = true;
@@ -561,15 +582,19 @@ describe("adding Plex to a Jellyfin setup", () => {
           { id: "s1", name: "Attic", owned: true, mediaSourceId: null, mediaSourceUrl: null, defaultUrl: "http://attic:32400", connections: [] },
         ],
       },
-      "/media-sources",
+      "/media-sources/add",
     );
-    expect(await screen.findByRole("radio", { name: "Jellyfin" })).toBeChecked();
+    await user.click(await screen.findByRole("link", { name: "Plex" }));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Sign in to Plex" })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Sign in to Plex" }));
 
-    await user.click(screen.getByRole("radio", { name: "Plex" }));
-    await user.click(screen.getByRole("button", { name: "Sign in to Plex" }));
+    const attic = await screen.findByRole("checkbox", { name: "Attic" }, { timeout: 4000 });
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+    await user.click(attic);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "Continue" }));
 
-    expect(await screen.findByRole("checkbox", { name: "Attic" }, { timeout: 4000 })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Anime" })).toBeVisible();
+    expect(screen.queryByText("http://den:8096")).not.toBeInTheDocument();
   });
 });

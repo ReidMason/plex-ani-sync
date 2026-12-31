@@ -119,7 +119,7 @@ describe("setup with only Jellyfin", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Choose your anime libraries" })).toBeInTheDocument();
     expect(screen.getByText("Step 2 of 3")).toBeInTheDocument();
     expect(screen.getByText("http://den:8096")).toBeInTheDocument();
-    await user.click(await screen.findByRole("checkbox", { name: "Anime" }));
+    await user.click(await screen.findByRole("button", { name: "Anime" }));
     await user.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Link AniList" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Skip for now" }));
