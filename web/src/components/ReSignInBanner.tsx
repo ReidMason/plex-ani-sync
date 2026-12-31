@@ -5,10 +5,10 @@ import { usePlexSignIn } from "@/components/PlexSignIn";
 import { refreshAll } from "@/refresh";
 import { Banner, Button } from "@reidmason/ui";
 
-export function ReSignInBanner({ me }: { me: Me }) {
+export function ReSignInBanner({ plex }: { plex: Me["plex"] }) {
   const queryClient = useQueryClient();
   const signIn = usePlexSignIn(() => refreshAll(queryClient));
-  if (!me.plex?.needsReSignIn) return null;
+  if (!plex?.needsReSignIn) return null;
   return (
     <Banner
       variant="destructive"

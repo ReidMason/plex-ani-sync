@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 
-import { type MediaSource, type Me, useAniListStatus, useStoredSyncPlan } from "@/api";
+import { type MediaSource, type Me, plexInUse, useAniListStatus, useStoredSyncPlan } from "@/api";
 import { AppLink } from "@/components/AppLink";
 import { AniListSetupNotice } from "@/components/AniListSetupNotice";
 import { MediaSourceKind } from "@/components/MediaSourceKind";
@@ -23,14 +23,15 @@ import {
 } from "@reidmason/ui";
 
 export function Overview({ me, sources }: { me: Me; sources: MediaSource[] }) {
-  const needsSignIn = me.plex?.needsReSignIn;
+  const plex = plexInUse(me, sources);
+  const needsSignIn = plex?.needsReSignIn;
   const plexStatus = needsSignIn ? "Needs sign-in" : "Connected";
   const aniList = useAniListStatus().data;
   const plan = useStoredSyncPlan().data;
   return (
     <>
       <PageHeader title="Overview" description="Sync status, recent changes and connected media servers." />
-      <ReSignInBanner me={me} />
+      <ReSignInBanner plex={plex} />
       {aniList && !aniList.authorisationAvailable && <AniListSetupNotice />}
       {plan && (
         <UnavailableWarning sources={plan.unavailableMediaSources}>The latest sync plan only covers your other media sources.</UnavailableWarning>
@@ -44,10 +45,10 @@ export function Overview({ me, sources }: { me: Me; sources: MediaSource[] }) {
             </Heading>
             <AppLink to="/media-sources">Manage servers</AppLink>
           </div>
-          {me.plex && (
+          {plex && (
             <Text size="sm" className="flex items-center gap-2">
               <StatusDot variant={needsSignIn ? "warning" : "success"} role="img" aria-label={plexStatus} />
-              Plex · {me.plex.username ?? "Linked"} · {plexStatus}
+              Plex · {plex.username ?? "Linked"} · {plexStatus}
             </Text>
           )}
           <List empty="No media sources yet.">
@@ -69,7 +70,7 @@ export function Overview({ me, sources }: { me: Me; sources: MediaSource[] }) {
           Changed accounts or servers? Walk through setup again.
         </Text>
         <Button variant="outline" asChild>
-          <Link to="/setup/plex">Run setup again</Link>
+          <Link to="/setup/connect">Run setup again</Link>
         </Button>
       </div>
     </>

@@ -444,3 +444,40 @@ describe("signing in to a Jellyfin server again", () => {
     await expectSignedInWithLibrariesKept();
   });
 });
+
+describe("adding Plex to a Jellyfin setup", () => {
+  const den = { id: 2, url: "http://den:8096", kind: "jellyfin", needsSignIn: false };
+  const noPlex = { displayName: "Reid", version: "1.2.3" };
+
+  it.each([
+    ["without a Plex Account", noPlex],
+    ["whose unused Plex Account needs sign-in", fakeMe(true)],
+  ])("lets a User %s sign in to Plex and then offers its servers", async (_, before) => {
+    vi.stubGlobal("open", vi.fn(() => null));
+    let linked = false;
+    const { user } = await renderApp(
+      {
+        ...routes,
+        "GET /api/me": () => (linked ? fakeMe() : before),
+        "GET /api/media-sources": [den],
+        "POST /api/plex/pins": { id: 1, code: "abc", authUrl: "http://plex.test/auth" },
+        "POST /api/plex/pins/1/poll": () => {
+          linked = true;
+          return { status: 200, body: { status: "linked" } };
+        },
+        "GET /api/plex/servers": [
+          { id: "s1", name: "Attic", owned: true, mediaSourceId: null, mediaSourceUrl: null, defaultUrl: "http://attic:32400", connections: [] },
+        ],
+      },
+      "/media-sources",
+    );
+    expect(await screen.findByLabelText("Jellyfin server address")).toBeVisible();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign in to Plex" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("radio", { name: "Plex" }));
+    await user.click(screen.getByRole("button", { name: "Sign in to Plex" }));
+
+    expect(await screen.findByRole("checkbox", { name: "Attic" }, { timeout: 4000 })).toBeInTheDocument();
+  });
+});
