@@ -1,13 +1,16 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 
-import { type MediaSource, useAniListStatus, useDiscoveredServers, useMediaSources } from "@/api";
+import { type MediaSource, type Me, useAniListStatus, useDiscoveredServers, useMediaSources } from "@/api";
+import { AddJellyfinServer } from "@/components/AddJellyfinServer";
 import { AddServer } from "@/components/AddServer";
 import { AniListLink } from "@/components/AniListLink";
 import { Brand } from "@/components/Brand";
-import { MediaSourceKind } from "@/components/MediaSourceKind";
+import { LibraryPicker } from "@/components/LibraryPicker";
+import { MediaSourceKind, MediaSourceKindPicker } from "@/components/MediaSourceKind";
 import { PlexSignIn } from "@/components/PlexSignIn";
+import { ReSignInBanner } from "@/components/ReSignInBanner";
 import { Button, Card, CardContent, Heading, List, ListItem, ListItemBody, ListItemLeading, ListItemTrailing, Separator, StatusDot, Text } from "@reidmason/ui";
 import { refreshAll } from "@/refresh";
 
@@ -71,17 +74,20 @@ function BackButton({ to, children = "Back" }: { to: string; children?: string }
   );
 }
 
-export function SetupPlex() {
+export function SetupConnect() {
   const queryClient = useQueryClient();
+  const [kind, setKind] = useState<MediaSource["kind"]>("plex");
+  const onConnected = () => refreshAll(queryClient);
   const hasExistingSetup = (useMediaSources(false).data?.length ?? 0) > 0;
   return (
     <SetupFrame
       step={1}
-      title="Connect Plex"
-      description="Plex Ani Sync reads your watch history through your Plex account."
+      title="Connect a media server"
+      description="Plex Ani Sync reads your watch history from Plex or Jellyfin. You can add the other later."
       footer={hasExistingSetup ? <BackButton to="/media-sources">Cancel</BackButton> : <span />}
     >
-      <PlexSignIn onLinked={() => refreshAll(queryClient)} />
+      <MediaSourceKindPicker value={kind} onChange={setKind} />
+      {kind === "plex" ? <PlexSignIn onLinked={onConnected} /> : <AddJellyfinServer onAdded={onConnected} />}
     </SetupFrame>
   );
 }
@@ -121,6 +127,40 @@ export function SetupServers({ sources }: { sources: MediaSource[] }) {
         </List>
       )}
       <AddServer onAdded={() => refreshAll(queryClient)} />
+    </SetupFrame>
+  );
+}
+
+export function SetupAnimeLibraries({ me, sources }: { me: Me; sources: MediaSource[] }) {
+  const navigate = useNavigate();
+  return (
+    <SetupFrame
+      step={2}
+      title="Choose your anime libraries"
+      description="Every show in the libraries you pick is synced as anime."
+      footer={
+        <>
+          <BackButton to="/" />
+          <Button onClick={() => void navigate({ to: "/setup/anilist" })}>Continue</Button>
+        </>
+      }
+    >
+      <ReSignInBanner me={me} />
+      <List>
+        {sources
+          .filter((s) => s.kind === "jellyfin")
+          .map((s) => (
+            <ListItem key={s.id} className="flex-wrap">
+              <ListItemBody className="font-mono text-sm break-all">{s.url}</ListItemBody>
+              <ListItemTrailing>
+                <MediaSourceKind kind={s.kind} />
+              </ListItemTrailing>
+              <div className="basis-full">
+                <LibraryPicker mediaSourceId={s.id} />
+              </div>
+            </ListItem>
+          ))}
+      </List>
     </SetupFrame>
   );
 }

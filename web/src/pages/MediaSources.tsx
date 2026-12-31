@@ -5,7 +5,7 @@ import { type MediaSource, type MediaSourceStatus, type Me, removeMediaSource } 
 import { AddJellyfinServer } from "@/components/AddJellyfinServer";
 import { AddServer } from "@/components/AddServer";
 import { LibraryPicker } from "@/components/LibraryPicker";
-import { MediaSourceKind } from "@/components/MediaSourceKind";
+import { MediaSourceKind, MediaSourceKindPicker } from "@/components/MediaSourceKind";
 import { ReSignInBanner } from "@/components/ReSignInBanner";
 import {
   Alert,
@@ -19,7 +19,6 @@ import {
   ListItemLeading,
   ListItemTrailing,
   PageHeader,
-  SegmentedControl,
   StatusDot,
 } from "@reidmason/ui";
 import { refreshAll } from "@/refresh";
@@ -60,16 +59,7 @@ export function MediaSources({ me, sources }: { me: Me; sources: MediaSourceStat
       {remove.isError && <Alert variant="destructive">{remove.error.message}</Alert>}
       <Card>
         <CardContent className="flex flex-col gap-6">
-          <SegmentedControl
-            aria-label="Kind of server to add"
-            className="self-start"
-            options={[
-              { value: "plex", label: "Plex" },
-              { value: "jellyfin", label: "Jellyfin" },
-            ]}
-            value={kindToAdd}
-            onValueChange={(kind) => setKindToAdd(kind as MediaSource["kind"])}
-          />
+          <MediaSourceKindPicker value={kindToAdd} onChange={setKindToAdd} />
           {kindToAdd === "plex" ? <AddServer onAdded={onChanged} /> : <AddJellyfinServer onAdded={onChanged} />}
         </CardContent>
       </Card>

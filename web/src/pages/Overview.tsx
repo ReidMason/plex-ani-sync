@@ -69,7 +69,7 @@ export function Overview({ me, sources }: { me: Me; sources: MediaSource[] }) {
           Changed accounts or servers? Walk through setup again.
         </Text>
         <Button variant="outline" asChild>
-          <Link to="/setup/plex">Run setup again</Link>
+          <Link to="/setup/connect">Run setup again</Link>
         </Button>
       </div>
     </>

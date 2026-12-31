@@ -10,7 +10,7 @@ import { MediaSources } from "@/pages/MediaSources";
 import { Overview } from "@/pages/Overview";
 import { Settings } from "@/pages/Settings";
 import { Sync } from "@/pages/Sync";
-import { SetupAniList, SetupPlex, SetupServers } from "@/pages/Setup";
+import { SetupAniList, SetupAnimeLibraries, SetupConnect, SetupServers } from "@/pages/Setup";
 
 function Splash({ children, loading }: { children: string; loading?: boolean }) {
   const [visible, setVisible] = useState(!loading);
@@ -36,7 +36,7 @@ const rootRoute = createRootRoute({ component: Gate });
 const overviewRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: () => <Page page="overview" /> });
 const mappingsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/mappings", component: Anime });
 const mediaSourcesRoute = createRoute({ getParentRoute: () => rootRoute, path: "/media-sources", component: () => <Page page="media-sources" /> });
-const setupPlexRoute = createRoute({ getParentRoute: () => rootRoute, path: "/setup/plex", component: () => <Page page="setup-plex" /> });
+const setupConnectRoute = createRoute({ getParentRoute: () => rootRoute, path: "/setup/connect", component: () => <Page page="setup-connect" /> });
 const setupServersRoute = createRoute({ getParentRoute: () => rootRoute, path: "/setup/servers", component: () => <Page page="setup-servers" /> });
 const syncRoute = createRoute({ getParentRoute: () => rootRoute, path: "/sync", component: Sync });
 const auditRoute = createRoute({ getParentRoute: () => rootRoute, path: "/audit", component: AuditLog });
@@ -44,7 +44,7 @@ const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/set
 const setupAniListRoute = createRoute({ getParentRoute: () => rootRoute, path: "/setup/anilist", component: SetupAniList });
 
 export const router = createRouter({
-  routeTree: rootRoute.addChildren([overviewRoute, mappingsRoute, syncRoute, auditRoute, mediaSourcesRoute, settingsRoute, setupPlexRoute, setupServersRoute, setupAniListRoute]),
+  routeTree: rootRoute.addChildren([overviewRoute, mappingsRoute, syncRoute, auditRoute, mediaSourcesRoute, settingsRoute, setupConnectRoute, setupServersRoute, setupAniListRoute]),
 });
 
 declare module "@tanstack/react-router" {
@@ -53,7 +53,7 @@ declare module "@tanstack/react-router" {
   }
 }
 
-type PageName = "overview" | "media-sources" | "setup-plex" | "setup-servers";
+type PageName = "overview" | "media-sources" | "setup-connect" | "setup-servers";
 
 function Gate() {
   const me = useMe();
@@ -70,10 +70,10 @@ function Gate() {
     return pathname.startsWith("/setup") ? <Splash loading>Loading</Splash> : <AppShell me={me.data} />;
   }
 
-  const linked = plexIsLinked(me.data);
-  const setupStep = linked ? "/setup/servers" : "/setup/plex";
+  const connected = plexIsLinked(me.data) || sources.data.some((s) => s.kind === "jellyfin");
+  const setupStep = connected ? "/setup/servers" : "/setup/connect";
   const inSetup = pathname.startsWith("/setup");
-  const onAniListStep = linked && pathname === "/setup/anilist";
+  const onAniListStep = connected && pathname === "/setup/anilist";
   const mayStayWithoutSources = pathname === setupStep || pathname === "/media-sources";
   if (sources.data.length === 0 ? !mayStayWithoutSources : inSetup && pathname !== setupStep && !onAniListStep) {
     return <Navigate to={setupStep} replace />;
@@ -91,9 +91,9 @@ function Page({ page }: { page: PageName }) {
       return <Overview me={me} sources={sources} />;
     case "media-sources":
       return <MediaSources me={me} sources={sources} />;
-    case "setup-plex":
-      return <SetupPlex />;
+    case "setup-connect":
+      return <SetupConnect />;
     case "setup-servers":
-      return <SetupServers sources={sources} />;
+      return plexIsLinked(me) ? <SetupServers sources={sources} /> : <SetupAnimeLibraries me={me} sources={sources} />;
   }
 }
