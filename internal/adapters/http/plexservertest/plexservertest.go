@@ -19,6 +19,7 @@ type Server struct {
 	forbidden map[string]bool
 	down      bool
 	failing   map[string]bool
+	garbled   bool
 	requests  int
 	libraries []library
 	episodes  map[string][]episode
@@ -66,13 +67,24 @@ func (s *Server) FailLibrary(key string) {
 	s.failing[key] = true
 }
 
+// Garble answers every request with 200 and JSON that isn't Plex's, as a proxy in front of a broken server can.
+func (s *Server) Garble() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.garbled = true
+}
+
 func (s *Server) dropWhileDown(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
-		down := s.down
+		down, garbled := s.down, s.garbled
 		s.mu.Unlock()
 		if down {
 			panic(http.ErrAbortHandler)
+		}
+		if garbled {
+			_, _ = w.Write([]byte("{}"))
+			return
 		}
 		next.ServeHTTP(w, r)
 	})

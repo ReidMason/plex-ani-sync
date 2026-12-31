@@ -127,6 +127,24 @@ func TestPausedAndDroppedChangesAreHeldBackUntilEveryMediaSourceIsReadable(t *te
 	}
 }
 
+func TestAShowIsNotDroppedWhenTheMediaSourceItWasWatchedOnAnswersWithSomethingUnreadable(t *testing.T) {
+	t.Parallel()
+	p, b, readable, garbled := twoMediaSources(t, withFourEntries)
+	addPlayedShow(readable, "Moved", "tvdb://1", 60)
+	addPlayedShow(garbled, "Moved", "tvdb://1", 1)
+	selectAnime(b, readable)
+	selectAnime(b, garbled)
+	linkedToList(p, b, anilisttest.ListEntry{MediaID: 10, Status: "CURRENT", Progress: 1})
+	garbled.Garble()
+
+	status, plan := b.syncNow()
+
+	if status != http.StatusOK || len(plan.Changes) != 0 || plan.skipped("Moved") == nil {
+		t.Errorf("status %d plan %+v, want the change held back", status, plan)
+	}
+	assertUnavailable(t, plan.Unavailable, garbled.URL)
+}
+
 func TestASyncFailsAndKeepsTheLastGoodPlanWhenTheSignInEveryMediaSourceUsesCannotBeRead(t *testing.T) {
 	t.Parallel()
 	p, b, _, _ := readableAndFailing(t)
