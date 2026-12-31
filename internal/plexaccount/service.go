@@ -335,10 +335,6 @@ func (s *Service) LibrariesOf(ctx context.Context, kind string, c media.Connecti
 	return source.Libraries(ctx, c)
 }
 
-func (s *Service) Shows(ctx context.Context, kind string, c media.Connection, libraryKey string) ([]media.Show, error) {
-	return s.sources[Kind(kind)].Shows(ctx, c, libraryKey)
-}
-
 type Connection struct {
 	URL       string `json:"url"`
 	Local     bool   `json:"local"`

@@ -20,6 +20,7 @@ import (
 	"github.com/ReidMason/plex-ani-sync/internal/config"
 	"github.com/ReidMason/plex-ani-sync/internal/mappings"
 	"github.com/ReidMason/plex-ani-sync/internal/media"
+	"github.com/ReidMason/plex-ani-sync/internal/mediasource"
 	"github.com/ReidMason/plex-ani-sync/internal/plexaccount"
 	"github.com/ReidMason/plex-ani-sync/internal/secretbox"
 	"github.com/ReidMason/plex-ani-sync/internal/syncing"
@@ -120,17 +121,22 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 
 	aniListClient := anilist.New(anilist.Options{Transport: httpadapter.NewAniList(cfg.ExternalURLs.AniList, cfg.Clock.Now), Now: cfg.Clock.Now, Wait: cfg.Clock.Wait, RequestsPerMinute: cfg.Env.AniListRequestsPerMinute, Logger: cfg.Logger})
 	plexServer := httpadapter.NewPlexServer()
+	plexSource := plexServer.Source(clientID)
 	plexService := plexaccount.New(plexaccount.Options{
 		Version:     cfg.Version,
 		Client:      httpadapter.NewPlexTV(cfg.ExternalURLs.PlexTV),
 		Server:      plexServer,
-		Sources:     map[plexaccount.Kind]media.Source{plexaccount.KindPlex: plexServer.Source(clientID)},
+		Sources:     map[plexaccount.Kind]media.Source{plexaccount.KindPlex: plexSource},
 		ClientID:    clientID,
 		Box:         box,
 		Store:       db,
 		Logger:      cfg.Logger,
 		Now:         cfg.Clock.Now,
 		UsernameTTL: cfg.UsernameTTL,
+	})
+	mediaSourceService := mediasource.New(mediasource.Options{
+		PlexAccount: plexService,
+		Readers:     map[mediasource.Kind]media.Source{mediasource.KindPlex: plexSource},
 	})
 	trackerOptions := trackers.Options{Client: aniListClient, Box: box, Store: db, Logger: cfg.Logger, Now: cfg.Clock.Now}
 	if cfg.Env.AniListAuthorisationAvailable() {
@@ -141,7 +147,7 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 
 	syncService, err := syncing.New(ctx, syncing.Options{
 		Store:                  db,
-		Plex:                   plexService,
+		MediaSources:           mediaSourceService,
 		Trackers:               trackerService,
 		AniListClient:          aniListClient,
 		Datasets:               httpadapter.NewDatasets(cfg.ExternalURLs.Fribb, cfg.ExternalURLs.AnimeLists),
