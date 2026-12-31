@@ -4,6 +4,7 @@ import { useState } from "react";
 import { type MediaSource, type MediaSourceStatus, type Me, removeMediaSource } from "@/api";
 import { AddJellyfinServer } from "@/components/AddJellyfinServer";
 import { AddServer } from "@/components/AddServer";
+import { JellyfinSignInAgain } from "@/components/JellyfinSignInAgain";
 import { LibraryPicker } from "@/components/LibraryPicker";
 import { MediaSourceKind } from "@/components/MediaSourceKind";
 import { ReSignInBanner } from "@/components/ReSignInBanner";
@@ -52,7 +53,7 @@ export function MediaSources({ me, sources }: { me: Me; sources: MediaSourceStat
               </Button>
             </ListItemTrailing>
             <div className="basis-full pl-5">
-              <LibraryPicker mediaSourceId={s.id} />
+              {s.kind === "jellyfin" && s.needsSignIn ? <JellyfinSignInAgain mediaSourceId={s.id} /> : <LibraryPicker mediaSourceId={s.id} />}
             </div>
           </ListItem>
         ))}

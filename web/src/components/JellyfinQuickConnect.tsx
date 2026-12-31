@@ -1,39 +1,39 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 
-import { pollQuickConnect, startQuickConnect } from "@/api";
+import { type JellyfinTarget, pollQuickConnect, startQuickConnect } from "@/api";
 import { Alert, Button, Skeleton, Text } from "@reidmason/ui";
 
 const pollIntervalMs = 2000;
 
-function useQuickConnect(url: string, onApproved: () => void) {
+function useQuickConnect(target: JellyfinTarget, onApproved: () => void) {
   const started = useQuery({
-    queryKey: ["quick-connect", url],
-    queryFn: () => startQuickConnect(url),
+    queryKey: ["quick-connect", target],
+    queryFn: () => startQuickConnect(target),
     retry: false,
     staleTime: Infinity,
     gcTime: 0,
   });
   const request = started.data?.request ?? "";
   const poll = useQuery({
-    queryKey: ["quick-connect-poll", url, request],
-    queryFn: ({ signal }) => pollQuickConnect(url, request, signal),
+    queryKey: ["quick-connect-poll", target, request],
+    queryFn: ({ signal }) => pollQuickConnect(target, request, signal),
     enabled: request !== "",
     retry: false,
     gcTime: 0,
-    refetchInterval: ({ state }) => (state.status === "error" || state.data === "added" ? false : pollIntervalMs),
+    refetchInterval: ({ state }) => (state.status === "error" || state.data === "approved" ? false : pollIntervalMs),
     refetchIntervalInBackground: true,
     refetchOnWindowFocus: ({ state }) => state.status !== "error",
   });
-  const approved = poll.data === "added";
+  const approved = poll.data === "approved";
   useEffect(() => {
     if (approved) onApproved();
   }, [approved, onApproved]);
   return { started, poll };
 }
 
-export function JellyfinQuickConnect({ url, onApproved }: { url: string; onApproved: () => void }) {
-  const { started, poll } = useQuickConnect(url, onApproved);
+export function JellyfinQuickConnect({ target, onApproved }: { target: JellyfinTarget; onApproved: () => void }) {
+  const { started, poll } = useQuickConnect(target, onApproved);
   const error = started.error ?? poll.error;
 
   if (error) {

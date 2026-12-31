@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { fakeMe } from "@/test/fakeApi";
@@ -318,5 +318,129 @@ describe("adding a Jellyfin server", () => {
     await user.click((await rowOf("http://den:8096/jellyfin")).getByRole("button", { name: "Remove" }));
 
     await waitFor(() => expect(screen.queryByText("http://den:8096/jellyfin")).not.toBeInTheDocument());
+  });
+});
+
+describe("signing in to a Jellyfin server again", () => {
+  const den = (needsSignIn: boolean) => ({ id: 2, url: "http://den:8096", kind: "jellyfin", needsSignIn });
+  const signInPath = "/api/media-sources/jellyfin/2";
+
+  const expired = (quickConnectEnabled: boolean) => {
+    const state = { signedIn: false };
+    return {
+      state,
+      routes: {
+        ...routes,
+        "GET /api/media-sources": () => [source(1, "http://attic:32400", false), den(!state.signedIn)],
+        "GET /api/media-sources/2/libraries": () =>
+          state.signedIn ? [{ key: "a", title: "Anime", selected: true }] : { status: 403, body: { error: "no_access" } },
+        [`POST ${signInPath}/check`]: { quickConnectEnabled },
+      },
+    };
+  };
+
+  const expectSignedInWithLibrariesKept = async () => {
+    const row = await rowOf("http://den:8096");
+    expect(await row.findByRole("checkbox", { name: "Anime" }, { timeout: 4000 })).toBeChecked();
+    expect(row.queryByText("Needs sign-in")).not.toBeInTheDocument();
+    expect(row.queryByRole("button", { name: "Sign in again" })).not.toBeInTheDocument();
+  };
+
+  it("offers it only on the source that needs it", async () => {
+    await renderApp(expired(true).routes, "/media-sources");
+
+    expect((await rowOf("http://den:8096")).getByRole("button", { name: "Sign in again" })).toBeVisible();
+    expect(screen.getAllByRole("button", { name: "Sign in again" })).toHaveLength(1);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("keeps the Anime Libraries after approving a code", async () => {
+    const { state, routes: expiredRoutes } = expired(true);
+    let approved = false;
+    const { api, user } = await renderApp(
+      {
+        ...expiredRoutes,
+        [`POST ${signInPath}/quick-connect`]: { code: "482913", request: "sealed" },
+        [`POST ${signInPath}/quick-connect/poll`]: () => {
+          state.signedIn = approved;
+          return { status: 200, body: approved ? { status: "signed_in", mediaSource: den(false) } : { status: "pending" } };
+        },
+      },
+      "/media-sources",
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Sign in again" }));
+    expect(await (await rowOf("http://den:8096")).findByText("482913")).toBeVisible();
+    await waitFor(() => expect(api.requestsTo("POST", `${signInPath}/quick-connect/poll`)).not.toHaveLength(0));
+    approved = true;
+
+    await expectSignedInWithLibrariesKept();
+    expect(await api.requestsTo("POST", `${signInPath}/quick-connect/poll`)[0].json()).toEqual({ request: "sealed" });
+  });
+
+  it("keeps the Anime Libraries after a password", async () => {
+    const { state, routes: expiredRoutes } = expired(false);
+    let attempts = 0;
+    const { api, user } = await renderApp(
+      {
+        ...expiredRoutes,
+        [`POST ${signInPath}/sign-in`]: () => {
+          attempts += 1;
+          if (attempts === 1) return { status: 403, body: { error: "wrong_credentials" } };
+          state.signedIn = true;
+          return { status: 200, body: den(false) };
+        },
+      },
+      "/media-sources",
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Sign in again" }));
+    const row = await rowOf("http://den:8096");
+    await user.type(await row.findByLabelText("Username"), "reid");
+    await user.type(row.getByLabelText("Password"), "hunter2");
+    await user.click(row.getByRole("button", { name: "Sign in" }));
+    expect(await row.findByRole("alert")).toHaveTextContent("Jellyfin rejected that username or password");
+    await user.click(row.getByRole("button", { name: "Sign in" }));
+
+    await expectSignedInWithLibrariesKept();
+    expect(await api.requestsTo("POST", `${signInPath}/sign-in`)[0].json()).toEqual({ username: "reid", password: "hunter2" });
+  });
+
+  it("can be tried again when the server can't be reached", async () => {
+    let down = true;
+    const { user } = await renderApp(
+      { ...expired(false).routes, [`POST ${signInPath}/check`]: () => (down ? { status: 502, body: { error: "unreachable" } } : { quickConnectEnabled: false }) },
+      "/media-sources",
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Sign in again" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach that server");
+    down = false;
+    await user.click(screen.getByRole("button", { name: "Sign in again" }));
+
+    expect(await screen.findByLabelText("Password")).toBeVisible();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("is offered once loading the Libraries finds the sign-in rejected, and not when it works again", async () => {
+    let rejected = false;
+    let accepts = false;
+    const { state, routes: expiredRoutes } = expired(true);
+    const page = {
+      ...expiredRoutes,
+      "GET /api/media-sources": () => [den(rejected)],
+      "GET /api/media-sources/2/libraries": () => {
+        rejected = !accepts;
+        return accepts ? [{ key: "a", title: "Anime", selected: true }] : { status: 403, body: { error: "no_access" } };
+      },
+    };
+    await renderApp(page, "/media-sources");
+    expect(await screen.findByRole("button", { name: "Sign in again" })).toBeVisible();
+    cleanup();
+
+    accepts = state.signedIn = true;
+    await renderApp(page, "/media-sources");
+
+    await expectSignedInWithLibrariesKept();
   });
 });
