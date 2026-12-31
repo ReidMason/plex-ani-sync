@@ -6,7 +6,7 @@ import { renderApp } from "@/test/renderApp";
 const episode = (number: number, watched: boolean) => ({ number, title: `Episode ${number}`, watched, lastWatchedAt: null });
 
 const partlyMapped = {
-  mediaSourceId: 1,
+  mediaSources: [{ id: 1, url: "http://plex.local:32400", kind: "plex" }],
   title: "Partly Mapped Show",
   status: "needs_review",
   reason: "Episode 2 has no AniList entry",
@@ -16,7 +16,7 @@ const partlyMapped = {
 };
 
 const fullyMapped = {
-  mediaSourceId: 1,
+  mediaSources: [{ id: 1, url: "http://plex.local:32400", kind: "plex" }],
   title: "Fully Mapped Show",
   status: "mapped",
   reason: "",

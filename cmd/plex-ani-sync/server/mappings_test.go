@@ -29,6 +29,7 @@ type mappedShow struct {
 	Status      string            `json:"status"`
 	Reason      string            `json:"reason"`
 	ExternalIDs map[string]string `json:"externalIds"`
+	Sources     []mediaSource     `json:"mediaSources"`
 	Mappings    []mappingJSON     `json:"mappings"`
 	Uncovered   []struct {
 		Season   int   `json:"season"`

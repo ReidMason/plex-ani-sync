@@ -148,7 +148,7 @@ function ShowList({ shows }: { shows: AnimeShow[] }) {
   return (
     <Accordion type="multiple">
       {shows.map((show, i) => (
-        <AccordionItem key={`${show.mediaSourceId}-${i}`} value={`${show.mediaSourceId}-${i}`}>
+        <AccordionItem key={i} value={`${i}`}>
           <AccordionTrigger summary={show.status !== "mapped" && show.reason ? <Text as="span" tone="destructive">{show.reason}</Text> : undefined}>
             <span className="flex items-baseline justify-between gap-4">
               <span>{show.title}</span>
