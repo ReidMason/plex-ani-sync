@@ -135,3 +135,56 @@ func (q *Queries) ListFalsePlays(ctx context.Context, userID int64) ([]ListFalse
 	}
 	return items, nil
 }
+
+const listMirrorRecords = `-- name: ListMirrorRecords :many
+SELECT id, attempted_at, media_source_url, media_source_kind, show_title, season, episode_number, last_episode_number, episode_title, outcome, failure
+FROM mirror_records
+WHERE user_id = $1
+ORDER BY id DESC
+`
+
+type ListMirrorRecordsRow struct {
+	ID                int64
+	AttemptedAt       pgtype.Timestamptz
+	MediaSourceUrl    string
+	MediaSourceKind   string
+	ShowTitle         string
+	Season            int32
+	EpisodeNumber     pgtype.Int4
+	LastEpisodeNumber pgtype.Int4
+	EpisodeTitle      string
+	Outcome           string
+	Failure           string
+}
+
+func (q *Queries) ListMirrorRecords(ctx context.Context, userID int64) ([]ListMirrorRecordsRow, error) {
+	rows, err := q.db.Query(ctx, listMirrorRecords, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMirrorRecordsRow
+	for rows.Next() {
+		var i ListMirrorRecordsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.AttemptedAt,
+			&i.MediaSourceUrl,
+			&i.MediaSourceKind,
+			&i.ShowTitle,
+			&i.Season,
+			&i.EpisodeNumber,
+			&i.LastEpisodeNumber,
+			&i.EpisodeTitle,
+			&i.Outcome,
+			&i.Failure,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

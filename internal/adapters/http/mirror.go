@@ -55,3 +55,12 @@ func (h *handlers) applyMirrorPlan(w http.ResponseWriter, r *http.Request, s sto
 		writeJSON(w, applied)
 	}
 }
+
+func (h *handlers) listMirrorRecords(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
+	records, err := h.Sync.MirrorRecords(r.Context(), s.UserID)
+	if err != nil {
+		internalError(w, h.Logger, err)
+		return
+	}
+	writeJSON(w, records)
+}

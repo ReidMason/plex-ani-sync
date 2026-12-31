@@ -521,6 +521,25 @@ export function applyMirrorPlan(changes: MirrorChange[]): Promise<MirrorApplied>
   return requestJSON("/api/mirror/plan/apply", { method: "POST", body: { changes }, failure, explain: explainWith(mirrorErrors, failure) });
 }
 
+/** One attempt to mark a file on a server as played. The server may have been removed since. */
+export interface MirrorRecord {
+  id: number;
+  attemptedAt: string;
+  showTitle: string;
+  episode: MirrorEpisode;
+  mediaSource: Pick<MediaSource, "url" | "kind">;
+  /** Unconfirmed means the server gave no answer, so the episode may or may not have been marked. */
+  outcome: "succeeded" | "failed" | "unconfirmed";
+  failure?: string;
+}
+
+export function useMirrorRecords() {
+  return useQuery({
+    queryKey: ["mirror-records"],
+    queryFn: (): Promise<MirrorRecord[]> => requestJSON("/api/mirror/records", { failure: "Listing Mirror records failed" }),
+  });
+}
+
 interface AuditState {
   status: string;
   progress: number;

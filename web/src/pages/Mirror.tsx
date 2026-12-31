@@ -57,7 +57,7 @@ const heldBy = ({ number, lastNumber }: MirrorEpisode) => (number === null || la
 
 const episodeCount = (episodes: MirrorEpisode[]) => episodes.reduce((total, e) => total + heldBy(e), 0);
 
-function Place({ episode }: { episode: MirrorEpisode }) {
+export function Place({ episode }: { episode: MirrorEpisode }) {
   return (
     <>
       <span className="text-muted-foreground">

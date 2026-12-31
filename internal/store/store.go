@@ -145,6 +145,7 @@ type MirrorPlan struct {
 
 // MirrorRecord is one attempt to mark an item as played on a Media Source, which may since have been removed.
 type MirrorRecord struct {
+	ID              int64
 	UserID          int64
 	AttemptedAt     time.Time
 	MediaSourceURL  string
@@ -256,6 +257,8 @@ type Store interface {
 	MirrorPlan(ctx context.Context, userID int64) (MirrorPlan, error)
 	InsertMirrorRecord(ctx context.Context, r MirrorRecord) (id int64, err error)
 	FinishMirrorRecord(ctx context.Context, id int64, result MirrorResult) error
+	// ListMirrorRecords returns the newest first, with only what is needed to show them.
+	ListMirrorRecords(ctx context.Context, userID int64) ([]MirrorRecord, error)
 	// ListFalsePlays returns the oldest first.
 	ListFalsePlays(ctx context.Context, userID int64) ([]FalsePlay, error)
 

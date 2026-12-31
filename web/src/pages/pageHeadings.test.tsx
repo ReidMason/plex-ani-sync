@@ -27,7 +27,7 @@ const pages = [
   {
     path: "/audit",
     title: "Audit log",
-    description: "Every change written, or attempted, on your AniList list.",
+    description: "Every change written, or attempted, on your AniList list and media servers.",
   },
   {
     path: "/media-sources",

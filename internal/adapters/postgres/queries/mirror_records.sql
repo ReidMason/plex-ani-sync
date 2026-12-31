@@ -9,6 +9,12 @@ RETURNING id;
 -- name: FinishMirrorRecord :exec
 UPDATE mirror_records SET outcome = $2, failure = $3, shown_played_at = $4 WHERE id = $1;
 
+-- name: ListMirrorRecords :many
+SELECT id, attempted_at, media_source_url, media_source_kind, show_title, season, episode_number, last_episode_number, episode_title, outcome, failure
+FROM mirror_records
+WHERE user_id = $1
+ORDER BY id DESC;
+
 -- name: ListFalsePlays :many
 SELECT show_tvdb_id, season, episode_number, last_episode_number, episode_tvdb_id, episode_tmdb_id, episode_imdb_id,
     shown_played_at::timestamptz AS shown_played_at, real_played_at

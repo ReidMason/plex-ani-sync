@@ -433,6 +433,23 @@ func (s *Store) FinishMirrorRecord(ctx context.Context, id int64, result store.M
 	})
 }
 
+func (s *Store) ListMirrorRecords(ctx context.Context, userID int64) ([]store.MirrorRecord, error) {
+	rows, err := s.q.ListMirrorRecords(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.MirrorRecord, len(rows))
+	for i, r := range rows {
+		out[i] = store.MirrorRecord{
+			ID: r.ID, UserID: userID, AttemptedAt: r.AttemptedAt.Time, MediaSourceURL: r.MediaSourceUrl, MediaSourceKind: r.MediaSourceKind,
+			ShowTitle: r.ShowTitle, EpisodeTitle: r.EpisodeTitle,
+			Episode: store.MirroredEpisode{Season: int(r.Season), Number: intPtr(r.EpisodeNumber), LastNumber: intPtr(r.LastEpisodeNumber)},
+			Result:  store.MirrorResult{Outcome: r.Outcome, Failure: r.Failure},
+		}
+	}
+	return out, nil
+}
+
 func (s *Store) ListFalsePlays(ctx context.Context, userID int64) ([]store.FalsePlay, error) {
 	rows, err := s.q.ListFalsePlays(ctx, userID)
 	if err != nil {
