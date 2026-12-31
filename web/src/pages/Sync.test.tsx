@@ -152,13 +152,31 @@ describe("Sync page with an Unavailable Media Source", () => {
 
   it("tells an expired sign-in apart from a source that could not be reached", async () => {
     const unavailableMediaSources = [unavailable(1, "http://attic:32400"), unavailable(2, "http://cabin:32400", true)];
-    await renderApp({ ...routes, "GET /api/sync/plan": { ...plan, unavailableMediaSources } }, "/sync");
+    await renderApp(
+      { ...routes, "GET /api/media-sources": unavailableMediaSources, "GET /api/sync/plan": { ...plan, unavailableMediaSources } },
+      "/sync",
+    );
 
     const expired = await screen.findByText(/sign-in has expired/);
     expect(expired).toHaveTextContent("http://cabin:32400");
     expect(expired).not.toHaveTextContent("http://attic:32400");
     expect(within(expired).getByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/media-sources");
     expect(expired.closest("[role]")).toHaveTextContent("Could not read http://attic:32400.");
+  });
+
+  it("no longer blames the sign-in once the User has signed in again", async () => {
+    const unavailableMediaSources = [unavailable(1, "http://attic:32400", true)];
+    await renderApp(
+      {
+        ...routes,
+        "GET /api/media-sources": [unavailable(1, "http://attic:32400")],
+        "GET /api/sync/plan": { ...plan, unavailableMediaSources },
+      },
+      "/sync",
+    );
+
+    expect(await screen.findByText(/Could not read http:\/\/attic:32400/)).toHaveTextContent(/Changes to paused or dropped are held back/);
+    expect(screen.queryByText(/[Ss]ign.in/)).not.toBeInTheDocument();
   });
 
   it("does not mention sign-in when no source needs it", async () => {
