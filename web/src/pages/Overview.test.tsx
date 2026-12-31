@@ -172,3 +172,18 @@ describe("overview when a run finds the sign-in expired", () => {
     expect(await screen.findByText("Needs sign-in")).toBeVisible();
   });
 });
+
+describe("overview media sources", () => {
+  it("labels each with its kind, and shows no Plex status without a Plex Account", async () => {
+    await renderApp({
+      ...baseRoutes,
+      "GET /api/me": { displayName: "Reid", version: "1.2.3" },
+      "GET /api/media-sources": [{ id: 2, url: "http://den:8096", kind: "jellyfin", needsSignIn: false }],
+      "GET /api/sync/plan": { status: 404 },
+    });
+
+    const row = within((await screen.findByText("http://den:8096")).closest("li")!);
+    expect(row.getByText("Jellyfin")).toBeVisible();
+    expect(screen.queryByRole("img", { name: "Connected" })).not.toBeInTheDocument();
+  });
+});

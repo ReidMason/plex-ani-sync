@@ -56,3 +56,87 @@ describe("media source status", () => {
     expect(await attic.findByRole("checkbox", { name: "Anime" })).toBeChecked();
   });
 });
+
+describe("adding a Jellyfin server", () => {
+  const jellyfin = { id: 2, url: "http://den:8096/jellyfin", kind: "jellyfin", needsSignIn: false };
+
+  const fillIn = async (user: Awaited<ReturnType<typeof renderApp>>["user"]) => {
+    await user.click(await screen.findByRole("radio", { name: "Jellyfin" }));
+    await user.type(screen.getByLabelText("Jellyfin server address"), "den:8096/jellyfin");
+    await user.type(screen.getByLabelText("Username"), "reid");
+    await user.type(screen.getByLabelText("Password"), "hunter2");
+    await user.click(screen.getByRole("button", { name: "Add server" }));
+  };
+
+  it("lists it as Jellyfin beside a Plex server and forgets the password", async () => {
+    let added = false;
+    const { api, user } = await renderApp(
+      {
+        ...routes,
+        "GET /api/media-sources": () => (added ? [source(1, "http://attic:32400", false), jellyfin] : [source(1, "http://attic:32400", false)]),
+        "POST /api/media-sources/jellyfin": () => {
+          added = true;
+          return { status: 201, body: jellyfin };
+        },
+      },
+      "/media-sources",
+    );
+
+    await fillIn(user);
+
+    expect((await rowOf("http://den:8096/jellyfin")).getByText("Jellyfin")).toBeVisible();
+    expect((await rowOf("http://attic:32400")).getByText("Plex")).toBeVisible();
+    expect(await api.requestsTo("POST", "/api/media-sources/jellyfin")[0].json()).toEqual({
+      url: "den:8096/jellyfin",
+      username: "reid",
+      password: "hunter2",
+    });
+    expect(screen.getByLabelText("Password")).toHaveValue("");
+  });
+
+  it.each([
+    [400, "invalid_url", "Enter an http or https address, such as 192.168.1.5:8096"],
+    [502, "unreachable", "Could not reach that server. Check the address and that Jellyfin is running"],
+    [422, "not_jellyfin_server", "That address answered, but not as a Jellyfin server. If it redirects, enter the address it leads to"],
+    [422, "jellyfin_too_old", "That server is older than Jellyfin 12.0. Upgrade it, then try again"],
+    [422, "jellyfin_setup_unfinished", "That Jellyfin server hasn't been set up yet. Finish its setup, then try again"],
+    [403, "wrong_credentials", "Jellyfin rejected that username or password"],
+    [403, "no_access", "Jellyfin refused that user. Check the user is enabled and allowed to connect from here"],
+    [409, "already_added", "That server is already added"],
+  ])("explains a %i %s", async (status, error, message) => {
+    const { user } = await renderApp(
+      {
+        ...routes,
+        "GET /api/media-sources": [source(1, "http://attic:32400", false)],
+        "POST /api/media-sources/jellyfin": { status, body: { error } },
+      },
+      "/media-sources",
+    );
+
+    await fillIn(user);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(screen.getByLabelText("Jellyfin server address")).toHaveValue("den:8096/jellyfin");
+  });
+
+  it("is offered first without a Plex Account, and removes the server again", async () => {
+    let sources = [jellyfin];
+    const { user } = await renderApp(
+      {
+        "GET /api/me": { displayName: "Reid", version: "1.2.3" },
+        "GET /api/media-sources": () => sources,
+        "GET /api/media-sources/2/libraries": [],
+        "DELETE /api/media-sources/2": () => {
+          sources = [];
+          return null;
+        },
+      },
+      "/media-sources",
+    );
+    expect(await screen.findByLabelText("Jellyfin server address")).toBeVisible();
+
+    await user.click((await rowOf("http://den:8096/jellyfin")).getByRole("button", { name: "Remove" }));
+
+    await waitFor(() => expect(screen.queryByText("http://den:8096/jellyfin")).not.toBeInTheDocument());
+  });
+});

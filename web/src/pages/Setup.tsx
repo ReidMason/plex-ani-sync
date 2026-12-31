@@ -6,8 +6,9 @@ import { type MediaSource, useAniListStatus, useDiscoveredServers, useMediaSourc
 import { AddServer } from "@/components/AddServer";
 import { AniListLink } from "@/components/AniListLink";
 import { Brand } from "@/components/Brand";
+import { MediaSourceKind } from "@/components/MediaSourceKind";
 import { PlexSignIn } from "@/components/PlexSignIn";
-import { Button, Card, CardContent, Heading, List, ListItem, ListItemBody, ListItemLeading, Separator, StatusDot, Text } from "@reidmason/ui";
+import { Button, Card, CardContent, Heading, List, ListItem, ListItemBody, ListItemLeading, ListItemTrailing, Separator, StatusDot, Text } from "@reidmason/ui";
 import { refreshAll } from "@/refresh";
 
 const stepCount = 3;
@@ -112,6 +113,9 @@ export function SetupServers({ sources }: { sources: MediaSource[] }) {
                 <StatusDot variant="success" role="img" aria-label="Connected" />
               </ListItemLeading>
               <ListItemBody className="font-mono text-sm break-all">{s.url}</ListItemBody>
+              <ListItemTrailing>
+                <MediaSourceKind kind={s.kind} />
+              </ListItemTrailing>
             </ListItem>
           ))}
         </List>

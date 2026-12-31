@@ -15,7 +15,7 @@ export interface Me {
 export interface MediaSource {
   id: number;
   url: string;
-  kind: "plex";
+  kind: "plex" | "jellyfin";
 }
 
 export interface MediaSourceStatus extends MediaSource {
@@ -72,6 +72,17 @@ const addServerErrors: Record<string, string> = {
   no_access: "That server rejected your Plex account. Make sure you have access to it",
   already_added: "That server is already added",
   plex_not_linked: "Sign in to Plex first",
+};
+
+const addJellyfinErrors: Record<string, string> = {
+  invalid_url: "Enter an http or https address, such as 192.168.1.5:8096",
+  unreachable: "Could not reach that server. Check the address and that Jellyfin is running",
+  not_jellyfin_server: "That address answered, but not as a Jellyfin server. If it redirects, enter the address it leads to",
+  jellyfin_too_old: "That server is older than Jellyfin 12.0. Upgrade it, then try again",
+  jellyfin_setup_unfinished: "That Jellyfin server hasn't been set up yet. Finish its setup, then try again",
+  wrong_credentials: "Jellyfin rejected that username or password",
+  no_access: "Jellyfin refused that user. Check the user is enabled and allowed to connect from here",
+  already_added: "That server is already added",
 };
 
 interface RequestOptions {
@@ -132,6 +143,15 @@ export function addMediaSource(url: string): Promise<MediaSource> {
     body: { url },
     failure: "Adding the server failed",
     explain: explainWith(addServerErrors, "Adding the server failed"),
+  });
+}
+
+export function addJellyfinServer(server: { url: string; username: string; password: string }): Promise<MediaSource> {
+  return requestJSON("/api/media-sources/jellyfin", {
+    method: "POST",
+    body: server,
+    failure: "Adding the server failed",
+    explain: explainWith(addJellyfinErrors, "Adding the server failed"),
   });
 }
 

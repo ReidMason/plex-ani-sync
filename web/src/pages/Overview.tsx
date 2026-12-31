@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { type MediaSource, type Me, useAniListStatus, useStoredSyncPlan } from "@/api";
 import { AppLink } from "@/components/AppLink";
 import { AniListSetupNotice } from "@/components/AniListSetupNotice";
+import { MediaSourceKind } from "@/components/MediaSourceKind";
 import { ReSignInBanner } from "@/components/ReSignInBanner";
 import { SyncActivity, SyncStatus } from "@/components/SyncActivity";
 import { UnavailableWarning } from "@/components/UnavailableWarning";
@@ -14,6 +15,7 @@ import {
   List,
   ListItem,
   ListItemBody,
+  ListItemTrailing,
   PageHeader,
   Separator,
   StatusDot,
@@ -27,7 +29,7 @@ export function Overview({ me, sources }: { me: Me; sources: MediaSource[] }) {
   const plan = useStoredSyncPlan().data;
   return (
     <>
-      <PageHeader title="Overview" description="Sync status, recent changes and connected Plex servers." />
+      <PageHeader title="Overview" description="Sync status, recent changes and connected media servers." />
       <ReSignInBanner me={me} />
       {aniList && !aniList.authorisationAvailable && <AniListSetupNotice />}
       {plan && (
@@ -38,22 +40,23 @@ export function Overview({ me, sources }: { me: Me; sources: MediaSource[] }) {
         <CardContent className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Heading level={2} size={4}>
-              Plex
+              Media sources
             </Heading>
             <AppLink to="/media-sources">Manage servers</AppLink>
           </div>
-          <Text size="sm" className="flex items-center gap-2">
-            <StatusDot
-              variant={needsSignIn ? "warning" : "success"}
-              role="img"
-              aria-label={plexStatus}
-            />
-            {me.plex?.username ?? "Linked"} · {plexStatus}
-          </Text>
+          {me.plex && (
+            <Text size="sm" className="flex items-center gap-2">
+              <StatusDot variant={needsSignIn ? "warning" : "success"} role="img" aria-label={plexStatus} />
+              Plex · {me.plex.username ?? "Linked"} · {plexStatus}
+            </Text>
+          )}
           <List empty="No media sources yet.">
             {sources.map((s) => (
               <ListItem key={s.id}>
                 <ListItemBody className="font-mono text-sm break-all">{s.url}</ListItemBody>
+                <ListItemTrailing>
+                  <MediaSourceKind kind={s.kind} />
+                </ListItemTrailing>
               </ListItem>
             ))}
           </List>
