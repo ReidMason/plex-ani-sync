@@ -52,7 +52,7 @@ func (f FalsePlays) Correct(tvdbID int64, seasons []media.Season) {
 			e := &season.Episodes[i]
 			corrected := false
 			for n := range e.Copies {
-				if play, found := f.find(tvdbID, season.Number, *e, e.Copies[n]); found {
+				if play, found := f.find(readCopy{tvdbID: tvdbID, season: season.Number, episode: *e, Copy: e.Copies[n]}); found {
 					e.Copies[n].LastWatchedAt, e.Copies[n].Mirrored, corrected = play.RealPlayedAt, true, true
 				}
 			}
@@ -67,26 +67,34 @@ func (f FalsePlays) Correct(tvdbID int64, seasons []media.Season) {
 	}
 }
 
-func (f FalsePlays) find(tvdbID int64, season int, e media.Episode, c media.Copy) (FalsePlay, bool) {
+// readCopy is a copy with the Episode it was read as.
+type readCopy struct {
+	tvdbID  int64
+	season  int
+	episode media.Episode
+	media.Copy
+}
+
+func (f FalsePlays) find(c readCopy) (FalsePlay, bool) {
 	if c.LastWatchedAt == nil {
 		return FalsePlay{}, false
 	}
 	for _, p := range f.byDate[dateKey(*c.LastWatchedAt)] {
 		// The server may have identified the item as another Episode since.
-		if p.ItemID == c.ItemID || p.isOf(tvdbID, season, e, c) {
+		if p.ItemID == c.ItemID || p.isOf(c) {
 			return p, true
 		}
 	}
 	for _, p := range f.undated {
-		if c.LastWatchedAt.Sub(p.AttemptedAt).Abs() <= undatedTolerance && p.isOf(tvdbID, season, e, c) {
+		if c.LastWatchedAt.Sub(p.AttemptedAt).Abs() <= undatedTolerance && p.isOf(c) {
 			return p, true
 		}
 	}
 	return FalsePlay{}, false
 }
 
-func (p FalsePlay) isOf(tvdbID int64, season int, e media.Episode, c media.Copy) bool {
-	if p.TVDBID != tvdbID {
+func (p FalsePlay) isOf(c readCopy) bool {
+	if p.TVDBID != c.tvdbID {
 		return false
 	}
 	switch compareIDs(&heldEpisode{ids: p.ExternalIDs}, &heldEpisode{ids: c.ExternalIDs}) {
@@ -95,7 +103,7 @@ func (p FalsePlay) isOf(tvdbID int64, season int, e media.Episode, c media.Copy)
 	case differentIDs:
 		return false
 	}
-	return p.holds(season, e)
+	return p.holds(c.season, c.episode)
 }
 
 func (r EpisodeRef) holds(season int, e media.Episode) bool {
