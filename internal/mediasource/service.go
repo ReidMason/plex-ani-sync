@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/ReidMason/plex-ani-sync/internal/media"
@@ -13,8 +14,6 @@ import (
 )
 
 type Kind string
-
-const KindPlex Kind = "plex"
 
 var (
 	ErrAlreadyAdded   = errors.New("media source already added")
@@ -31,20 +30,34 @@ type UnknownKindError struct{ Kind Kind }
 
 func (e UnknownKindError) Error() string { return fmt.Sprintf("unknown media source kind %q", e.Kind) }
 
+// connector holds everything that differs between kinds of Media Source.
+type connector interface {
+	// open returns a SignInError when the User has no usable sign-in for the Media Source.
+	open(ctx context.Context, userID int64, src store.MediaSource) (OpenSource, error)
+	// signInsNeeded reports, by Media Source ID, which sources need the User to sign in again.
+	signInsNeeded(ctx context.Context, userID int64, sources []store.MediaSource) (map[int64]bool, error)
+	// recheckSignIns is signInsNeeded for sources that rejected their credentials, without trusting earlier answers.
+	recheckSignIns(ctx context.Context, userID int64, rejected []store.MediaSource) (map[int64]bool, error)
+}
+
 type Options struct {
 	PlexAccount *plexaccount.Service
-	Readers     map[Kind]media.Source
+	PlexReader  media.Source
 	Store       store.Store
 }
 
 type Service struct {
 	plexAccount *plexaccount.Service
-	readers     map[Kind]media.Source
+	connectors  map[Kind]connector
 	db          store.Store
 }
 
 func New(o Options) *Service {
-	return &Service{plexAccount: o.PlexAccount, readers: o.Readers, db: o.Store}
+	return &Service{
+		plexAccount: o.PlexAccount,
+		connectors:  map[Kind]connector{KindPlex: plexConnector{account: o.PlexAccount, reader: o.PlexReader}},
+		db:          o.Store,
+	}
 }
 
 type MediaSource struct {
@@ -59,7 +72,7 @@ func (s *Service) List(ctx context.Context, userID int64) ([]MediaSource, error)
 	if err != nil {
 		return nil, err
 	}
-	needed, err := signInNeededBySource(ctx, userID, rows, s.plexAccount.NeedsSignIn)
+	needed, err := s.signInsByKind(ctx, userID, rows, connector.signInsNeeded)
 	if err != nil {
 		return nil, err
 	}
@@ -68,25 +81,6 @@ func (s *Service) List(ctx context.Context, userID int64) ([]MediaSource, error)
 		out = append(out, MediaSource{ID: row.ID, URL: row.URL, Kind: Kind(row.Kind), NeedsSignIn: needed[row.ID]})
 	}
 	return out, nil
-}
-
-// AddPlex returns media.ErrInvalidURL, plexaccount.ErrNotLinked, ErrAlreadyAdded or the plex access errors when the server cannot be added.
-func (s *Service) AddPlex(ctx context.Context, userID int64, rawURL string) (MediaSource, error) {
-	serverURL, err := media.NormalizeServerURL(rawURL)
-	if err != nil {
-		return MediaSource{}, err
-	}
-	if err := s.plexAccount.CheckServerAccess(ctx, userID, serverURL); err != nil {
-		return MediaSource{}, err
-	}
-	row, err := s.db.InsertMediaSource(ctx, userID, serverURL, string(KindPlex))
-	if errors.Is(err, store.ErrNotFound) {
-		return MediaSource{}, ErrAlreadyAdded
-	}
-	if err != nil {
-		return MediaSource{}, err
-	}
-	return MediaSource{ID: row.ID, URL: row.URL, Kind: Kind(row.Kind)}, nil
 }
 
 func (s *Service) Remove(ctx context.Context, userID, sourceID int64) (deleted bool, err error) {
@@ -156,29 +150,11 @@ type OpenSource struct {
 
 // Open returns an UnknownKindError for a kind it can't read and a SignInError when the User has no usable sign-in for the Media Source. It doesn't contact the server.
 func (s *Service) Open(ctx context.Context, userID int64, src store.MediaSource) (OpenSource, error) {
-	kind := Kind(src.Kind)
-	reader, ok := s.readers[kind]
+	c, ok := s.connectors[Kind(src.Kind)]
 	if !ok {
-		return OpenSource{}, UnknownKindError{kind}
+		return OpenSource{}, UnknownKindError{Kind(src.Kind)}
 	}
-	token, err := s.token(ctx, userID, kind)
-	if err != nil {
-		return OpenSource{}, err
-	}
-	return OpenSource{reader: reader, conn: media.Connection{URL: src.URL, Token: token}}, nil
-}
-
-func (s *Service) token(ctx context.Context, userID int64, kind Kind) (string, error) {
-	switch kind {
-	case KindPlex:
-		token, err := s.plexAccount.AccountToken(ctx, userID)
-		if errors.Is(err, plexaccount.ErrNotLinked) || errors.Is(err, plexaccount.ErrUnusableSignIn) {
-			return "", SignInError{err}
-		}
-		return token, err
-	default:
-		return "", UnknownKindError{kind}
-	}
+	return c.open(ctx, userID, src)
 }
 
 func (o OpenSource) Libraries(ctx context.Context) ([]media.Library, error) {
@@ -191,21 +167,27 @@ func (o OpenSource) Shows(ctx context.Context, libraryKey string) ([]media.Show,
 
 // RecheckSignIns reports, by Media Source ID, which of the sources that rejected their credentials need the User to sign in again.
 func (s *Service) RecheckSignIns(ctx context.Context, userID int64, rejected []store.MediaSource) (map[int64]bool, error) {
-	return signInNeededBySource(ctx, userID, rejected, s.plexAccount.RecheckSignIn)
+	return s.signInsByKind(ctx, userID, rejected, connector.recheckSignIns)
 }
 
-func signInNeededBySource(ctx context.Context, userID int64, sources []store.MediaSource, checkPlex func(context.Context, int64) (bool, error)) (map[int64]bool, error) {
-	needed := map[int64]bool{}
-	usesPlexAccount := func(src store.MediaSource) bool { return Kind(src.Kind) == KindPlex }
-	if !slices.ContainsFunc(sources, usesPlexAccount) {
-		return needed, nil
-	}
-	plexNeedsSignIn, err := checkPlex(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
+type signInCheck func(connector, context.Context, int64, []store.MediaSource) (map[int64]bool, error)
+
+func (s *Service) signInsByKind(ctx context.Context, userID int64, sources []store.MediaSource, check signInCheck) (map[int64]bool, error) {
+	byKind := map[Kind][]store.MediaSource{}
 	for _, src := range sources {
-		needed[src.ID] = usesPlexAccount(src) && plexNeedsSignIn
+		byKind[Kind(src.Kind)] = append(byKind[Kind(src.Kind)], src)
+	}
+	needed := map[int64]bool{}
+	for kind, group := range byKind {
+		c, ok := s.connectors[kind]
+		if !ok {
+			continue
+		}
+		ofKind, err := check(c, ctx, userID, group)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(needed, ofKind)
 	}
 	return needed, nil
 }

@@ -19,7 +19,6 @@ import (
 	"github.com/ReidMason/plex-ani-sync/internal/cache"
 	"github.com/ReidMason/plex-ani-sync/internal/config"
 	"github.com/ReidMason/plex-ani-sync/internal/mappings"
-	"github.com/ReidMason/plex-ani-sync/internal/media"
 	"github.com/ReidMason/plex-ani-sync/internal/mediasource"
 	"github.com/ReidMason/plex-ani-sync/internal/plexaccount"
 	"github.com/ReidMason/plex-ani-sync/internal/secretbox"
@@ -134,7 +133,7 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 	})
 	mediaSourceService := mediasource.New(mediasource.Options{
 		PlexAccount: plexService,
-		Readers:     map[mediasource.Kind]media.Source{mediasource.KindPlex: plexServer.Source(clientID)},
+		PlexReader:  plexServer.Source(clientID),
 		Store:       db,
 	})
 	trackerOptions := trackers.Options{Client: aniListClient, Box: box, Store: db, Logger: cfg.Logger, Now: cfg.Clock.Now}

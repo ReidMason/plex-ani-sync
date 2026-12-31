@@ -1,0 +1,66 @@
+package mediasource
+
+import (
+	"context"
+	"errors"
+
+	"github.com/ReidMason/plex-ani-sync/internal/media"
+	"github.com/ReidMason/plex-ani-sync/internal/plexaccount"
+	"github.com/ReidMason/plex-ani-sync/internal/store"
+)
+
+const KindPlex Kind = "plex"
+
+// AddPlex returns media.ErrInvalidURL, plexaccount.ErrNotLinked, ErrAlreadyAdded or the plex access errors when the server cannot be added.
+func (s *Service) AddPlex(ctx context.Context, userID int64, rawURL string) (MediaSource, error) {
+	serverURL, err := media.NormalizeServerURL(rawURL)
+	if err != nil {
+		return MediaSource{}, err
+	}
+	if err := s.plexAccount.CheckServerAccess(ctx, userID, serverURL); err != nil {
+		return MediaSource{}, err
+	}
+	row, err := s.db.InsertMediaSource(ctx, userID, serverURL, string(KindPlex))
+	if errors.Is(err, store.ErrNotFound) {
+		return MediaSource{}, ErrAlreadyAdded
+	}
+	if err != nil {
+		return MediaSource{}, err
+	}
+	return MediaSource{ID: row.ID, URL: row.URL, Kind: Kind(row.Kind)}, nil
+}
+
+// plexConnector reads every Plex Media Source of a User with their one Plex Account.
+type plexConnector struct {
+	account *plexaccount.Service
+	reader  media.Source
+}
+
+func (p plexConnector) open(ctx context.Context, userID int64, src store.MediaSource) (OpenSource, error) {
+	token, err := p.account.AccountToken(ctx, userID)
+	if errors.Is(err, plexaccount.ErrNotLinked) || errors.Is(err, plexaccount.ErrUnusableSignIn) {
+		return OpenSource{}, SignInError{err}
+	}
+	if err != nil {
+		return OpenSource{}, err
+	}
+	return OpenSource{reader: p.reader, conn: media.Connection{URL: src.URL, Token: token}}, nil
+}
+
+func (p plexConnector) signInsNeeded(ctx context.Context, userID int64, sources []store.MediaSource) (map[int64]bool, error) {
+	needed, err := p.account.NeedsSignIn(ctx, userID)
+	return sameForAll(sources, needed), err
+}
+
+func (p plexConnector) recheckSignIns(ctx context.Context, userID int64, rejected []store.MediaSource) (map[int64]bool, error) {
+	needed, err := p.account.RecheckSignIn(ctx, userID)
+	return sameForAll(rejected, needed), err
+}
+
+func sameForAll(sources []store.MediaSource, needed bool) map[int64]bool {
+	out := make(map[int64]bool, len(sources))
+	for _, src := range sources {
+		out[src.ID] = needed
+	}
+	return out
+}
