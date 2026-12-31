@@ -43,7 +43,14 @@ export function LibraryPicker({ mediaSourceId }: { mediaSourceId: number }) {
     <fieldset className="flex flex-col gap-2">
       <legend className="mb-1 text-sm text-muted-foreground">Libraries that contain anime</legend>
       {libraries.data.map((l) => (
-        <Checkbox key={l.key} label={l.title} checked={l.selected} onCheckedChange={(checked) => toggle(l.key, checked === true)} />
+        <div key={l.key} className="flex flex-col gap-2">
+          <Checkbox label={l.title || "Unnamed library"} checked={l.selected} onCheckedChange={(checked) => toggle(l.key, checked === true)} />
+          {l.missing && l.selected && (
+            <Alert variant="warning">
+              This library is no longer on the server, or you can't access it any more. Its shows aren't being synced. Untick it if you don't need it.
+            </Alert>
+          )}
+        </div>
       ))}
       {save.isError && <Alert variant="destructive">{save.error.message}</Alert>}
     </fieldset>

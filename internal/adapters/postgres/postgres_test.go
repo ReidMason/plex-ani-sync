@@ -322,23 +322,23 @@ func TestAnimeLibrariesReplaceWithinTransaction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	replace := func(keys ...string) {
+	replace := func(libraries ...store.SelectedLibrary) {
 		t.Helper()
 		err := s.InTx(ctx, func(tx store.Store) error {
 			if err := tx.ClearAnimeLibraries(ctx, src.ID); err != nil {
 				return err
 			}
-			return tx.AddAnimeLibraries(ctx, src.ID, keys)
+			return tx.AddAnimeLibraries(ctx, src.ID, libraries)
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	replace("1", "2")
-	replace("3")
-	keys, err := s.ListAnimeLibraryKeys(ctx, src.ID)
-	if err != nil || len(keys) != 1 || keys[0] != "3" {
-		t.Fatalf("keys = %v, %v", keys, err)
+	replace(store.SelectedLibrary{Key: "1", Title: "Anime"}, store.SelectedLibrary{Key: "2", Title: "Shows"})
+	replace(store.SelectedLibrary{Key: "3", Title: "Films"})
+	selected, err := s.ListSelectedLibraries(ctx, src.ID)
+	if err != nil || len(selected) != 1 || selected[0] != (store.SelectedLibrary{Key: "3", Title: "Films"}) {
+		t.Fatalf("selected = %v, %v", selected, err)
 	}
 	libs, err := s.ListAnimeLibrariesForUser(ctx, uid)
 	if err != nil || len(libs) != 1 || libs[0] != (store.AnimeLibrary{MediaSourceID: src.ID, URL: "http://plex", Kind: "plex", LibraryKey: "3"}) {

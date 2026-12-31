@@ -20,6 +20,7 @@ type AnilistMedium struct {
 type AnimeLibrary struct {
 	MediaSourceID int64
 	LibraryKey    string
+	Title         string
 }
 
 type AppSetting struct {

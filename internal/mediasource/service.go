@@ -119,41 +119,63 @@ type Library struct {
 	Key      string `json:"key"`
 	Title    string `json:"title"`
 	Selected bool   `json:"selected"`
+	// Missing marks a selected Library the server no longer offers, whose Shows aren't read.
+	Missing bool `json:"missing"`
 }
 
-// ListLibraries returns store.ErrNotFound when the Media Source is not the user's.
+// ListLibraries includes selected Libraries the server no longer offers. It returns store.ErrNotFound when the Media Source is not the user's.
 func (s *Service) ListLibraries(ctx context.Context, userID, sourceID int64) ([]Library, error) {
 	src, libs, err := s.loadLibraries(ctx, userID, sourceID)
 	if err != nil {
 		return nil, err
 	}
-	keys, err := s.db.ListAnimeLibraryKeys(ctx, src.ID)
+	selected, err := s.db.ListSelectedLibraries(ctx, src.ID)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]Library, 0, len(libs))
 	for _, l := range libs {
-		out = append(out, Library{Key: l.Key, Title: l.Title, Selected: slices.Contains(keys, l.Key)})
+		chosen := slices.ContainsFunc(selected, func(s store.SelectedLibrary) bool { return s.Key == l.Key })
+		out = append(out, Library{Key: l.Key, Title: l.Title, Selected: chosen})
+	}
+	for _, s := range selected {
+		if !slices.ContainsFunc(libs, func(l media.Library) bool { return l.Key == s.Key }) {
+			out = append(out, Library{Key: s.Key, Title: s.Title, Selected: true, Missing: true})
+		}
 	}
 	return out, nil
 }
 
-// SelectAnimeLibraries returns store.ErrNotFound when the Media Source is not the user's and ErrUnknownLibrary for a key the server lacks.
+// SelectAnimeLibraries returns store.ErrNotFound when the Media Source is not the user's and ErrUnknownLibrary for a key the server lacks, unless it was already selected.
 func (s *Service) SelectAnimeLibraries(ctx context.Context, userID, sourceID int64, keys []string) error {
 	src, libs, err := s.loadLibraries(ctx, userID, sourceID)
 	if err != nil {
 		return err
 	}
-	for _, k := range keys {
-		if !slices.ContainsFunc(libs, func(l media.Library) bool { return l.Key == k }) {
-			return ErrUnknownLibrary
-		}
-	}
 	return s.db.InTx(ctx, func(tx store.Store) error {
+		selected, err := tx.ListSelectedLibraries(ctx, src.ID)
+		if err != nil {
+			return err
+		}
+		titles := map[string]string{}
+		for _, s := range selected {
+			titles[s.Key] = s.Title
+		}
+		for _, l := range libs {
+			titles[l.Key] = l.Title
+		}
+		var chosen []store.SelectedLibrary
+		for _, key := range slices.Compact(slices.Sorted(slices.Values(keys))) {
+			title, known := titles[key]
+			if !known {
+				return ErrUnknownLibrary
+			}
+			chosen = append(chosen, store.SelectedLibrary{Key: key, Title: title})
+		}
 		if err := tx.ClearAnimeLibraries(ctx, src.ID); err != nil {
 			return err
 		}
-		return tx.AddAnimeLibraries(ctx, src.ID, slices.Compact(slices.Sorted(slices.Values(keys))))
+		return tx.AddAnimeLibraries(ctx, src.ID, chosen)
 	})
 }
 

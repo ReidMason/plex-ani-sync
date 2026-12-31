@@ -299,16 +299,29 @@ func (s *Store) SetJellyfinSignInRejected(ctx context.Context, mediaSourceID int
 	return s.q.SetJellyfinSignInRejected(ctx, dbgen.SetJellyfinSignInRejectedParams{MediaSourceID: mediaSourceID, DeviceID: deviceID, Rejected: rejected})
 }
 
-func (s *Store) ListAnimeLibraryKeys(ctx context.Context, mediaSourceID int64) ([]string, error) {
-	return s.q.ListAnimeLibraryKeys(ctx, mediaSourceID)
+func (s *Store) ListSelectedLibraries(ctx context.Context, mediaSourceID int64) ([]store.SelectedLibrary, error) {
+	rows, err := s.q.ListSelectedLibraries(ctx, mediaSourceID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.SelectedLibrary, len(rows))
+	for i, r := range rows {
+		out[i] = store.SelectedLibrary{Key: r.LibraryKey, Title: r.Title}
+	}
+	return out, nil
 }
 
 func (s *Store) ClearAnimeLibraries(ctx context.Context, mediaSourceID int64) error {
 	return s.q.ClearAnimeLibraries(ctx, mediaSourceID)
 }
 
-func (s *Store) AddAnimeLibraries(ctx context.Context, mediaSourceID int64, keys []string) error {
-	return s.q.AddAnimeLibraries(ctx, dbgen.AddAnimeLibrariesParams{MediaSourceID: mediaSourceID, LibraryKeys: keys})
+func (s *Store) AddAnimeLibraries(ctx context.Context, mediaSourceID int64, libraries []store.SelectedLibrary) error {
+	params := dbgen.AddAnimeLibrariesParams{MediaSourceID: mediaSourceID}
+	for _, l := range libraries {
+		params.LibraryKeys = append(params.LibraryKeys, l.Key)
+		params.Titles = append(params.Titles, l.Title)
+	}
+	return s.q.AddAnimeLibraries(ctx, params)
 }
 
 func (s *Store) ListAnimeLibrariesForUser(ctx context.Context, userID int64) ([]store.AnimeLibrary, error) {

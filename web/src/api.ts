@@ -27,6 +27,7 @@ export interface Library {
   key: string;
   title: string;
   selected: boolean;
+  missing: boolean;
 }
 
 interface AnimeEpisode {
@@ -314,7 +315,7 @@ export function useHasAnimeLibraries(): boolean | undefined {
   const sources = useMediaSources(true);
   const libraries = useQueries({ queries: (sources.data ?? []).map((source) => librariesQuery(queryClient, source.id)) });
   if (!sources.isSuccess || libraries.some((q) => !q.isSuccess)) return undefined;
-  return libraries.some((q) => q.data?.some((l) => l.selected));
+  return libraries.some((q) => q.data?.some((l) => l.selected && !l.missing));
 }
 
 export async function setAnimeLibraries(mediaSourceId: number, keys: string[]): Promise<void> {

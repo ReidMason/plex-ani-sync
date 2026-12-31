@@ -74,6 +74,12 @@ type JellyfinSignIn struct {
 	Rejected bool
 }
 
+// SelectedLibrary is an Anime Library as it was when the User chose it. Title is empty for one chosen before titles were kept.
+type SelectedLibrary struct {
+	Key   string
+	Title string
+}
+
 type AnimeLibrary struct {
 	MediaSourceID int64
 	URL           string
@@ -180,9 +186,9 @@ type Store interface {
 	JellyfinSignIn(ctx context.Context, mediaSourceID int64) (JellyfinSignIn, error)
 	// SetJellyfinSignInRejected changes nothing once the Media Source has a sign-in with another device ID.
 	SetJellyfinSignInRejected(ctx context.Context, mediaSourceID int64, deviceID string, rejected bool) error
-	ListAnimeLibraryKeys(ctx context.Context, mediaSourceID int64) ([]string, error)
+	ListSelectedLibraries(ctx context.Context, mediaSourceID int64) ([]SelectedLibrary, error)
 	ClearAnimeLibraries(ctx context.Context, mediaSourceID int64) error
-	AddAnimeLibraries(ctx context.Context, mediaSourceID int64, keys []string) error
+	AddAnimeLibraries(ctx context.Context, mediaSourceID int64, libraries []SelectedLibrary) error
 	ListAnimeLibrariesForUser(ctx context.Context, userID int64) ([]AnimeLibrary, error)
 
 	Schedule(ctx context.Context, userID int64) (Schedule, error)

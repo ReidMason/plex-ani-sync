@@ -88,6 +88,34 @@ describe("choosing Anime Libraries", () => {
     expect(await api.requestsTo("PUT", "/api/media-sources/2/anime-libraries")[0].json()).toEqual({ keys: ["a"] });
   });
 
+  it("warns about a chosen Library that is gone until it is unticked", async () => {
+    let selected = ["a", "b"];
+    const { api, user } = await renderApp(
+      {
+        ...routes,
+        "GET /api/media-sources": [den],
+        "GET /api/media-sources/2/libraries": () => [
+          { key: "b", title: "Shows", selected: true, missing: false },
+          ...(selected.includes("a") ? [{ key: "a", title: "Anime", selected: true, missing: true }] : []),
+        ],
+        "PUT /api/media-sources/2/anime-libraries": async (request: Request) => {
+          selected = (await request.clone().json()).keys;
+          return null;
+        },
+      },
+      "/media-sources",
+    );
+    const row = await rowOf(den.url);
+    expect(await row.findByText(/This library is no longer on the server/)).toBeVisible();
+
+    await user.click(row.getByRole("checkbox", { name: "Anime" }));
+
+    await waitFor(() => expect(row.queryByRole("checkbox", { name: "Anime" })).not.toBeInTheDocument());
+    expect(row.queryByText(/This library is no longer on the server/)).not.toBeInTheDocument();
+    expect(row.getByRole("checkbox", { name: "Shows" })).toBeChecked();
+    expect(await api.requestsTo("PUT", "/api/media-sources/2/anime-libraries")[0].json()).toEqual({ keys: ["b"] });
+  });
+
   it("says when a Jellyfin server has no Libraries of shows", async () => {
     await renderApp({ ...routes, "GET /api/media-sources": [den] }, "/media-sources");
 
