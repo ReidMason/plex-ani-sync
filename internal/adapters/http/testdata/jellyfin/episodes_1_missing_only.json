@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/Items",
+    "query": {
+      "userId": "00000000000000000000000000000002",
+      "recursive": "true",
+      "fields": "ProviderIds",
+      "enableUserData": "true",
+      "parentId": "00000000000000000000000000000007",
+      "includeItemTypes": "Episode",
+      "isMissing": "true"
+    }
+  },
+  "status": 200,
+  "contentType": "application/json; charset=utf-8",
+  "body": {
+    "Items": [
+      {
+        "Name": "Mini Anime \"Magic of ??\" / Vol.2: Magic to Remove Only Alcohol From Booze",
+        "ServerId": "00000000000000000000000000000001",
+        "Id": "0000000000000000000000000000000b",
+        "ProductionYear": 2023,
+        "IndexNumber": 2,
+        "ParentIndexNumber": 0,
+        "ProviderIds": {
+          "Tvdb": "10117638"
+        },
+        "IsFolder": false,
+        "Type": "Episode",
+        "UserData": {
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 0,
+          "IsFavorite": false,
+          "Played": false,
+          "ItemId": "0000000000000000000000000000000b"
+        },
+        "SeriesName": "Frieren: Beyond Journey's End",
+        "SeriesId": "00000000000000000000000000000008",
+        "SeasonId": "0000000000000000000000000000000a",
+        "SeasonName": "Specials",
+        "LocationType": "Virtual"
+      }
+    ],
+    "TotalRecordCount": 1,
+    "StartIndex": 0
+  }
+}

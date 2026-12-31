@@ -1,0 +1,12 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/UserViews",
+    "query": {
+      "userId": "00000000000000000000000000000002"
+    }
+  },
+  "status": 401,
+  "contentType": null,
+  "body": null
+}

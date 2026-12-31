@@ -1,0 +1,9 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/Sessions/Logout"
+  },
+  "status": 204,
+  "contentType": null,
+  "body": null
+}

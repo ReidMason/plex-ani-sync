@@ -1,0 +1,51 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/UserViews",
+    "query": {
+      "userId": "00000000000000000000000000000002"
+    }
+  },
+  "status": 200,
+  "contentType": "application/json; charset=utf-8",
+  "body": {
+    "Items": [
+      {
+        "Name": "Library 1",
+        "ServerId": "00000000000000000000000000000001",
+        "Id": "00000000000000000000000000000007",
+        "ProviderIds": {},
+        "IsFolder": true,
+        "Type": "CollectionFolder",
+        "UserData": {
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 0,
+          "IsFavorite": false,
+          "Played": false,
+          "ItemId": "00000000000000000000000000000007"
+        },
+        "CollectionType": "tvshows",
+        "LocationType": "FileSystem"
+      },
+      {
+        "Name": "Library 2",
+        "ServerId": "00000000000000000000000000000001",
+        "Id": "00000000000000000000000000000011",
+        "ProviderIds": {},
+        "IsFolder": true,
+        "Type": "CollectionFolder",
+        "UserData": {
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 0,
+          "IsFavorite": false,
+          "Played": false,
+          "ItemId": "00000000000000000000000000000011"
+        },
+        "CollectionType": "movies",
+        "LocationType": "FileSystem"
+      }
+    ],
+    "TotalRecordCount": 2,
+    "StartIndex": 0
+  }
+}

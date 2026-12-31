@@ -1,0 +1,16 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/System/Info/Public"
+  },
+  "status": 200,
+  "contentType": "application/json; charset=utf-8",
+  "body": {
+    "LocalAddress": "http://jellyfin.test:8096",
+    "ServerName": "Test Server",
+    "Version": "12.4.0",
+    "ProductName": "Jellyfin Server",
+    "Id": "00000000000000000000000000000001",
+    "StartupWizardCompleted": true
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/QuickConnect/Initiate"
+  },
+  "status": 200,
+  "contentType": "application/json; charset=utf-8",
+  "body": {
+    "Authenticated": false,
+    "Secret": "fake-quick-connect-secret-3",
+    "Code": "123456",
+    "DeviceId": "00000000000000000000000000000005",
+    "DeviceName": "Recorder",
+    "AppName": "Response Recorder",
+    "AppVersion": "1.0.0",
+    "DateAdded": "2026-01-02T03:04:05.1912351Z"
+  }
+}
