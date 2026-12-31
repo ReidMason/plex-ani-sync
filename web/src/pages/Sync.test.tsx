@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { fakeMe } from "@/test/fakeApi";
 import { renderApp } from "@/test/renderApp";
 
 const change = (anilistId: number, title: string, current: { status: string; progress: number } | null = null) => ({
@@ -183,6 +184,33 @@ describe("Sync page with an Unavailable Media Source", () => {
     await user.click(screen.getByRole("button", { name: "Refresh plan" }));
 
     await waitFor(() => expect(screen.queryByText(/http:\/\/attic:32400/)).not.toBeInTheDocument());
+  });
+
+  it.each([
+    ["misses a source", { status: 200, body: plan }],
+    ["fails", { status: 403, body: { error: "no_access" } }],
+  ])("asks to sign in again on the media sources page after a sync that %s", async (_, response) => {
+    let expired = false;
+    const { user } = await renderApp(
+      {
+        ...routes,
+        "GET /api/plex/servers": [],
+        "GET /api/me": () => fakeMe(expired),
+        "GET /api/media-sources": () => [unavailable(1, "http://attic:32400", expired)],
+        "POST /api/sync": () => {
+          expired = true;
+          return response;
+        },
+      },
+      "/sync",
+    );
+    await user.click(await screen.findByRole("button", { name: "Refresh plan" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Refresh plan" })).toBeEnabled());
+
+    await user.click(screen.getByRole("link", { name: "Media sources" }));
+
+    expect(await screen.findByText("Needs sign-in")).toBeVisible();
+    expect(screen.getByRole("alert")).toHaveTextContent("Plex rejected your sign-in");
   });
 
   it("shows no warning when every source was read", async () => {

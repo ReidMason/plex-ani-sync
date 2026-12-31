@@ -5,6 +5,7 @@ import { AppLink } from "@/components/AppLink";
 import { Time } from "@/components/Time";
 import { UnavailableWarning } from "@/components/UnavailableWarning";
 import { changeNoun } from "@/format";
+import { refreshSignIn } from "@/refresh";
 import {
   type ApplyResult,
   type SyncPlan,
@@ -256,7 +257,11 @@ function Plan({ plan, authorised, needsAuthorisation }: { plan: SyncPlan; author
 
 export function Sync() {
   const queryClient = useQueryClient();
-  const sync = useMutation({ mutationFn: syncNow, onSuccess: () => queryClient.invalidateQueries({ queryKey: ["sync-plan"] }) });
+  const sync = useMutation({
+    mutationFn: syncNow,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["sync-plan"] }),
+    onSettled: () => refreshSignIn(queryClient),
+  });
   const stored = useStoredSyncPlan();
   const status = useAniListStatus();
   const hasAnimeLibraries = useHasAnimeLibraries();

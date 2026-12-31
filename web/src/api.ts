@@ -1,6 +1,8 @@
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
+import { refreshSignIn } from "@/refresh";
+
 export class Unauthenticated extends Error {}
 class AlreadyRemoved extends Error {}
 
@@ -242,9 +244,11 @@ export async function setAnimeLibraries(mediaSourceId: number, keys: string[]): 
 }
 
 export function useAnime() {
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: ["anime"],
-    queryFn: (): Promise<AnimeList> => requestJSON("/api/anime", { failure: "Could not load anime" }),
+    queryFn: (): Promise<AnimeList> =>
+      requestJSON<AnimeList>("/api/anime", { failure: "Could not load anime" }).finally(() => refreshSignIn(queryClient)),
   });
 }
 
@@ -398,6 +402,7 @@ export function useRunActivity(): ActivityEvent[] {
       if (e.type === "finished" || e.type === "failed") {
         void queryClient.invalidateQueries({ queryKey: ["sync-plan"] });
         void queryClient.invalidateQueries({ queryKey: ["audit-records"] });
+        refreshSignIn(queryClient);
       }
     };
     return () => source.close();

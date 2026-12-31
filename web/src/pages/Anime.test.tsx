@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { fakeMe } from "@/test/fakeApi";
 import { renderApp } from "@/test/renderApp";
 
 const episode = (number: number, watched: boolean) => ({ number, title: `Episode ${number}`, watched, lastWatchedAt: null });
@@ -130,6 +131,31 @@ describe("mappings page with an Unavailable Media Source", () => {
 
     await screen.findByText("Partly Mapped Show");
     await waitFor(() => expect(screen.queryByText(/Could not read/)).not.toBeInTheDocument());
+  });
+
+  it.each([
+    ["misses a source", listOf([partlyMapped], [{ ...attic, needsSignIn: true }])],
+    ["fails", { status: 403, body: { error: "no_access" } }],
+  ])("asks to sign in again on the media sources page after a read that %s", async (_, response) => {
+    let expired = false;
+    const { user } = await renderApp(
+      {
+        "GET /api/me": () => fakeMe(expired),
+        "GET /api/media-sources": () => [{ ...attic, needsSignIn: expired }],
+        "GET /api/media-sources/2/libraries": [],
+        "GET /api/plex/servers": [],
+        "GET /api/anime": () => {
+          expired = true;
+          return response;
+        },
+      },
+      "/mappings",
+    );
+    await screen.findByText(/Could not (read|load anime)/);
+
+    await user.click(screen.getByRole("link", { name: "Media sources" }));
+
+    expect(await screen.findByText("Needs sign-in")).toBeVisible();
   });
 
   it("shows an error when no source could be read", async () => {

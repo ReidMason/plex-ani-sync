@@ -1,5 +1,5 @@
-import { screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 
 import { fakeMe } from "@/test/fakeApi";
 import { renderApp } from "@/test/renderApp";
@@ -108,5 +108,45 @@ describe("overview connection status", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Plex rejected your sign-in");
     expect(screen.getAllByRole("img", { name: "Needs sign-in" })).toHaveLength(1);
+  });
+});
+
+describe("overview when a run finds the sign-in expired", () => {
+  const source = (needsSignIn: boolean) => ({ id: 1, url: "http://attic:32400", kind: "plex", needsSignIn });
+
+  function controllableActivity() {
+    let send: ((event: MessageEvent) => void) | null = null;
+    vi.stubGlobal(
+      "EventSource",
+      class {
+        set onmessage(handler: (event: MessageEvent) => void) {
+          send = handler;
+        }
+        close() {}
+      },
+    );
+    return (event: object) => act(() => send?.(new MessageEvent("message", { data: JSON.stringify(event) })));
+  }
+
+  it.each(["finished", "failed"])("asks to sign in again once the run has %s", async (type) => {
+    const emit = controllableActivity();
+    let expired = false;
+    const { user } = await renderApp({
+      ...baseRoutes,
+      "GET /api/me": () => fakeMe(expired),
+      "GET /api/media-sources": () => [source(expired)],
+      "GET /api/media-sources/1/libraries": [],
+      "GET /api/plex/servers": [],
+      "GET /api/sync/plan": plan(),
+    });
+    await screen.findByText("Succeeded");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    expired = true;
+    emit({ type, at: "2026-01-01T10:00:00Z" });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Plex rejected your sign-in");
+    await user.click(screen.getByRole("link", { name: "Manage servers" }));
+    expect(await screen.findByText("Needs sign-in")).toBeVisible();
   });
 });
