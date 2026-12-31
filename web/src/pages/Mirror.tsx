@@ -184,6 +184,12 @@ function ShowsToChange({ shows, busy, marking, onApprove }: { shows: ShowChanges
           Plex will show these episodes as watched today. AniList syncs use the real dates instead.
         </Text>
       )}
+      <Checkbox
+        label="Select all"
+        checked={tickOf(changeIds(servers), rejected)}
+        disabled={busy}
+        onCheckedChange={(checked) => rejections.setRejected(changeIds(servers), checked === false)}
+      />
       <List>
         {shows.map((show) => (
           <ListItem key={show.tvdbId} className="flex-col items-stretch gap-2">

@@ -310,6 +310,25 @@ describe("Mirror page", () => {
     expect(screen.getByRole("button", { name: "Mark 2 episodes as played" })).toBeEnabled();
   });
 
+  it("ticks and unticks every show at once", async () => {
+    const { api, user } = await openMirror({ "GET /api/mirror/plan": bothOnJellyfin, "POST /api/mirror/plan/apply": applied });
+    const all = await screen.findByRole("checkbox", { name: "Select all" });
+    expect(all).toBeChecked();
+
+    await user.click(all);
+
+    expect(screen.getByRole("checkbox", { name: "Frieren" })).not.toBeChecked();
+    expect(screen.getByRole("button", { name: /^Mark 0 episodes/ })).toBeDisabled();
+
+    await user.click(screen.getByRole("checkbox", { name: "Bleach" }));
+    expect(all).toBePartiallyChecked();
+    await user.click(all);
+
+    expect(all).toBeChecked();
+    await user.click(screen.getByRole("button", { name: /^Mark 3 episodes/ }));
+    await waitFor(async () => expect(await sentTo(api)).toHaveLength(3));
+  });
+
   it("marks episodes on Plex too, and says which date Plex will show", async () => {
     const { user, api } = await openMirror({ "POST /api/mirror/plan/apply": applied });
     expect(await screen.findByText(/Plex will show these episodes as watched today/)).toBeVisible();
