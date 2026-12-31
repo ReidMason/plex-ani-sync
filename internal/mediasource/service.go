@@ -70,14 +70,15 @@ func New(o Options) *Service {
 }
 
 type MediaSource struct {
-	ID          int64  `json:"id"`
-	URL         string `json:"url"`
-	Kind        Kind   `json:"kind"`
-	NeedsSignIn bool   `json:"needsSignIn"`
+	ID               int64  `json:"id"`
+	URL              string `json:"url"`
+	Kind             Kind   `json:"kind"`
+	NeedsSignIn      bool   `json:"needsSignIn"`
+	IncludedInMirror bool   `json:"includedInMirror"`
 }
 
 func mediaSourceOf(row store.MediaSource) MediaSource {
-	return MediaSource{ID: row.ID, URL: row.URL, Kind: Kind(row.Kind)}
+	return MediaSource{ID: row.ID, URL: row.URL, Kind: Kind(row.Kind), IncludedInMirror: row.IncludedInMirror}
 }
 
 func (s *Service) List(ctx context.Context, userID int64) ([]MediaSource, error) {
@@ -96,6 +97,11 @@ func (s *Service) List(ctx context.Context, userID int64) ([]MediaSource, error)
 		out = append(out, src)
 	}
 	return out, nil
+}
+
+// SetIncludedInMirror reports false when the Media Source is not the user's.
+func (s *Service) SetIncludedInMirror(ctx context.Context, userID, sourceID int64, included bool) (updated bool, err error) {
+	return s.db.SetIncludedInMirror(ctx, sourceID, userID, included)
 }
 
 // Remove also signs out of a server whose sign-in belongs to the Media Source, but doesn't depend on that working.

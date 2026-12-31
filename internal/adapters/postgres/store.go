@@ -252,9 +252,13 @@ func (s *Store) PlexAccountToken(ctx context.Context, userID int64) ([]byte, err
 	return found(s.q.GetPlexAccount(ctx, userID))
 }
 
+func mediaSourceOf(r dbgen.GetMediaSourceRow) store.MediaSource {
+	return store.MediaSource{ID: r.ID, URL: r.Url, Kind: r.Kind, IncludedInMirror: r.IncludedInMirror}
+}
+
 func (s *Store) InsertMediaSource(ctx context.Context, userID int64, url, kind string) (store.MediaSource, error) {
 	r, err := s.q.InsertMediaSource(ctx, dbgen.InsertMediaSourceParams{UserID: userID, Url: url, Kind: kind})
-	return found(store.MediaSource{ID: r.ID, URL: r.Url, Kind: r.Kind}, err)
+	return found(mediaSourceOf(dbgen.GetMediaSourceRow(r)), err)
 }
 
 func (s *Store) ListMediaSources(ctx context.Context, userID int64) ([]store.MediaSource, error) {
@@ -264,9 +268,14 @@ func (s *Store) ListMediaSources(ctx context.Context, userID int64) ([]store.Med
 	}
 	out := make([]store.MediaSource, len(rows))
 	for i, r := range rows {
-		out[i] = store.MediaSource{ID: r.ID, URL: r.Url, Kind: r.Kind}
+		out[i] = mediaSourceOf(dbgen.GetMediaSourceRow(r))
 	}
 	return out, nil
+}
+
+func (s *Store) SetIncludedInMirror(ctx context.Context, id, userID int64, included bool) (bool, error) {
+	n, err := s.q.SetIncludedInMirror(ctx, dbgen.SetIncludedInMirrorParams{ID: id, UserID: userID, IncludedInMirror: included})
+	return n > 0, err
 }
 
 func (s *Store) DeleteMediaSource(ctx context.Context, id, userID int64) (bool, error) {
@@ -276,12 +285,12 @@ func (s *Store) DeleteMediaSource(ctx context.Context, id, userID int64) (bool, 
 
 func (s *Store) MediaSource(ctx context.Context, id, userID int64) (store.MediaSource, error) {
 	r, err := s.q.GetMediaSource(ctx, dbgen.GetMediaSourceParams{ID: id, UserID: userID})
-	return found(store.MediaSource{ID: r.ID, URL: r.Url, Kind: r.Kind}, err)
+	return found(mediaSourceOf(dbgen.GetMediaSourceRow(r)), err)
 }
 
 func (s *Store) LockMediaSource(ctx context.Context, id, userID int64) (store.MediaSource, error) {
 	r, err := s.q.LockMediaSource(ctx, dbgen.LockMediaSourceParams{ID: id, UserID: userID})
-	return found(store.MediaSource{ID: r.ID, URL: r.Url, Kind: r.Kind}, err)
+	return found(mediaSourceOf(dbgen.GetMediaSourceRow(r)), err)
 }
 
 func (s *Store) SaveJellyfinSignIn(ctx context.Context, mediaSourceID int64, n store.JellyfinSignIn) error {

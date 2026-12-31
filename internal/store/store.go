@@ -61,9 +61,10 @@ type TMDBLink struct {
 }
 
 type MediaSource struct {
-	ID   int64
-	URL  string
-	Kind string
+	ID               int64
+	URL              string
+	Kind             string
+	IncludedInMirror bool
 }
 
 type JellyfinSignIn struct {
@@ -177,6 +178,7 @@ type Store interface {
 	// InsertMediaSource returns ErrNotFound when the user already has a source with that URL.
 	InsertMediaSource(ctx context.Context, userID int64, url, kind string) (MediaSource, error)
 	ListMediaSources(ctx context.Context, userID int64) ([]MediaSource, error)
+	SetIncludedInMirror(ctx context.Context, id, userID int64, included bool) (updated bool, err error)
 	DeleteMediaSource(ctx context.Context, id, userID int64) (deleted bool, err error)
 	MediaSource(ctx context.Context, id, userID int64) (MediaSource, error)
 	// LockMediaSource is MediaSource that also makes other callers of it wait until the transaction ends.
