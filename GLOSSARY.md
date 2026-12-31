@@ -17,7 +17,7 @@ A User's plex.tv identity, proven by signing in with Plex. It holds the credenti
 _Avoid_: Plex login, Plex user
 
 **Jellyfin Sign-in**:
-A User's proof of who they are on one Jellyfin server, given by approving a code there or by username and password. It belongs to a single Media Source, because Jellyfin has no identity shared between servers.
+A User's proof of who they are on one Jellyfin server, given by approving a code there or by username and password. It belongs to a single Media Source, because Jellyfin has no identity shared between servers. Signing in again replaces it and keeps the Anime Libraries; the User may do so as a different Jellyfin user.
 _Avoid_: Jellyfin Account, API key
 
 **Media Source**:
