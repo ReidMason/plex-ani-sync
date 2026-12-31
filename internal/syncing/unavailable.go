@@ -58,3 +58,8 @@ func lacksUsableSignIn(err error) bool {
 	var signIn mediasource.SignInError
 	return errors.As(err, &signIn)
 }
+
+func isUnknownKind(err error) bool {
+	var unknown mediasource.UnknownKindError
+	return errors.As(err, &unknown)
+}

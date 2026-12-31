@@ -26,6 +26,11 @@ type SignInError struct{ error }
 
 func (e SignInError) Unwrap() error { return e.error }
 
+// UnknownKindError marks a Media Source of a kind this version can't read, such as one saved before a rollback.
+type UnknownKindError struct{ Kind Kind }
+
+func (e UnknownKindError) Error() string { return fmt.Sprintf("unknown media source kind %q", e.Kind) }
+
 type Options struct {
 	PlexAccount *plexaccount.Service
 	Readers     map[Kind]media.Source
@@ -149,12 +154,12 @@ type OpenSource struct {
 	conn   media.Connection
 }
 
-// Open returns a SignInError when the User has no usable sign-in for the Media Source. It doesn't contact the server.
+// Open returns an UnknownKindError for a kind it can't read and a SignInError when the User has no usable sign-in for the Media Source. It doesn't contact the server.
 func (s *Service) Open(ctx context.Context, userID int64, src store.MediaSource) (OpenSource, error) {
 	kind := Kind(src.Kind)
 	reader, ok := s.readers[kind]
 	if !ok {
-		return OpenSource{}, fmt.Errorf("no media source for kind %q", kind)
+		return OpenSource{}, UnknownKindError{kind}
 	}
 	token, err := s.token(ctx, userID, kind)
 	if err != nil {
@@ -172,7 +177,7 @@ func (s *Service) token(ctx context.Context, userID int64, kind Kind) (string, e
 		}
 		return token, err
 	default:
-		return "", fmt.Errorf("no credentials for media source kind %q", kind)
+		return "", UnknownKindError{kind}
 	}
 }
 

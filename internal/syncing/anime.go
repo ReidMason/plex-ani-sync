@@ -184,7 +184,7 @@ type sourceRead struct {
 
 func (sy *syncer) readSource(ctx context.Context, userID int64, sel selection) (sourceRead, error) {
 	open, err := sy.mediaSources.Open(ctx, userID, sel.source)
-	if lacksUsableSignIn(err) {
+	if lacksUsableSignIn(err) || isUnknownKind(err) {
 		return sourceRead{unavailableCause: err}, nil
 	}
 	if err != nil {
