@@ -165,7 +165,7 @@ func TestAMarkThatLandedButCouldNotBeReadBackDoesNotAffectAniList(t *testing.T) 
 			b.removeServer(jellyfin.URL)
 
 			assertPlayedOnce(t, plex, 0)
-			assertRecords(t, b.mirrorRecords(), "Frieren 1x1 unconfirmed: The server gave no answer, so it may or may not have been marked")
+			assertRecords(t, b.mirrorRecords(), "Frieren 1x1 unconfirmed: The server gave no clear answer, so it may or may not have been marked")
 			b.assertStaysDropped()
 
 			p.clock.Advance(20 * time.Minute)
@@ -173,6 +173,19 @@ func TestAMarkThatLandedButCouldNotBeReadBackDoesNotAffectAniList(t *testing.T) 
 			b.assertBackToWatching()
 		})
 	}
+}
+
+func TestAMarkThatLandsAfterPlexAnsweredWithAnErrorDoesNotAffectAniList(t *testing.T) {
+	t.Parallel()
+	p, b, jellyfin, plex := droppedToPlex(t, playedByAlice(60))
+	plex.FailMarks(plexItem(0))
+
+	b.mustApplyMirrorPlan(b.mustMakeMirrorPlan().changesOn(plex.URL)[0]).assertCounts(t, 0, 0, 1)
+	p.clock.Advance(5 * time.Second)
+	plex.PlayAt(plexItem(0), p.clock.Now())
+	b.removeServer(jellyfin.URL)
+
+	b.assertStaysDropped()
 }
 
 func TestARealPlayCountsAfterAMarkThatNeverLanded(t *testing.T) {
@@ -298,7 +311,7 @@ func TestAPlexEpisodeThatFailedCanBeTriedAgain(t *testing.T) {
 	plex.FailMarks()
 
 	applied.assertCounts(t, 1, 0, 1)
-	assertFailures(t, applied.Plan, "1x2: The server answered with an error")
+	assertFailures(t, applied.Plan, "1x2: The server gave no clear answer, so it may or may not have been marked")
 	b.mustApplyMirrorPlan(applied.Plan.changesOn(plex.URL)...).assertCounts(t, 1, 0, 0)
 	assertPlayedOnce(t, plex, 0, 1)
 	assertRecords(t, b.mirrorRecords()[:1], "Frieren 1x2 succeeded")

@@ -46,17 +46,8 @@ func (s *Source) MarkPlayed(ctx context.Context, conn media.Connection, itemID s
 		resp.Body.Close()
 	}
 	state, readErr := s.PlayState(ctx, conn, itemID)
-	switch {
-	case state.Played:
+	if state.Played {
 		return state.LastPlayedAt, nil
-	case err == nil && readErr == nil:
-		return nil, fmt.Errorf("%w: accepted, but still unplayed", media.ErrUnconfirmed)
-	case err == nil:
-		return nil, fmt.Errorf("%w: accepted, but not read back: %w", media.ErrUnconfirmed, readErr)
-	case errors.Is(readErr, media.ErrItemGone):
-		return nil, readErr
-	case readErr != nil, errors.Is(err, media.ErrUnreachable):
-		return nil, fmt.Errorf("%w: %w", media.ErrUnconfirmed, err)
 	}
-	return nil, err
+	return nil, whyUnplayed(err, readErr)
 }

@@ -318,9 +318,13 @@ func (s *Source) get(ctx context.Context, client *http.Client, conn media.Connec
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return nil, media.ErrNoAccess
 	case http.StatusNotFound:
-		return nil, fmt.Errorf("%w: %w: GET %s", plex.ErrNotPlexServer, media.ErrItemGone, path)
+		return nil, fmt.Errorf("%w: %w: %w: GET %s", plex.ErrNotPlexServer, media.ErrItemGone, errRefused, path)
 	}
-	return nil, fmt.Errorf("%w: GET %s returned %d", plex.ErrNotPlexServer, path, resp.StatusCode)
+	err = fmt.Errorf("%w: GET %s returned %d", plex.ErrNotPlexServer, path, resp.StatusCode)
+	if isRefusal(resp.StatusCode) {
+		return nil, fmt.Errorf("%w: %w", errRefused, err)
+	}
+	return nil, err
 }
 
 func groupLeaves(leaves []leaf, ids map[string]media.ExternalIDs) []media.Show {

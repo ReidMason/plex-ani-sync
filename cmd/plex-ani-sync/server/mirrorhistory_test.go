@@ -58,17 +58,17 @@ func TestEveryMirrorWriteIsListedNewestFirst(t *testing.T) {
 	t.Parallel()
 	p, b, _, jellyfin := plexToJellyfin(t)
 	changes := b.mustMakeMirrorPlan().changesOn(jellyfin.URL)
-	jellyfin.FailMarks(jellyfinItem(1))
+	jellyfin.RefuseMarks(jellyfinItem(1))
 
 	b.mustApplyMirrorPlan(changes[0])
 	p.clock.Advance(time.Hour)
 	b.mustApplyMirrorPlan(changes[1])
-	jellyfin.FailMarks()
+	jellyfin.RefuseMarks()
 	p.clock.Advance(time.Hour)
 	b.mustApplyMirrorPlan(changes[1])
 
 	records := b.mirrorRecords()
-	assertRecords(t, records, "Frieren 1x2 succeeded", "Frieren 1x2 failed: The server answered with an error", "Frieren 1x1 succeeded")
+	assertRecords(t, records, "Frieren 1x2 succeeded", "Frieren 1x2 failed: The server refused to mark it as played", "Frieren 1x1 succeeded")
 	for i, r := range records {
 		if want := testStart.Add(time.Duration(2-i) * time.Hour); !r.AttemptedAt.Equal(want) {
 			t.Errorf("record %d attempted at %s, want %s", i, r.AttemptedAt, want)
@@ -86,7 +86,7 @@ func TestAnUnansweredWriteIsListedAsUnconfirmed(t *testing.T) {
 
 	b.mustApplyMirrorPlan(b.mustMakeMirrorPlan().changesOn(second.URL)...)
 
-	assertRecords(t, b.mirrorRecords(), "Frieren 1x1 unconfirmed: The server gave no answer, so it may or may not have been marked")
+	assertRecords(t, b.mirrorRecords(), "Frieren 1x1 unconfirmed: The server gave no clear answer, so it may or may not have been marked")
 }
 
 func TestEachCopyAndAFileHoldingSeveralEpisodesHaveTheirOwnRecord(t *testing.T) {

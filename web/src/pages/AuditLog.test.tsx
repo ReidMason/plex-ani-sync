@@ -94,7 +94,7 @@ const mirrorRecord = (id: number, showTitle: string, number: number | null, atte
 
 const mirrorRecords = [
   mirrorRecord(3, "Frieren", 10, "2025-03-03T10:00:00Z", "succeeded"),
-  mirrorRecord(2, "Frieren", 9, "2025-03-02T10:00:00Z", "unconfirmed", "The server gave no answer, so it may or may not have been marked"),
+  mirrorRecord(2, "Frieren", 9, "2025-03-02T10:00:00Z", "unconfirmed", "The server gave no clear answer, so it may or may not have been marked"),
   mirrorRecord(1, "Bleach", null, "2025-03-01T10:00:00Z", "failed", "The server answered with an error"),
 ];
 
@@ -132,7 +132,7 @@ describe("mirror history", () => {
     const badge = await screen.findByText("Unconfirmed");
     expect(badge.className).not.toContain("destructive");
     expect(badge.className).not.toContain("success");
-    expect(screen.getByText("The server gave no answer, so it may or may not have been marked")).toBeInTheDocument();
+    expect(screen.getByText("The server gave no clear answer, so it may or may not have been marked")).toBeInTheDocument();
     expect(screen.queryByText("Failed")).not.toBeInTheDocument();
     expect(screen.queryByText("Succeeded")).not.toBeInTheDocument();
   });

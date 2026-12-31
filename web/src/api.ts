@@ -530,7 +530,7 @@ export interface MirrorRecord {
   showTitle: string;
   episode: MirrorEpisode;
   mediaSource: Pick<MediaSource, "url" | "kind">;
-  /** Unconfirmed means the server gave no answer, so the episode may or may not have been marked. */
+  /** Unconfirmed means the server gave no clear answer, so the episode may or may not have been marked. */
   outcome: "succeeded" | "failed" | "unconfirmed";
   failure?: string;
 }

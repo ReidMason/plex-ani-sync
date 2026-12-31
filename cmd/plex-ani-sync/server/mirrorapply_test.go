@@ -340,7 +340,7 @@ func TestEachEpisodeSucceedsOrFailsOnItsOwnAndCanBeTriedAgain(t *testing.T) {
 	retried := b.mustApplyMirrorPlan(stored.changesOn(jellyfin.URL)...)
 
 	stored.assertProposed(t, jellyfin.URL, "Frieren 1x2")
-	assertFailures(t, stored, "1x2: The server answered with an error")
+	assertFailures(t, stored, "1x2: The server gave no clear answer, so it may or may not have been marked")
 	retried.assertCounts(t, 1, 0, 0)
 	retried.Plan.assertProposed(t, jellyfin.URL)
 	for n := range 3 {
@@ -384,7 +384,7 @@ func TestAWriteTheServerDidNotAnswerIsNotRepeatedOnceItIsKnownToHaveWorked(t *te
 			second.SetDown(false)
 			retried := b.mustApplyMirrorPlan(applied.Plan.changesOn(second.URL)...)
 
-			const reason = "The server gave no answer, so it may or may not have been marked"
+			const reason = "The server gave no clear answer, so it may or may not have been marked"
 			applied.assertCounts(t, 0, 0, 1)
 			assertFailures(t, applied.Plan, "1x1: "+reason)
 			assertStored(t, p.dbURL, []byte(reason))

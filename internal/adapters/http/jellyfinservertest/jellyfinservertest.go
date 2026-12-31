@@ -36,6 +36,7 @@ type Server struct {
 	keepsSessions   bool
 	held            *heldResponses
 	failingMarks    map[string]bool
+	refusedMarks    []string
 
 	goesDownOnMark, carriesOutLastMark bool
 }

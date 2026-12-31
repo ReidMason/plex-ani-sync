@@ -32,7 +32,7 @@ const (
 	failureSignIn        = "The server rejected its sign-in. Sign in to it again"
 	failureNoAccess      = "The server refused to mark it as played"
 	failureItemGone      = "The server no longer has it"
-	failureUnconfirmed   = "The server gave no answer, so it may or may not have been marked"
+	failureUnconfirmed   = "The server gave no clear answer, so it may or may not have been marked"
 	failureServerError   = "The server answered with an error"
 	failureNotRecordable = "Not tried, because it could not be recorded in the history"
 	failureSharedFile    = "Not tried, because its file also holds an episode that was not approved. Make a new plan to see both"
@@ -423,10 +423,10 @@ func (w *serverWrites) noteAnswer(err error) {
 	switch {
 	case lacksUsableSignIn(err):
 		w.stopped = failureSignIn
-	case !errors.Is(err, media.ErrUnconfirmed):
-		w.unanswered = 0
-	default:
+	case errors.Is(err, media.ErrUnreachable):
 		w.countUnanswered()
+	default:
+		w.unanswered = 0
 	}
 }
 

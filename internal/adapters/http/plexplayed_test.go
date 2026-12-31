@@ -113,7 +113,13 @@ func TestAMarkPlexDidNotClearlyCarryOutIsSettledByReadingTheEpisodeBack(t *testi
 		"hung up and unplayed":      {hangingUp, unplayed, media.ErrUnconfirmed},
 		"hung up and unreadable":    {hangingUp, hangingUp, media.ErrUnconfirmed},
 		"error page and unreadable": {answering(500, ""), answering(500, ""), media.ErrUnconfirmed},
-		"error page and unplayed":   {answering(500, ""), unplayed, plex.ErrNotPlexServer},
+		"error page and unplayed":   {answering(500, ""), unplayed, media.ErrUnconfirmed},
+		"timed out and unplayed":    {answering(408, ""), unplayed, media.ErrUnconfirmed},
+		"redirected and unplayed":   {answering(302, ""), unplayed, media.ErrUnconfirmed},
+		"hung up and gone":          {hangingUp, answering(404, ""), media.ErrUnconfirmed},
+		"error page and gone":       {answering(500, ""), answering(404, ""), media.ErrUnconfirmed},
+		"refused and unplayed":      {answering(400, ""), unplayed, plex.ErrNotPlexServer},
+		"refused and unreadable":    {answering(400, ""), hangingUp, media.ErrUnconfirmed},
 		"unknown to the server":     {answering(404, ""), answering(404, ""), media.ErrItemGone},
 	} {
 		t.Run(name, func(t *testing.T) {

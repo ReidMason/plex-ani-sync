@@ -21,15 +21,10 @@ func (c *JellyfinServer) MarkPlayed(ctx context.Context, serverURL string, s jel
 		return state.playedAt(), err
 	}
 	readBack, readErr := c.userData(ctx, serverURL, s, itemID)
-	switch {
-	case errors.Is(readErr, media.ErrItemGone):
-		return nil, readErr
-	case readBack.isPlayed():
+	if readBack.isPlayed() {
 		return readBack.playedAt(), nil
-	case readErr != nil, errors.Is(err, media.ErrUnreachable):
-		return nil, fmt.Errorf("%w: %w", media.ErrUnconfirmed, err)
 	}
-	return nil, err
+	return nil, whyUnplayed(err, readErr)
 }
 
 func (c *JellyfinServer) PlayState(ctx context.Context, serverURL string, s jellyfin.SignIn, itemID string) (media.PlayState, error) {
@@ -55,6 +50,9 @@ func (c *JellyfinServer) sendPlayed(ctx context.Context, serverURL string, s jel
 	}
 	var state jellyfinUserData
 	if err := decodeJellyfin(resp, &state); err != nil {
+		if isRefusal(resp.StatusCode) {
+			return nil, fmt.Errorf("%w: %w", errRefused, err)
+		}
 		return nil, err
 	}
 	if !state.isPlayed() {

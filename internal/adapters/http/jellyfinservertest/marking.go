@@ -3,6 +3,7 @@ package jellyfinservertest
 import (
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
@@ -50,6 +51,13 @@ func (s *Server) FailMarks(itemIDs ...string) {
 	}
 }
 
+// RefuseMarks answers 403 to marking these items, which stay unplayed. Without any it stops refusing.
+func (s *Server) RefuseMarks(itemIDs ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refusedMarks = itemIDs
+}
+
 // GoDownOnMark takes the server down as it receives the next mark, which it carries out first if asked to.
 func (s *Server) GoDownOnMark(carryOut bool) {
 	s.mu.Lock()
@@ -82,6 +90,9 @@ func (s *Server) markPlayed(w http.ResponseWriter, r *http.Request, username str
 	switch {
 	case e == nil:
 		w.WriteHeader(http.StatusNotFound)
+		return
+	case slices.Contains(s.refusedMarks, itemID):
+		w.WriteHeader(http.StatusForbidden)
 		return
 	case s.failingMarks[itemID]:
 		http.Error(w, "Error processing request.", http.StatusInternalServerError)
