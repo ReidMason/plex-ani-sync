@@ -19,6 +19,7 @@ const fakeMediaSource = {
 const defaultRoutes: FakeRoutes = {
   "GET /api/me": fakeMe(),
   "GET /api/media-sources": [fakeMediaSource],
+  "GET /api/mirror/run": null,
 };
 
 export interface FakeApi {

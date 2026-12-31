@@ -489,6 +489,22 @@ export function useMirrorPlan() {
   });
 }
 
+export interface MirrorRun {
+  kind: "plan" | "apply";
+  startedAt: string;
+}
+
+const mirrorRunPollMs = 2000;
+
+/** The Mirror plan being made or applied, wherever that was started from, or null. */
+export function useMirrorRun() {
+  return useQuery({
+    queryKey: ["mirror-run"],
+    queryFn: (): Promise<MirrorRun | null> => requestJSON("/api/mirror/run", { failure: "Could not check whether Mirror is running" }),
+    refetchInterval: ({ state }) => (state.data ? mirrorRunPollMs : false),
+  });
+}
+
 export class TooFewReachable extends Error {
   constructor(readonly unavailable: MediaSourceStatus[]) {
     super("Fewer than two included servers could be read, so no plan was made.");

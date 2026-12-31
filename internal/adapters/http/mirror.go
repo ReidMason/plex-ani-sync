@@ -32,6 +32,10 @@ func (h *handlers) storedMirrorPlan(w http.ResponseWriter, r *http.Request, s st
 	h.writeStoredPlan(w, plan, err)
 }
 
+func (h *handlers) mirrorRun(w http.ResponseWriter, _ *http.Request, s store.SessionUser) {
+	writeJSON(w, h.Sync.MirrorRun(s.UserID))
+}
+
 func (h *handlers) applyMirrorPlan(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
 	var body struct {
 		Changes []syncing.MirrorChange `json:"changes"`

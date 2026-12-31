@@ -174,6 +174,43 @@ describe("Mirror page", () => {
     expect(screen.queryByText(/Nothing to mark as played/)).not.toBeInTheDocument();
   });
 
+  const startedAt = new Date().toISOString();
+
+  it("shows a plan already being made when opened, then the plan", async () => {
+    let made = false;
+    await openMirror({
+      "GET /api/mirror/run": () => (made ? null : { kind: "plan", startedAt }),
+      "GET /api/mirror/plan": () => (made ? { ...plan, madeAt: new Date(Date.now() + 1000).toISOString() } : noPlan),
+    });
+
+    expect(await screen.findByText(/Making a plan/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Make a plan" })).toBeDisabled();
+    made = true;
+
+    expect(await screen.findByRole("heading", { name: "Frieren" }, { timeout: 4000 })).toBeVisible();
+    expect(screen.queryByText(/Making a plan\./)).not.toBeInTheDocument();
+    expect(screen.queryByText(/ended without making a plan/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Make a new plan" })).toBeEnabled();
+  });
+
+  it("says so when a plan already being made when opened fails", async () => {
+    let failed = false;
+    await openMirror({ "GET /api/mirror/run": () => (failed ? null : { kind: "plan", startedAt }) });
+    expect(await screen.findByText(/Making a plan\./)).toBeVisible();
+    failed = true;
+
+    expect(await screen.findByText(/ended without making a plan/, {}, { timeout: 4000 })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Frieren" })).toBeVisible();
+  });
+
+  it("shows episodes already being marked when opened, and lets nothing else start", async () => {
+    await openMirror({ "GET /api/mirror/run": { kind: "apply", startedAt } });
+
+    expect(await screen.findByText(/Marking episodes as played/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Make a new plan" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Mark 4 episodes/ })).toBeDisabled();
+  });
+
   it("explains when a sync is running", async () => {
     const { user } = await openMirror({ "POST /api/mirror/plan": { status: 409, body: { error: "sync_in_progress" } } });
     await user.click(await screen.findByRole("button", { name: "Make a new plan" }));

@@ -3,13 +3,29 @@ package syncing
 import (
 	"context"
 	"sync"
+	"time"
+)
+
+// MirrorRun is a Mirror Plan being made or applied.
+type MirrorRun struct {
+	Kind      MirrorRunKind `json:"kind"`
+	StartedAt time.Time     `json:"startedAt"`
+}
+
+type MirrorRunKind string
+
+const (
+	MirrorRunPlan  MirrorRunKind = "plan"
+	MirrorRunApply MirrorRunKind = "apply"
 )
 
 type activeRun struct {
 	exclusive bool
-	done      chan struct{}
-	plan      SyncPlan
-	err       error
+	// mirror is nil for a sync.
+	mirror *MirrorRun
+	done   chan struct{}
+	plan   SyncPlan
+	err    error
 }
 
 type runCoordinator struct {
@@ -66,17 +82,26 @@ func (c *runCoordinator) execute(userID int64, run *activeRun, fn func() (SyncPl
 	return run.plan, true, run.err
 }
 
-// exclusive keeps every other run for the User out until release is called; ok=false means one is already active.
-func (c *runCoordinator) exclusive(userID int64) (release func(), ok bool) {
+// exclusive keeps every other run for the User out until release is called; ok=false means one is already active. mirror is nil for a sync.
+func (c *runCoordinator) exclusive(userID int64, mirror *MirrorRun) (release func(), ok bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if _, busy := c.active[userID]; busy {
 		return nil, false
 	}
-	c.active[userID] = &activeRun{exclusive: true}
+	c.active[userID] = &activeRun{exclusive: true, mirror: mirror}
 	return func() {
 		c.mu.Lock()
 		delete(c.active, userID)
 		c.mu.Unlock()
 	}, true
+}
+
+func (c *runCoordinator) mirrorRun(userID int64) *MirrorRun {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if run, busy := c.active[userID]; busy {
+		return run.mirror
+	}
+	return nil
 }

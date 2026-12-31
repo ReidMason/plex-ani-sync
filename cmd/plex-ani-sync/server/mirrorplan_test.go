@@ -735,6 +735,44 @@ func TestLeavingThePageDoesNotStopAPlanBeingMade(t *testing.T) {
 	}
 }
 
+func (b *browser) mirrorRunKind() string {
+	b.t.Helper()
+	resp := b.do(http.MethodGet, b.app.URL+"/api/mirror/run")
+	defer resp.Body.Close()
+	var run struct {
+		Kind string `json:"kind"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&run); err != nil || resp.StatusCode != http.StatusOK {
+		b.t.Fatalf("mirror run: status %d %v", resp.StatusCode, err)
+	}
+	return run.Kind
+}
+
+func TestAMirrorPlanBeingMadeOrAppliedIsReportedToItsUserUntilItEnds(t *testing.T) {
+	t.Parallel()
+	p, b, first, second := frierenToMirror(t)
+	bob := p.signedIn("sub-bob", "Bob")
+	assertReportedWhile := func(want string, run func() int) {
+		t.Helper()
+		arrived, release := first.HoldRequests()
+		done := make(chan int, 1)
+		go func() { done <- run() }()
+		<-arrived
+		alices, bobs := b.mirrorRunKind(), bob.mirrorRunKind()
+		release()
+		if status := <-done; status != http.StatusOK {
+			t.Errorf("%s: status %d", want, status)
+		}
+		if after := b.mirrorRunKind(); alices != want || bobs != "" || after != "" {
+			t.Errorf("reported %q to its user, %q to another and %q afterwards, want only %q to its user", alices, bobs, after, want)
+		}
+	}
+
+	assertReportedWhile("plan", func() int { status, _ := b.makeMirrorPlan(); return status })
+	_, plan := b.storedMirrorPlan()
+	assertReportedWhile("apply", func() int { status, _ := b.applyMirrorPlan(plan.changesOn(second.URL)...); return status })
+}
+
 func TestAnotherUserCannotSeeTheMirrorPlan(t *testing.T) {
 	t.Parallel()
 	p, alice, _, _ := frierenToMirror(t)

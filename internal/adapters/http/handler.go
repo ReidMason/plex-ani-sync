@@ -90,6 +90,7 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("GET /api/mirror/plan", h.authenticated(h.storedMirrorPlan))
 	mux.HandleFunc("POST /api/mirror/plan", h.authenticated(h.makeMirrorPlan))
 	mux.HandleFunc("POST /api/mirror/plan/apply", h.authenticated(h.applyMirrorPlan))
+	mux.HandleFunc("GET /api/mirror/run", h.authenticated(h.mirrorRun))
 	mux.HandleFunc("GET /api/mirror/records", h.authenticated(h.listMirrorRecords))
 
 	mux.HandleFunc("GET /api/schedule", h.authenticated(h.getSchedule))

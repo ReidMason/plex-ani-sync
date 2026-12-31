@@ -1,16 +1,18 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   type MirrorChange,
   type MirrorEpisode,
   type MirrorPlan,
   type MirrorPlanEpisode,
+  type MirrorRun,
   TooFewReachable,
   applyMirrorPlan,
   makeMirrorPlan,
   useMediaSources,
   useMirrorPlan,
+  useMirrorRun,
 } from "@/api";
 import { AppLink } from "@/components/AppLink";
 import { MediaSourceKind } from "@/components/MediaSourceKind";
@@ -291,6 +293,30 @@ function planSummary({ shows, skipped }: MirrorPlan) {
   return `${countOf(proposed, "episode")} to mark as played, ${allSkipped} skipped`;
 }
 
+/** Follows a run this page didn't start, or started before the User left it, and says whether it ended without making its plan. */
+function useRunFromElsewhere(startedHere: boolean) {
+  const queryClient = useQueryClient();
+  const { data, isPending } = useMirrorRun();
+  const [madeNoPlan, setMadeNoPlan] = useState(false);
+  const followed = useRef<MirrorRun | null>(null);
+  const run = startedHere ? null : data;
+
+  useEffect(() => {
+    if (startedHere) followed.current = null;
+    else if (run) followed.current = run;
+    else if (run === null && followed.current) {
+      const ended = followed.current;
+      followed.current = null;
+      void queryClient.refetchQueries({ queryKey: ["mirror-plan"] }).then(() => {
+        const plan = queryClient.getQueryData<MirrorPlan | null>(["mirror-plan"]);
+        setMadeNoPlan(ended.kind === "plan" && (!plan || new Date(plan.madeAt) < new Date(ended.startedAt)));
+      });
+    }
+  }, [run, startedHere, queryClient]);
+
+  return { kind: run?.kind, isPending, madeNoPlan, dismiss: () => setMadeNoPlan(false) };
+}
+
 export function Mirror() {
   const queryClient = useQueryClient();
   const stored = useMirrorPlan();
@@ -299,7 +325,10 @@ export function Mirror() {
   const make = useMutation({
     mutationFn: makeMirrorPlan,
     onSuccess: (plan) => queryClient.setQueryData(["mirror-plan"], plan),
-    onSettled: () => refreshSignIn(queryClient),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ["mirror-run"] });
+      refreshSignIn(queryClient);
+    },
   });
   const apply = useMutation({
     mutationFn: applyMirrorPlan,
@@ -311,11 +340,15 @@ export function Mirror() {
     },
     onError: () => queryClient.invalidateQueries({ queryKey: ["mirror-plan"] }),
     onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ["mirror-run"] });
       void queryClient.invalidateQueries({ queryKey: ["anime"] });
       refreshSignIn(queryClient);
     },
   });
-  const busy = make.isPending || apply.isPending;
+  const elsewhere = useRunFromElsewhere(make.isPending || apply.isPending);
+  const making = make.isPending || elsewhere.kind === "plan";
+  const marking = apply.isPending || elsewhere.kind === "apply";
+  const failedToMake = make.isError || elsewhere.madeNoPlan;
 
   return (
     <div className="flex flex-col gap-6">
@@ -333,20 +366,26 @@ export function Mirror() {
                   Made <Time value={stored.data.madeAt} /> · {planSummary(stored.data)}
                 </Text>
               )}
-              {stored.data === null && <Text tone="muted">No plan yet. Make one to see what would be marked as played.</Text>}
+              {stored.data === null && !making && <Text tone="muted">No plan yet. Make one to see what would be marked as played.</Text>}
             </div>
             <Button
               variant={stored.data ? "outline" : "primary"}
-              disabled={stored.isPending || included === undefined || tooFewIncluded || apply.isPending}
-              loading={make.isPending}
+              disabled={stored.isPending || included === undefined || tooFewIncluded || elsewhere.isPending || marking}
+              loading={making}
               onClick={() => {
                 apply.reset();
+                elsewhere.dismiss();
                 make.mutate();
               }}
             >
               {stored.data ? "Make a new plan" : "Make a plan"}
             </Button>
           </div>
+          {(making || marking) && (
+            <Text role="status" size="sm">
+              {making ? "Making a plan." : "Marking episodes as played."} You can leave this page and it will carry on.
+            </Text>
+          )}
           {tooFewIncluded ? (
             <Alert variant="warning">
               <span>
@@ -362,6 +401,7 @@ export function Mirror() {
         </CardContent>
       </Card>
       {stored.isError && <Alert variant="destructive">{stored.error.message}</Alert>}
+      {elsewhere.madeNoPlan && !make.isError && <Alert variant="destructive">The last attempt ended without making a plan. Make a new one to see why.</Alert>}
       {make.isError && <Alert variant="destructive">{make.error.message}</Alert>}
       {make.error instanceof TooFewReachable && <UnavailableWarning sources={make.error.unavailable} />}
       {apply.isError && <Alert variant="destructive">{apply.error.message}</Alert>}
@@ -369,11 +409,12 @@ export function Mirror() {
       {stored.data && (
         <Plan
           plan={stored.data}
-          outdated={make.isPending || make.isError}
-          busy={busy}
-          marking={apply.isPending}
+          outdated={making || failedToMake}
+          busy={making || marking}
+          marking={marking}
           onApprove={(changes) => {
             make.reset();
+            elsewhere.dismiss();
             apply.mutate(changes);
           }}
         />
