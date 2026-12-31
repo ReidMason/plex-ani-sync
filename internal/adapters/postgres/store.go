@@ -315,16 +315,23 @@ func (s *Store) SetJellyfinSignInRejected(ctx context.Context, mediaSourceID int
 	return s.q.SetJellyfinSignInRejected(ctx, dbgen.SetJellyfinSignInRejectedParams{MediaSourceID: mediaSourceID, DeviceID: deviceID, Rejected: rejected})
 }
 
-func (s *Store) ListSelectedLibraries(ctx context.Context, mediaSourceID int64) ([]store.SelectedLibrary, error) {
-	rows, err := s.q.ListSelectedLibraries(ctx, mediaSourceID)
-	if err != nil {
-		return nil, err
-	}
+type libraryRow = struct {
+	LibraryKey string
+	Title      string
+}
+
+func selectedLibraries[R ~libraryRow](rows []R) []store.SelectedLibrary {
 	out := make([]store.SelectedLibrary, len(rows))
 	for i, r := range rows {
-		out[i] = store.SelectedLibrary{Key: r.LibraryKey, Title: r.Title}
+		row := libraryRow(r)
+		out[i] = store.SelectedLibrary{Key: row.LibraryKey, Title: row.Title}
 	}
-	return out, nil
+	return out
+}
+
+func (s *Store) ListSelectedLibraries(ctx context.Context, mediaSourceID int64) ([]store.SelectedLibrary, error) {
+	rows, err := s.q.ListSelectedLibraries(ctx, mediaSourceID)
+	return selectedLibraries(rows), err
 }
 
 func (s *Store) ClearAnimeLibraries(ctx context.Context, mediaSourceID int64) error {
@@ -350,6 +357,36 @@ func (s *Store) ListAnimeLibrariesForUser(ctx context.Context, userID int64) ([]
 		out[i] = store.AnimeLibrary{MediaSourceID: r.MediaSourceID, URL: r.Url, Kind: r.Kind, LibraryKey: r.LibraryKey}
 	}
 	return out, nil
+}
+
+func (s *Store) ListMirrorLibraries(ctx context.Context, mediaSourceID int64) ([]store.SelectedLibrary, error) {
+	rows, err := s.q.ListMirrorLibraries(ctx, mediaSourceID)
+	return selectedLibraries(rows), err
+}
+
+func (s *Store) ClearMirrorLibraries(ctx context.Context, mediaSourceID int64) error {
+	return s.q.ClearMirrorLibraries(ctx, mediaSourceID)
+}
+
+func (s *Store) AddMirrorLibraries(ctx context.Context, mediaSourceID int64, libraries []store.SelectedLibrary) error {
+	params := dbgen.AddMirrorLibrariesParams{MediaSourceID: mediaSourceID}
+	for _, l := range libraries {
+		params.LibraryKeys = append(params.LibraryKeys, l.Key)
+		params.Titles = append(params.Titles, l.Title)
+	}
+	return s.q.AddMirrorLibraries(ctx, params)
+}
+
+func (s *Store) MirrorLibraryKeys(ctx context.Context, userID int64) (map[int64][]string, error) {
+	rows, err := s.q.ListMirrorLibraryKeysForUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	keys := map[int64][]string{}
+	for _, r := range rows {
+		keys[r.MediaSourceID] = append(keys[r.MediaSourceID], r.LibraryKey)
+	}
+	return keys, nil
 }
 
 func (s *Store) Schedule(ctx context.Context, userID int64) (store.Schedule, error) {

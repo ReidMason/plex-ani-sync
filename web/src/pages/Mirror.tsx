@@ -205,7 +205,7 @@ function ShowsToChange({ shows, busy, marking, onApprove }: { shows: ShowChanges
 
 function NothingToChange({ plan }: { plan: MirrorPlan }) {
   if (plan.skipped.length > 0) return <Text tone="muted">Nothing to mark as played, apart from what was skipped.</Text>;
-  if (plan.mediaSourcesWithoutAnimeLibraries.length > 0) return <Text tone="muted">Nothing to mark as played on the servers that could be compared.</Text>;
+  if (plan.mediaSourcesWithoutLibraries) return <Text tone="muted">Nothing to mark as played on the servers that could be compared.</Text>;
   return (
     <Text tone="muted">
       {plan.unavailableMediaSources.length > 0 ? "The servers that could be read already agree." : "Every included server already agrees."} There is
@@ -245,15 +245,14 @@ function Skipped({ skipped }: { skipped: MirrorPlan["skipped"] }) {
   );
 }
 
-function Plan({ plan, ...approval }: { plan: MirrorPlan; busy: boolean; marking: boolean; onApprove: (changes: MirrorChange[]) => void }) {
-  const withoutLibraries = plan.mediaSourcesWithoutAnimeLibraries;
+function PlanNotices({ plan }: { plan: MirrorPlan }) {
   return (
-    <SwapFade swapKey={plan.madeAt} className="flex flex-col gap-6">
+    <>
       <UnavailableWarning sources={plan.unavailableMediaSources}>This plan was made from the other included servers.</UnavailableWarning>
-      {withoutLibraries.length > 0 && (
+      {plan.mediaSourcesWithoutLibraries && (
         <Alert variant="warning" className="wrap-anywhere">
-          No anime libraries are chosen on {withoutLibraries.map((s) => s.url).join(", ")}, so there was nothing to compare.{" "}
-          <AppLink to="/media-sources">Choose anime libraries</AppLink>
+          No libraries are mirrored on {plan.mediaSourcesWithoutLibraries.map((s) => s.url).join(", ")}, so there was nothing to compare.{" "}
+          <AppLink to="/media-sources">Choose libraries</AppLink>
         </Alert>
       )}
       {plan.sameServers?.map((s) => (
@@ -261,7 +260,24 @@ function Plan({ plan, ...approval }: { plan: MirrorPlan; busy: boolean; marking:
           {s.url} is the same server and account as {s.sameAs.url}, so they count as one.
         </Alert>
       ))}
-      {plan.shows.length > 0 ? <ShowsToChange key={plan.madeAt} shows={plan.shows} {...approval} /> : <NothingToChange plan={plan} />}
+      {plan.shows.length === 0 && <NothingToChange plan={plan} />}
+    </>
+  );
+}
+
+interface PlanProps {
+  plan: MirrorPlan;
+  outdated: boolean;
+  busy: boolean;
+  marking: boolean;
+  onApprove: (changes: MirrorChange[]) => void;
+}
+
+function Plan({ plan, outdated, ...approval }: PlanProps) {
+  return (
+    <SwapFade swapKey={plan.madeAt} className="flex flex-col gap-6">
+      {!outdated && <PlanNotices plan={plan} />}
+      {plan.shows.length > 0 && <ShowsToChange key={plan.madeAt} shows={plan.shows} {...approval} />}
       <Skipped skipped={plan.skipped} />
     </SwapFade>
   );
@@ -353,6 +369,7 @@ export function Mirror() {
       {stored.data && (
         <Plan
           plan={stored.data}
+          outdated={make.isPending || make.isError}
           busy={busy}
           marking={apply.isPending}
           onApprove={(changes) => {

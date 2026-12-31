@@ -75,7 +75,7 @@ type JellyfinSignIn struct {
 	Rejected bool
 }
 
-// SelectedLibrary is an Anime Library as it was when the User chose it. Title is empty for one chosen before titles were kept.
+// SelectedLibrary is a Library as it was when the User chose it. Title is empty for one chosen before titles were kept.
 type SelectedLibrary struct {
 	Key   string
 	Title string
@@ -252,6 +252,11 @@ type Store interface {
 	ListSelectedLibraries(ctx context.Context, mediaSourceID int64) ([]SelectedLibrary, error)
 	ClearAnimeLibraries(ctx context.Context, mediaSourceID int64) error
 	AddAnimeLibraries(ctx context.Context, mediaSourceID int64, libraries []SelectedLibrary) error
+	ListMirrorLibraries(ctx context.Context, mediaSourceID int64) ([]SelectedLibrary, error)
+	ClearMirrorLibraries(ctx context.Context, mediaSourceID int64) error
+	AddMirrorLibraries(ctx context.Context, mediaSourceID int64, libraries []SelectedLibrary) error
+	// MirrorLibraryKeys is keyed by Media Source ID.
+	MirrorLibraryKeys(ctx context.Context, userID int64) (map[int64][]string, error)
 	ListAnimeLibrariesForUser(ctx context.Context, userID int64) ([]AnimeLibrary, error)
 
 	Schedule(ctx context.Context, userID int64) (Schedule, error)

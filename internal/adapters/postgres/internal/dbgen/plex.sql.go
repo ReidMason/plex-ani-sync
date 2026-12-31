@@ -25,12 +25,37 @@ func (q *Queries) AddAnimeLibraries(ctx context.Context, arg AddAnimeLibrariesPa
 	return err
 }
 
+const addMirrorLibraries = `-- name: AddMirrorLibraries :exec
+INSERT INTO mirror_libraries (media_source_id, library_key, title)
+SELECT $1, unnest($2::text[]), unnest($3::text[])
+`
+
+type AddMirrorLibrariesParams struct {
+	MediaSourceID int64
+	LibraryKeys   []string
+	Titles        []string
+}
+
+func (q *Queries) AddMirrorLibraries(ctx context.Context, arg AddMirrorLibrariesParams) error {
+	_, err := q.db.Exec(ctx, addMirrorLibraries, arg.MediaSourceID, arg.LibraryKeys, arg.Titles)
+	return err
+}
+
 const clearAnimeLibraries = `-- name: ClearAnimeLibraries :exec
 DELETE FROM anime_libraries WHERE media_source_id = $1
 `
 
 func (q *Queries) ClearAnimeLibraries(ctx context.Context, mediaSourceID int64) error {
 	_, err := q.db.Exec(ctx, clearAnimeLibraries, mediaSourceID)
+	return err
+}
+
+const clearMirrorLibraries = `-- name: ClearMirrorLibraries :exec
+DELETE FROM mirror_libraries WHERE media_source_id = $1
+`
+
+func (q *Queries) ClearMirrorLibraries(ctx context.Context, mediaSourceID int64) error {
+	_, err := q.db.Exec(ctx, clearMirrorLibraries, mediaSourceID)
 	return err
 }
 
@@ -213,6 +238,68 @@ func (q *Queries) ListMediaSources(ctx context.Context, userID int64) ([]ListMed
 			&i.Kind,
 			&i.IncludedInMirror,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMirrorLibraries = `-- name: ListMirrorLibraries :many
+SELECT library_key, title FROM mirror_libraries WHERE media_source_id = $1 ORDER BY title, library_key
+`
+
+type ListMirrorLibrariesRow struct {
+	LibraryKey string
+	Title      string
+}
+
+func (q *Queries) ListMirrorLibraries(ctx context.Context, mediaSourceID int64) ([]ListMirrorLibrariesRow, error) {
+	rows, err := q.db.Query(ctx, listMirrorLibraries, mediaSourceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMirrorLibrariesRow
+	for rows.Next() {
+		var i ListMirrorLibrariesRow
+		if err := rows.Scan(&i.LibraryKey, &i.Title); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMirrorLibraryKeysForUser = `-- name: ListMirrorLibraryKeysForUser :many
+SELECT ml.media_source_id, ml.library_key
+FROM mirror_libraries ml
+JOIN media_sources ms ON ms.id = ml.media_source_id
+WHERE ms.user_id = $1
+ORDER BY ml.media_source_id, ml.library_key
+`
+
+type ListMirrorLibraryKeysForUserRow struct {
+	MediaSourceID int64
+	LibraryKey    string
+}
+
+func (q *Queries) ListMirrorLibraryKeysForUser(ctx context.Context, userID int64) ([]ListMirrorLibraryKeysForUserRow, error) {
+	rows, err := q.db.Query(ctx, listMirrorLibraryKeysForUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMirrorLibraryKeysForUserRow
+	for rows.Next() {
+		var i ListMirrorLibraryKeysForUserRow
+		if err := rows.Scan(&i.MediaSourceID, &i.LibraryKey); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -203,7 +203,7 @@ func TestAServerIsStillMirroredThroughItsOtherAddressWhenOneSignInIsRejected(t *
 	_, b, _, second := jellyfinPair(t, playedByAlice(1))
 	second.RevokeTokens()
 	other := b.addJellyfinAnimeAs(otherAddress(second.URL), "alice", jellyfinPassword)
-	b.includeAllInMirror()
+	b.includeInMirror(other, jellyfinAnime)
 
 	plan := b.mustMakeMirrorPlan()
 	applied := b.mustApplyMirrorPlan(plan.changesOn(other.URL)...)

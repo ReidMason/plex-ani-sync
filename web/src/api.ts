@@ -31,6 +31,7 @@ export interface Library {
   key: string;
   title: string;
   selected: boolean;
+  mirrored: boolean;
   missing: boolean;
 }
 
@@ -330,6 +331,14 @@ export async function setAnimeLibraries(mediaSourceId: number, keys: string[]): 
   });
 }
 
+export async function setMirrorLibraries(mediaSourceId: number, keys: string[]): Promise<void> {
+  await request(`/api/media-sources/${mediaSourceId}/mirror-libraries`, {
+    method: "PUT",
+    body: { keys },
+    failure: "Saving libraries failed",
+  });
+}
+
 export async function setIncludedInMirror(mediaSourceId: number, included: boolean): Promise<void> {
   await request(`/api/media-sources/${mediaSourceId}/mirror`, {
     method: "PUT",
@@ -463,7 +472,7 @@ export interface MirrorPlan {
   /** A skipped item without episodes is a whole show. */
   skipped: { title: string; mediaSource: MediaSource; reason: string; episodes: MirrorEpisode[] }[];
   unavailableMediaSources: MediaSourceStatus[];
-  mediaSourcesWithoutAnimeLibraries: MediaSource[];
+  mediaSourcesWithoutLibraries?: MediaSource[];
   /** Left out because another included media source reaches the same server and account. */
   sameServers?: (MediaSource & { sameAs: MediaSource })[];
 }

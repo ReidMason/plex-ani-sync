@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId } from "react";
 
 import { type ListedMediaSource, setIncludedInMirror } from "@/api";
+import { MirrorLibraryPicker } from "@/components/LibraryPicker";
 
 export function MirrorSwitch({ source }: { source: ListedMediaSource }) {
   const queryClient = useQueryClient();
@@ -28,6 +29,7 @@ export function MirrorSwitch({ source }: { source: ListedMediaSource }) {
         their watch histories will mix.
       </Text>
       {save.isError && <Alert variant="destructive">{save.error.message}</Alert>}
+      {source.includedInMirror && !source.needsSignIn && <MirrorLibraryPicker mediaSourceId={source.id} />}
     </div>
   );
 }

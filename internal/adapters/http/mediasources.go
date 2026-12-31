@@ -1,6 +1,7 @@
 package httpadapter
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -107,6 +108,16 @@ func (h *handlers) listLibraries(w http.ResponseWriter, r *http.Request, s store
 }
 
 func (h *handlers) selectAnimeLibraries(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
+	h.selectLibraries(w, r, s, h.MediaSources.SelectAnimeLibraries)
+}
+
+func (h *handlers) selectMirrorLibraries(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
+	h.selectLibraries(w, r, s, h.MediaSources.SelectMirrorLibraries)
+}
+
+func (h *handlers) selectLibraries(
+	w http.ResponseWriter, r *http.Request, s store.SessionUser, choose func(ctx context.Context, userID, sourceID int64, keys []string) error,
+) {
 	var in struct {
 		Keys []string `json:"keys"`
 	}
@@ -118,7 +129,7 @@ func (h *handlers) selectAnimeLibraries(w http.ResponseWriter, r *http.Request, 
 		writeError(w, http.StatusNotFound, codeNotFound)
 		return
 	}
-	if err := h.MediaSources.SelectAnimeLibraries(r.Context(), s.UserID, id, in.Keys); err != nil {
+	if err := choose(r.Context(), s.UserID, id, in.Keys); err != nil {
 		if errors.Is(err, mediasource.ErrUnknownLibrary) {
 			writeError(w, http.StatusUnprocessableEntity, codeUnknownLibrary)
 			return

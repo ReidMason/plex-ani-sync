@@ -127,11 +127,12 @@ type Library struct {
 	Key      string `json:"key"`
 	Title    string `json:"title"`
 	Selected bool   `json:"selected"`
-	// Missing marks a selected Library the server no longer offers, whose Shows aren't read.
+	Mirrored bool   `json:"mirrored"`
+	// Missing marks a selected or mirrored Library the server no longer offers, whose Shows aren't read.
 	Missing bool `json:"missing"`
 }
 
-// ListLibraries includes selected Libraries the server no longer offers. It returns store.ErrNotFound when the Media Source is not the user's.
+// ListLibraries includes selected and mirrored Libraries the server no longer offers. It returns store.ErrNotFound when the Media Source is not the user's.
 func (s *Service) ListLibraries(ctx context.Context, userID, sourceID int64) ([]Library, error) {
 	src, libs, err := s.loadLibraries(ctx, userID, sourceID)
 	if err != nil {
@@ -141,33 +142,59 @@ func (s *Service) ListLibraries(ctx context.Context, userID, sourceID int64) ([]
 	if err != nil {
 		return nil, err
 	}
+	mirrored, err := s.db.ListMirrorLibraries(ctx, src.ID)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]Library, 0, len(libs))
 	for _, l := range libs {
-		chosen := slices.ContainsFunc(selected, func(s store.SelectedLibrary) bool { return s.Key == l.Key })
-		out = append(out, Library{Key: l.Key, Title: l.Title, Selected: chosen})
+		out = append(out, Library{Key: l.Key, Title: l.Title})
 	}
-	for _, s := range selected {
-		if !slices.ContainsFunc(libs, func(l media.Library) bool { return l.Key == s.Key }) {
-			out = append(out, Library{Key: s.Key, Title: s.Title, Selected: true, Missing: true})
+	at := func(chosen store.SelectedLibrary) *Library {
+		i := slices.IndexFunc(out, func(l Library) bool { return l.Key == chosen.Key })
+		if i < 0 {
+			i = len(out)
+			out = append(out, Library{Key: chosen.Key, Title: chosen.Title, Missing: true})
 		}
+		return &out[i]
+	}
+	for _, l := range selected {
+		at(l).Selected = true
+	}
+	for _, l := range mirrored {
+		at(l).Mirrored = true
 	}
 	return out, nil
 }
 
 // SelectAnimeLibraries returns store.ErrNotFound when the Media Source is not the user's and ErrUnknownLibrary for a key the server lacks, unless it was already selected.
 func (s *Service) SelectAnimeLibraries(ctx context.Context, userID, sourceID int64, keys []string) error {
+	return s.replaceLibraries(ctx, userID, sourceID, keys, store.Store.ListSelectedLibraries, store.Store.ClearAnimeLibraries, store.Store.AddAnimeLibraries)
+}
+
+// SelectMirrorLibraries fails like SelectAnimeLibraries.
+func (s *Service) SelectMirrorLibraries(ctx context.Context, userID, sourceID int64, keys []string) error {
+	return s.replaceLibraries(ctx, userID, sourceID, keys, store.Store.ListMirrorLibraries, store.Store.ClearMirrorLibraries, store.Store.AddMirrorLibraries)
+}
+
+func (s *Service) replaceLibraries(
+	ctx context.Context, userID, sourceID int64, keys []string,
+	list func(store.Store, context.Context, int64) ([]store.SelectedLibrary, error),
+	clearAll func(store.Store, context.Context, int64) error,
+	add func(store.Store, context.Context, int64, []store.SelectedLibrary) error,
+) error {
 	src, libs, err := s.loadLibraries(ctx, userID, sourceID)
 	if err != nil {
 		return err
 	}
 	return s.db.InTx(ctx, func(tx store.Store) error {
-		selected, err := tx.ListSelectedLibraries(ctx, src.ID)
+		previous, err := list(tx, ctx, src.ID)
 		if err != nil {
 			return err
 		}
 		titles := map[string]string{}
-		for _, s := range selected {
-			titles[s.Key] = s.Title
+		for _, l := range previous {
+			titles[l.Key] = l.Title
 		}
 		for _, l := range libs {
 			titles[l.Key] = l.Title
@@ -180,10 +207,10 @@ func (s *Service) SelectAnimeLibraries(ctx context.Context, userID, sourceID int
 			}
 			chosen = append(chosen, store.SelectedLibrary{Key: key, Title: title})
 		}
-		if err := tx.ClearAnimeLibraries(ctx, src.ID); err != nil {
+		if err := clearAll(tx, ctx, src.ID); err != nil {
 			return err
 		}
-		return tx.AddAnimeLibraries(ctx, src.ID, chosen)
+		return add(tx, ctx, src.ID, chosen)
 	})
 }
 

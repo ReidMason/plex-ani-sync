@@ -50,3 +50,20 @@ FROM anime_libraries al
 JOIN media_sources ms ON ms.id = al.media_source_id
 WHERE ms.user_id = $1
 ORDER BY ms.id, al.library_key;
+
+-- name: ListMirrorLibraries :many
+SELECT library_key, title FROM mirror_libraries WHERE media_source_id = $1 ORDER BY title, library_key;
+
+-- name: ClearMirrorLibraries :exec
+DELETE FROM mirror_libraries WHERE media_source_id = $1;
+
+-- name: AddMirrorLibraries :exec
+INSERT INTO mirror_libraries (media_source_id, library_key, title)
+SELECT sqlc.arg(media_source_id), unnest(sqlc.arg(library_keys)::text[]), unnest(sqlc.arg(titles)::text[]);
+
+-- name: ListMirrorLibraryKeysForUser :many
+SELECT ml.media_source_id, ml.library_key
+FROM mirror_libraries ml
+JOIN media_sources ms ON ms.id = ml.media_source_id
+WHERE ms.user_id = $1
+ORDER BY ml.media_source_id, ml.library_key;

@@ -13,7 +13,7 @@ import (
 type mirrorPlanContent struct {
 	mirror.Plan
 	Unavailable      []unavailableJSON `json:"unavailableMediaSources"`
-	WithoutLibraries []mediaSourceJSON `json:"mediaSourcesWithoutAnimeLibraries"`
+	WithoutLibraries []mediaSourceJSON `json:"mediaSourcesWithoutLibraries,omitempty"`
 	SameServers      []sameServerJSON  `json:"sameServers,omitempty"`
 }
 
@@ -77,7 +77,7 @@ func (sy *syncer) computeMirrorPlan(ctx context.Context, userID int64) (mirrorPl
 	if err != nil {
 		return mirrorPlanContent{}, err
 	}
-	content := mirrorPlanContent{Plan: mirror.NewPlan(pool.sources), Unavailable: toUnavailableJSON(pool.unavailable), WithoutLibraries: []mediaSourceJSON{}}
+	content := mirrorPlanContent{Plan: mirror.NewPlan(pool.sources), Unavailable: toUnavailableJSON(pool.unavailable)}
 	for _, read := range pool.reads {
 		for _, source := range read.sameAs {
 			content.SameServers = append(content.SameServers, sameServerJSON{mediaSourceJSON: toMediaSourceJSON(source), SameAs: toMediaSourceJSON(read.source)})

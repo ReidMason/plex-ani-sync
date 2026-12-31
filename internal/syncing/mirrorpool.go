@@ -123,13 +123,9 @@ func (sy *syncer) mirrorPool(ctx context.Context, userID int64) ([]selection, er
 	if err != nil {
 		return nil, err
 	}
-	libraries, err := sy.db.ListAnimeLibrariesForUser(ctx, userID)
+	keys, err := sy.db.MirrorLibraryKeys(ctx, userID)
 	if err != nil {
 		return nil, err
-	}
-	keys := map[int64][]string{}
-	for _, l := range libraries {
-		keys[l.MediaSourceID] = append(keys[l.MediaSourceID], l.LibraryKey)
 	}
 	var pool []selection
 	for _, source := range sources {

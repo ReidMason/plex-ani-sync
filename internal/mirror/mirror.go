@@ -16,7 +16,7 @@ type MediaSource struct {
 	Kind string `json:"kind"`
 }
 
-// Source is a Media Source in the pool with the Shows read from its Anime Libraries.
+// Source is a Media Source in the pool with the Shows read from its mirrored Libraries.
 type Source struct {
 	MediaSource MediaSource
 	Shows       []Show

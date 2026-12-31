@@ -41,11 +41,15 @@ A named section of a Media Source that groups media of one kind, such as "Anime"
 _Avoid_: Section, collection
 
 **Anime Library**:
-A Library a User has chosen as holding anime. Only Anime Libraries are scanned; every Show in one is treated as anime.
+A Library a User has chosen as holding anime. Only Anime Libraries are synced to a Tracker; every Show in one is treated as anime.
 _Avoid_: Synced library, enabled library
 
+**Mirrored Library**:
+A Library a User has chosen to take part in Mirror. It is chosen separately from Anime Libraries, so it can hold any shows, and only counts while its Media Source is included in Mirror.
+_Avoid_: Mirror source, synced library
+
 **Show**:
-A series in one or more Anime Libraries, made up of Seasons. Copies on different Media Sources that share a TVDB ID are one Show, holding every Episode any copy has.
+A series in one or more Anime Libraries or Mirrored Libraries, made up of Seasons. Copies on different Media Sources that share a TVDB ID are one Show, holding every Episode any copy has.
 _Avoid_: Series, title
 
 **Season**:
@@ -59,7 +63,7 @@ An Episode state: the User has played it at least once on any of their Media Sou
 _Avoid_: Seen, viewed, completed
 
 **Mirror**:
-Marking an Episode as played on a Media Source because it is Watched on another. Only Media Sources the User has enabled for it take part: their Watched Episodes are pooled, and each is brought up to date with the pool. Media Sources that reach one server as the same account count once, while different accounts on it stay separate. It never marks an Episode unwatched, and the play date it creates on a server is not a real one, so it never counts as when the Episode was last played.
+Marking an Episode as played on a Media Source because it is Watched on another. Only the Mirrored Libraries of Media Sources the User has enabled for it take part: their Watched Episodes are pooled, and each is brought up to date with the pool. Media Sources that reach one server as the same account count once, while different accounts on it stay separate. It never marks an Episode unwatched, and the play date it creates on a server is not a real one, so it never counts as when the Episode was last played.
 _Avoid_: Sync (that is writing to a Tracker), copy, two-way sync
 
 **Mirror Plan**:

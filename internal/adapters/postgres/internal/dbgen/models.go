@@ -75,6 +75,12 @@ type MediaSource struct {
 	IncludedInMirror bool
 }
 
+type MirrorLibrary struct {
+	MediaSourceID int64
+	LibraryKey    string
+	Title         string
+}
+
 type MirrorPlan struct {
 	UserID int64
 	Plan   []byte

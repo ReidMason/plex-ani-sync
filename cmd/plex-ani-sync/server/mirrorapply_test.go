@@ -261,10 +261,10 @@ func TestAChangeIsDroppedWhenTheEpisodeIsNoLongerWatchedElsewhere(t *testing.T) 
 func TestAChangeIsDroppedWhenAServerHasLeftThePool(t *testing.T) {
 	t.Parallel()
 	for name, leave := range map[string]func(b *browser, watchedOn, target mediaSource){
-		"the server to change was switched off":      func(b *browser, _, target mediaSource) { b.setIncludedInMirror(target.ID, false) },
-		"the server to change was removed":           func(b *browser, _, target mediaSource) { b.removeMediaSource(target.ID) },
-		"the server it was watched on was left out":  func(b *browser, watchedOn, _ mediaSource) { b.setIncludedInMirror(watchedOn.ID, false) },
-		"the server to change has no anime library ": func(b *browser, _, target mediaSource) { b.selectAnimeLibraries(target.ID, nil) },
+		"the server to change was switched off":     func(b *browser, _, target mediaSource) { b.setIncludedInMirror(target.ID, false) },
+		"the server to change was removed":          func(b *browser, _, target mediaSource) { b.removeMediaSource(target.ID) },
+		"the server it was watched on was left out": func(b *browser, watchedOn, _ mediaSource) { b.setIncludedInMirror(watchedOn.ID, false) },
+		"the server to change mirrors no library":   func(b *browser, _, target mediaSource) { b.selectMirrorLibraries(target.ID, nil) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

@@ -31,7 +31,6 @@ const plan = {
   ],
   skipped: [],
   unavailableMediaSources: [],
-  mediaSourcesWithoutAnimeLibraries: [],
 };
 
 const agreed = { ...plan, shows: [] };
@@ -161,6 +160,20 @@ describe("Mirror page", () => {
     expect(screen.getByRole("heading", { name: "Frieren" })).toBeVisible();
   });
 
+  it("replaces what the last plan warned about with why a new one failed", async () => {
+    const { user } = await openMirror({
+      "GET /api/mirror/plan": { ...agreed, mediaSourcesWithoutLibraries: [jellyfin] },
+      "POST /api/mirror/plan": { status: 502, body: { error: "too_few_reachable", unavailableMediaSources: [{ ...jellyfin, needsSignIn: false }] } },
+    });
+    expect(await screen.findByText(/No libraries are mirrored on/)).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Make a new plan" }));
+
+    expect(await screen.findByText(/Fewer than two included servers could be read/)).toBeVisible();
+    expect(screen.queryByText(/No libraries are mirrored on/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Nothing to mark as played/)).not.toBeInTheDocument();
+  });
+
   it("explains when a sync is running", async () => {
     const { user } = await openMirror({ "POST /api/mirror/plan": { status: 409, body: { error: "sync_in_progress" } } });
     await user.click(await screen.findByRole("button", { name: "Make a new plan" }));
@@ -195,10 +208,10 @@ describe("Mirror page", () => {
     expect(within(row).getAllByRole("listitem").map((e) => e.textContent)).toEqual(["Season 1, episode 3: Killing Magic", "Special 1: Mini Anime"]);
   });
 
-  it("says when an included server has no anime libraries to compare", async () => {
-    await openMirror({ "GET /api/mirror/plan": { ...agreed, mediaSourcesWithoutAnimeLibraries: [jellyfin] } });
+  it("says when an included server has no mirrored libraries to compare", async () => {
+    await openMirror({ "GET /api/mirror/plan": { ...agreed, mediaSourcesWithoutLibraries: [jellyfin] } });
 
-    expect(await screen.findByText(/No anime libraries are chosen on http:\/\/jellyfin\.local:8096/)).toBeVisible();
+    expect(await screen.findByText(/No libraries are mirrored on http:\/\/jellyfin\.local:8096/)).toBeVisible();
     await waitFor(() => expect(screen.queryByText(/Every included server already agrees/)).not.toBeInTheDocument());
   });
 

@@ -60,7 +60,7 @@ type mirrorPlan struct {
 		Episodes    []mirrorEpisode `json:"episodes"`
 	} `json:"skipped"`
 	Unavailable      []unavailableMediaSource `json:"unavailableMediaSources"`
-	WithoutLibraries []mediaSource            `json:"mediaSourcesWithoutAnimeLibraries"`
+	WithoutLibraries []mediaSource            `json:"mediaSourcesWithoutLibraries"`
 	SameServers      []struct {
 		mediaSource
 		SameAs mediaSource `json:"sameAs"`
@@ -143,12 +143,28 @@ func playedWithGUIDs(guids ...string) func(*plexservertest.Episode) {
 	}
 }
 
+func (b *browser) includeInMirror(src mediaSource, libraryKeys ...string) {
+	b.t.Helper()
+	if status := b.setIncludedInMirror(src.ID, true); status != http.StatusNoContent {
+		b.t.Fatalf("include %s: status %d", src.URL, status)
+	}
+	if status := b.selectMirrorLibraries(src.ID, libraryKeys); status != http.StatusNoContent {
+		b.t.Fatalf("mirror libraries of %s: status %d", src.URL, status)
+	}
+}
+
+// includeAllInMirror mirrors the Libraries each Media Source syncs.
 func (b *browser) includeAllInMirror() {
 	b.t.Helper()
 	for _, src := range b.mediaSources() {
-		if status := b.setIncludedInMirror(src.ID, true); status != http.StatusNoContent {
-			b.t.Fatalf("include %s: status %d", src.URL, status)
+		var keys []string
+		_, libraries := b.libraries(src.ID)
+		for _, l := range libraries {
+			if l.Selected {
+				keys = append(keys, l.Key)
+			}
 		}
+		b.includeInMirror(src, keys...)
 	}
 }
 
@@ -220,7 +236,7 @@ func TestAPlanNeedsAtLeastTwoIncludedServers(t *testing.T) {
 	}
 }
 
-func TestOnlyAnimeLibrariesAreConsidered(t *testing.T) {
+func TestLibrariesAreMirroredIndependentlyOfWhetherTheySync(t *testing.T) {
 	t.Parallel()
 	_, b, first, second := twoMediaSources(t)
 	addEpisodes(first, "Frieren", 1, 1, 1, played(1))
@@ -231,12 +247,69 @@ func TestOnlyAnimeLibrariesAreConsidered(t *testing.T) {
 		srv.AddEpisode("9", plexservertest.Episode{Show: "Drama", Season: 1, Number: 1, Title: "x", ViewCount: views})
 		srv.SetShowGUIDs("9", "Drama", "tvdb://99")
 	}
-	b.includeAllInMirror()
 
-	plan := b.mustMakeMirrorPlan()
+	for _, c := range []struct {
+		mirrored []string
+		want     []string
+	}{
+		{[]string{"9"}, []string{"Drama 1x1"}},
+		{[]string{"2"}, []string{"Frieren 1x1"}},
+		{[]string{"2", "9"}, []string{"Drama 1x1", "Frieren 1x1"}},
+	} {
+		for _, src := range b.mediaSources() {
+			b.includeInMirror(src, c.mirrored...)
+		}
 
-	plan.assertProposed(t, first.URL)
-	plan.assertProposed(t, second.URL, "Frieren 1x1")
+		plan := b.mustMakeMirrorPlan()
+
+		plan.assertProposed(t, first.URL)
+		plan.assertProposed(t, second.URL, c.want...)
+		for _, src := range b.mediaSources() {
+			_, libraries := b.libraries(src.ID)
+			want := []library{
+				{Key: "2", Title: "Anime", Selected: true, Mirrored: slices.Contains(c.mirrored, "2")},
+				{Key: "9", Title: "Drama", Mirrored: slices.Contains(c.mirrored, "9")},
+			}
+			if !slices.Equal(libraries, want) {
+				t.Errorf("mirroring %v: libraries %+v, want %+v", c.mirrored, libraries, want)
+			}
+		}
+	}
+}
+
+func TestAMirroredLibraryThatDisappearsIsListedAsMissingUntilItIsLeftOut(t *testing.T) {
+	t.Parallel()
+	b, srv := animeSetup(t, startApp(t))
+	srv.AddLibrary("9", "show", "Drama")
+	src := b.mustAdd(srv.URL)
+	b.includeInMirror(src, "9")
+	srv.RemoveLibrary("9")
+
+	_, listed := b.libraries(src.ID)
+	if want := []library{{Key: "2", Title: "Anime"}, {Key: "9", Title: "Drama", Mirrored: true, Missing: true}}; !slices.Equal(listed, want) {
+		t.Errorf("libraries %+v, want %+v", listed, want)
+	}
+	b.includeInMirror(src)
+	if _, listed = b.libraries(src.ID); !slices.Equal(listed, []library{{Key: "2", Title: "Anime"}}) {
+		t.Errorf("once left out: libraries %+v", listed)
+	}
+}
+
+func TestOnlyTheUsersOwnKnownLibrariesCanBeMirrored(t *testing.T) {
+	t.Parallel()
+	p := startApp(t)
+	alice, srv := animeSetup(t, p)
+	src := alice.mustAdd(srv.URL)
+
+	if status := alice.selectMirrorLibraries(src.ID, []string{"404"}); status != http.StatusUnprocessableEntity {
+		t.Errorf("unknown library: status %d, want 422", status)
+	}
+	if status := p.signedIn("sub-bob", "Bob").selectMirrorLibraries(src.ID, []string{"2"}); status != http.StatusNotFound {
+		t.Errorf("another user: status %d, want 404", status)
+	}
+	if _, listed := alice.libraries(src.ID); !slices.Equal(listed, []library{{Key: "2", Title: "Anime"}}) {
+		t.Errorf("libraries %+v", listed)
+	}
 }
 
 func TestEpisodesMatchByTheirOwnIDsWhenServersNumberAShowDifferently(t *testing.T) {
@@ -569,7 +642,7 @@ func TestMakingAPlanFailsAndKeepsTheLastOneWithFewerThanTwoReachableServers(t *t
 	}
 }
 
-func TestAPlanNamesReachableServersWithNoAnimeLibrariesToCompare(t *testing.T) {
+func TestAPlanNamesReachableServersWithNoMirroredLibraries(t *testing.T) {
 	t.Parallel()
 	_, b, _, _ := frierenToMirror(t)
 	unchosen := b.mustAddJellyfin(newJellyfinWithAnime(t))
@@ -582,7 +655,7 @@ func TestAPlanNamesReachableServersWithNoAnimeLibrariesToCompare(t *testing.T) {
 	plan := b.mustMakeMirrorPlan()
 
 	if got := plan.WithoutLibraries; len(got) != 1 || got[0].ID != unchosen.ID {
-		t.Errorf("without Anime Libraries %+v, want %+v", got, unchosen)
+		t.Errorf("without Libraries %+v, want %+v", got, unchosen)
 	}
 }
 

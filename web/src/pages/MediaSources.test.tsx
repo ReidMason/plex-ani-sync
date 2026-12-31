@@ -158,6 +158,42 @@ describe("including Media Sources in Mirror", () => {
     expect(await mirrorSwitch(den.url)).not.toBeChecked();
   });
 
+  it("chooses the libraries to mirror apart from those to sync, once the server is included", async () => {
+    let mirrored: string[] = [];
+    const { api, user } = await renderApp(
+      {
+        ...routes,
+        "GET /api/media-sources": [attic, { ...den, needsSignIn: false }],
+        "GET /api/media-sources/1/libraries": () => [
+          { key: "a", title: "Anime", selected: true, mirrored: mirrored.includes("a"), missing: false },
+          { key: "b", title: "Drama", selected: false, mirrored: mirrored.includes("b"), missing: false },
+        ],
+        "GET /api/media-sources/2/libraries": [{ key: "c", title: "Shows", selected: false, mirrored: false, missing: false }],
+        "PUT /api/media-sources/1/mirror-libraries": async (request: Request) => {
+          mirrored = (await request.clone().json()).keys;
+          return null;
+        },
+      },
+      "/media-sources",
+    );
+    const row = await rowOf(attic.url);
+    const toMirror = within(await row.findByRole("group", { name: "Libraries to mirror" }));
+    expect(toMirror.getByText(/Nothing is mirrored on this server/)).toBeVisible();
+
+    await user.click(toMirror.getByRole("button", { name: "Drama" }));
+
+    await waitFor(() => expect(api.requestsTo("GET", "/api/media-sources/1/libraries")).toHaveLength(2));
+    expect(await api.requestsTo("PUT", "/api/media-sources/1/mirror-libraries")[0].json()).toEqual({ keys: ["b"] });
+    expect(toMirror.getByRole("button", { name: "Drama" })).toHaveAttribute("aria-pressed", "true");
+    expect(toMirror.getByRole("button", { name: "Anime" })).toHaveAttribute("aria-pressed", "false");
+    const toSync = within(row.getByRole("group", { name: /to sync to AniList/ }));
+    expect(toSync.getByRole("button", { name: "Anime" })).toHaveAttribute("aria-pressed", "true");
+    expect(toSync.getByRole("button", { name: "Drama" })).toHaveAttribute("aria-pressed", "false");
+    const leftOut = await rowOf(den.url);
+    expect(await leftOut.findByRole("button", { name: "Shows" })).toBeVisible();
+    expect(leftOut.queryByRole("group", { name: "Libraries to mirror" })).not.toBeInTheDocument();
+  });
+
   it("warns by each switch that every included server's sign-in should be the same person's", async () => {
     await renderApp({ ...routes, "GET /api/media-sources": [attic, den] }, "/media-sources");
 
