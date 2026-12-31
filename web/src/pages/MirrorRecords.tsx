@@ -57,7 +57,7 @@ const columns: RecordColumn<MirrorRecord>[] = [
   },
 ];
 
-export function MirrorHistory() {
+export function MirrorRecords() {
   return (
     <RecordTable
       name="Mirror history"

@@ -1,5 +1,5 @@
 import { type AuditRecord, useAuditRecords } from "@/api";
-import { MirrorHistory } from "@/pages/MirrorHistory";
+import { MirrorRecords } from "@/pages/MirrorRecords";
 import { type RecordColumn, RecordTable } from "@/components/RecordTable";
 import { Time } from "@/components/Time";
 import { describeChanges } from "@/pages/auditChanges";
@@ -72,7 +72,7 @@ const columns: RecordColumn<AuditRecord>[] = [
   },
 ];
 
-function AniListHistory() {
+function AuditRecords() {
   return (
     <RecordTable
       name="AniList changes"
@@ -94,10 +94,10 @@ export function AuditLog() {
           <TabsTrigger value="mirror">Mirror</TabsTrigger>
         </TabsList>
         <TabsContent value="anilist">
-          <AniListHistory />
+          <AuditRecords />
         </TabsContent>
         <TabsContent value="mirror">
-          <MirrorHistory />
+          <MirrorRecords />
         </TabsContent>
       </Tabs>
     </>

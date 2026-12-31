@@ -98,7 +98,7 @@ const mirrorRecords = [
   mirrorRecord(1, "Bleach", null, "2025-03-01T10:00:00Z", "failed", "The server answered with an error"),
 ];
 
-async function openMirrorHistory(mirror: unknown) {
+async function openMirrorRecords(mirror: unknown) {
   const rendered = await renderApp({ "GET /api/audit-records": records, "GET /api/mirror/records": mirror }, "/audit");
   await rendered.user.click(await screen.findByRole("tab", { name: "Mirror" }));
   return rendered;
@@ -112,7 +112,7 @@ const shownEpisodes = () =>
 
 describe("mirror history", () => {
   it("shows the show, episode, server, time and outcome of each record, newest first", async () => {
-    await openMirrorHistory(mirrorRecords);
+    await openMirrorRecords(mirrorRecords);
 
     const table = await screen.findByRole("table", { name: "Mirror history" });
     await within(table).findByText("Bleach");
@@ -127,7 +127,7 @@ describe("mirror history", () => {
   });
 
   it("shows an unconfirmed write as neither a failure nor a success", async () => {
-    await openMirrorHistory([mirrorRecords[1]]);
+    await openMirrorRecords([mirrorRecords[1]]);
 
     const badge = await screen.findByText("Unconfirmed");
     expect(badge.className).not.toContain("destructive");
@@ -138,7 +138,7 @@ describe("mirror history", () => {
   });
 
   it("is kept apart from AniList changes", async () => {
-    const { user } = await openMirrorHistory(mirrorRecords);
+    const { user } = await openMirrorRecords(mirrorRecords);
     await screen.findByText("Season 1, episode 9:", { exact: false });
     expect(screen.queryByText("Akira")).not.toBeInTheDocument();
 
@@ -149,7 +149,7 @@ describe("mirror history", () => {
   });
 
   it("sorts episodes by show and number", async () => {
-    const { user } = await openMirrorHistory(mirrorRecords);
+    const { user } = await openMirrorRecords(mirrorRecords);
     await screen.findByText("Bleach");
 
     await user.click(screen.getByRole("button", { name: "Show" }));
@@ -158,13 +158,13 @@ describe("mirror history", () => {
   });
 
   it("says when there is no history yet", async () => {
-    await openMirrorHistory([]);
+    await openMirrorRecords([]);
 
     expect(await screen.findByText("Mirror has not marked any episodes yet.")).toBeInTheDocument();
   });
 
   it("says when it could not be loaded", async () => {
-    await openMirrorHistory({ status: 500 });
+    await openMirrorRecords({ status: 500 });
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the Mirror history");
   });
