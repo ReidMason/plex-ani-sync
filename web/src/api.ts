@@ -192,12 +192,12 @@ class TemporarilyUnreachable extends Error {}
 export async function pollQuickConnect(target: JellyfinTarget, request: string, signal: AbortSignal): Promise<"pending" | "approved" | "unreachable"> {
   const failure = "Checking the code failed";
   try {
-    const body = await jellyfinRequest<{ status: "pending" | "added" | "signed_in" }>(target, "/quick-connect/poll", failure, {
+    const body = await jellyfinRequest<{ status: "pending" | "approved" }>(target, "/quick-connect/poll", failure, {
       body: { request },
       signal,
       explain: async (res) => ([502, 503, 504].includes(res.status) ? new TemporarilyUnreachable() : explainJellyfin(failure)(res)),
     });
-    return body.status === "pending" ? "pending" : "approved";
+    return body.status;
   } catch (err) {
     if (err instanceof TemporarilyUnreachable || err instanceof TypeError) return "unreachable";
     throw err;

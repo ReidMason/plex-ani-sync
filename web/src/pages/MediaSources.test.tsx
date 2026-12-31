@@ -165,7 +165,7 @@ describe("adding a Jellyfin server", () => {
         ...checks(true),
         "GET /api/media-sources": () => (approved ? [...plexOnly, jellyfin] : plexOnly),
         [`POST ${quickConnectPath}`]: { code: "482913", request: "sealed" },
-        [`POST ${quickConnectPath}/poll`]: () => ({ status: 200, body: approved ? { status: "added", mediaSource: jellyfin } : { status: "pending" } }),
+        [`POST ${quickConnectPath}/poll`]: () => ({ status: 200, body: approved ? { status: "approved", mediaSource: jellyfin } : { status: "pending" } }),
       },
       "/media-sources",
     );
@@ -392,7 +392,7 @@ describe("signing in to a Jellyfin server again", () => {
         [`POST ${signInPath}/quick-connect`]: { code: "482913", request: "sealed" },
         [`POST ${signInPath}/quick-connect/poll`]: () => {
           state.signedIn = approved;
-          return { status: 200, body: approved ? { status: "signed_in", mediaSource: den(false) } : { status: "pending" } };
+          return { status: 200, body: approved ? { status: "approved", mediaSource: den(false) } : { status: "pending" } };
         },
       },
       "/media-sources",

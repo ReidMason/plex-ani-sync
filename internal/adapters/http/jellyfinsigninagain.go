@@ -63,5 +63,5 @@ func (h *handlers) pollJellyfinQuickConnectAgain(w http.ResponseWriter, r *http.
 		h.jellyfinError(w, err)
 		return
 	}
-	writeQuickConnectPoll(w, src, "signed_in")
+	writeQuickConnectPoll(w, src)
 }

@@ -134,7 +134,7 @@ func TestApprovingAQuickConnectCodeAddsTheServer(t *testing.T) {
 	srv.Approve(q.Code, "alice")
 	status, got = b.pollQuickConnect(srv.URL+"/", q.Request)
 
-	if status != http.StatusOK || got.Status != "added" || got.MediaSource.URL != srv.URL || got.MediaSource.Kind != "jellyfin" {
+	if status != http.StatusOK || got.Status != "approved" || got.MediaSource.URL != srv.URL || got.MediaSource.Kind != "jellyfin" {
 		t.Errorf("after approval: %d %+v", status, got)
 	}
 	if list := b.mediaSources(); len(list) != 1 || list[0] != got.MediaSource {
@@ -166,7 +166,7 @@ func TestPollingAnApprovedCodeAtOnceAddsOneSourceThatStaysSignedIn(t *testing.T)
 		}()
 	}
 	for range 4 {
-		if got := <-polls; got.Status != "added" || got.MediaSource.URL != srv.URL {
+		if got := <-polls; got.Status != "approved" || got.MediaSource.URL != srv.URL {
 			t.Errorf("poll = %+v", got)
 		}
 	}
@@ -283,7 +283,7 @@ func TestAnExpiredCodeSaysSoAndANewOneWorks(t *testing.T) {
 
 	fresh := b.mustStartQuickConnect(srv)
 	srv.Approve(fresh.Code, "alice")
-	if status, got := b.pollQuickConnect(srv.URL, fresh.Request); status != http.StatusOK || got.Status != "added" {
+	if status, got := b.pollQuickConnect(srv.URL, fresh.Request); status != http.StatusOK || got.Status != "approved" {
 		t.Errorf("poll with a new code = %d %+v", status, got)
 	}
 }
@@ -316,7 +316,7 @@ func TestAServerThatIsBrieflyDownDoesNotCostTheUserTheirCode(t *testing.T) {
 	srv.SetDown(false)
 	srv.Approve(q.Code, "alice")
 
-	if status, got := b.pollQuickConnect(srv.URL, q.Request); status != http.StatusOK || got.Status != "added" {
+	if status, got := b.pollQuickConnect(srv.URL, q.Request); status != http.StatusOK || got.Status != "approved" {
 		t.Errorf("once back: %d %+v", status, got)
 	}
 }
@@ -356,7 +356,7 @@ func TestAQuickConnectRequestOnlyWorksForItsUserAndServer(t *testing.T) {
 	if len(alice.mediaSources()) != 0 || len(bob.mediaSources()) != 0 {
 		t.Errorf("alice %+v, bob %+v", alice.mediaSources(), bob.mediaSources())
 	}
-	if status, got := alice.pollQuickConnect(srv.URL, q.Request); status != http.StatusOK || got.Status != "added" {
+	if status, got := alice.pollQuickConnect(srv.URL, q.Request); status != http.StatusOK || got.Status != "approved" {
 		t.Errorf("its own User and server: %d %+v", status, got)
 	}
 }

@@ -75,15 +75,15 @@ func (h *handlers) pollJellyfinQuickConnect(w http.ResponseWriter, r *http.Reque
 		h.jellyfinError(w, err)
 		return
 	}
-	writeQuickConnectPoll(w, src, "added")
+	writeQuickConnectPoll(w, src)
 }
 
-func writeQuickConnectPoll(w http.ResponseWriter, src *mediasource.MediaSource, approvedStatus string) {
+func writeQuickConnectPoll(w http.ResponseWriter, src *mediasource.MediaSource) {
 	if src == nil {
 		writeJSON(w, map[string]string{"status": "pending"})
 		return
 	}
-	writeJSON(w, map[string]any{"status": approvedStatus, "mediaSource": src})
+	writeJSON(w, map[string]any{"status": "approved", "mediaSource": src})
 }
 
 func (h *handlers) jellyfinError(w http.ResponseWriter, err error) {

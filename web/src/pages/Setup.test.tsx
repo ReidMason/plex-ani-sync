@@ -101,7 +101,7 @@ describe("setup with only Jellyfin", () => {
       "POST /api/media-sources/jellyfin/check": { quickConnectEnabled },
       "POST /api/media-sources/jellyfin": add(den),
       "POST /api/media-sources/jellyfin/quick-connect": { code: "482913", request: "sealed" },
-      "POST /api/media-sources/jellyfin/quick-connect/poll": add({ status: "added", mediaSource: den }),
+      "POST /api/media-sources/jellyfin/quick-connect/poll": add({ status: "approved", mediaSource: den }),
       "PUT /api/media-sources/2/anime-libraries": null,
       "GET /api/trackers/anilist": noTracker,
     });

@@ -162,7 +162,7 @@ func TestSigningInAgainKeepsTheAnimeLibrariesAndReadsAsTheNewUser(t *testing.T) 
 			}
 			srv.Approve(q.Code, "bob")
 			status, got := b.pollSigningInAgain(sourceID, q.Request)
-			if got.Status != "signed_in" {
+			if got.Status != "approved" {
 				b.t.Errorf("after approval: %d %+v", status, got)
 			}
 			return status, got.MediaSource
@@ -296,7 +296,7 @@ func TestPollingAnApprovedCodeAtOnceLeavesTheSourceSignedIn(t *testing.T) {
 		}()
 	}
 	for range 4 {
-		if got := <-polls; got.Status != "signed_in" || got.MediaSource != src {
+		if got := <-polls; got.Status != "approved" || got.MediaSource != src {
 			t.Errorf("poll = %+v", got)
 		}
 	}
@@ -430,7 +430,7 @@ func TestAQuickConnectRequestOnlyDoesWhatItWasIssuedFor(t *testing.T) {
 	if after := len(srv.Requests()) + len(added.Requests()) + len(otherServer.Requests()); after != before {
 		t.Error("a refused request still reached a server")
 	}
-	if status, got := alice.pollSigningInAgain(src.ID, again.Request); status != http.StatusOK || got.Status != "signed_in" {
+	if status, got := alice.pollSigningInAgain(src.ID, again.Request); status != http.StatusOK || got.Status != "approved" {
 		t.Errorf("its own source: %d %+v", status, got)
 	}
 }
