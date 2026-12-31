@@ -169,27 +169,21 @@ func (s *Service) loadLibraries(ctx context.Context, userID, sourceID int64) (st
 	return src, libs, err
 }
 
-// OpenSource reads one Media Source with the credentials it was opened with.
-type OpenSource struct {
-	reader media.Source
-	conn   media.Connection
+// OpenSource reads one Media Source with the credentials it was opened with. A read returns a SignInError when the server's answer already shows that only signing in again will help.
+type OpenSource interface {
+	// Libraries returns only libraries that hold shows.
+	Libraries(ctx context.Context) ([]media.Library, error)
+	// Shows includes specials.
+	Shows(ctx context.Context, libraryKey string) ([]media.Show, error)
 }
 
 // Open returns an UnknownKindError for a kind it can't read and a SignInError when the User has no usable sign-in for the Media Source. It doesn't contact the server.
 func (s *Service) Open(ctx context.Context, userID int64, src store.MediaSource) (OpenSource, error) {
 	c, ok := s.connectors[Kind(src.Kind)]
 	if !ok {
-		return OpenSource{}, UnknownKindError{Kind(src.Kind)}
+		return nil, UnknownKindError{Kind(src.Kind)}
 	}
 	return c.open(ctx, userID, src)
-}
-
-func (o OpenSource) Libraries(ctx context.Context) ([]media.Library, error) {
-	return o.reader.Libraries(ctx, o.conn)
-}
-
-func (o OpenSource) Shows(ctx context.Context, libraryKey string) ([]media.Show, error) {
-	return o.reader.Shows(ctx, o.conn, libraryKey)
 }
 
 // RecheckSignIns reports, by Media Source ID, which of the sources that rejected their credentials need the User to sign in again.

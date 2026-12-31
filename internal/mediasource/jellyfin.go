@@ -91,12 +91,12 @@ type jellyfinConnector struct {
 func (j jellyfinConnector) open(ctx context.Context, _ int64, src store.MediaSource) (OpenSource, error) {
 	signIn, err := j.signIn(ctx, src)
 	if errors.Is(err, errUnusableJellyfinSignIn) {
-		return OpenSource{}, SignInError{err}
+		return nil, SignInError{err}
 	}
 	if err != nil {
-		return OpenSource{}, err
+		return nil, err
 	}
-	return OpenSource{reader: noLibraries{}, conn: media.Connection{URL: src.URL, Token: signIn.Token}}, nil
+	return openJellyfin{client: j.client, url: src.URL, signIn: signIn}, nil
 }
 
 func (j jellyfinConnector) signInsNeeded(ctx context.Context, _ int64, sources []store.MediaSource) (map[int64]bool, error) {
@@ -146,13 +146,25 @@ func (j jellyfinConnector) signIn(ctx context.Context, src store.MediaSource) (j
 	return jellyfin.SignIn{Token: string(token), UserID: stored.JellyfinUserID, DeviceID: stored.DeviceID}, nil
 }
 
-// noLibraries reads nothing until Jellyfin Libraries are supported (#176).
-type noLibraries struct{}
-
-func (noLibraries) Libraries(context.Context, media.Connection) ([]media.Library, error) {
-	return nil, nil
+type openJellyfin struct {
+	client jellyfin.Client
+	url    string
+	signIn jellyfin.SignIn
 }
 
-func (noLibraries) Shows(context.Context, media.Connection, string) ([]media.Show, error) {
-	return nil, nil
+func (o openJellyfin) Libraries(ctx context.Context) ([]media.Library, error) {
+	libraries, err := o.client.Libraries(ctx, o.url, o.signIn)
+	return libraries, needingSignIn(err)
+}
+
+func (o openJellyfin) Shows(ctx context.Context, libraryKey string) ([]media.Show, error) {
+	shows, err := o.client.Shows(ctx, o.url, o.signIn, libraryKey)
+	return shows, needingSignIn(err)
+}
+
+func needingSignIn(err error) error {
+	if errors.Is(err, jellyfin.ErrSignInRejected) {
+		return SignInError{err}
+	}
+	return err
 }

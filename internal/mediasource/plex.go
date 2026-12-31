@@ -39,12 +39,25 @@ type plexConnector struct {
 func (p plexConnector) open(ctx context.Context, userID int64, src store.MediaSource) (OpenSource, error) {
 	token, err := p.account.AccountToken(ctx, userID)
 	if errors.Is(err, plexaccount.ErrNotLinked) || errors.Is(err, plexaccount.ErrUnusableSignIn) {
-		return OpenSource{}, SignInError{err}
+		return nil, SignInError{err}
 	}
 	if err != nil {
-		return OpenSource{}, err
+		return nil, err
 	}
-	return OpenSource{reader: p.reader, conn: media.Connection{URL: src.URL, Token: token}}, nil
+	return openPlex{reader: p.reader, conn: media.Connection{URL: src.URL, Token: token}}, nil
+}
+
+type openPlex struct {
+	reader media.Source
+	conn   media.Connection
+}
+
+func (o openPlex) Libraries(ctx context.Context) ([]media.Library, error) {
+	return o.reader.Libraries(ctx, o.conn)
+}
+
+func (o openPlex) Shows(ctx context.Context, libraryKey string) ([]media.Show, error) {
+	return o.reader.Shows(ctx, o.conn, libraryKey)
 }
 
 func (p plexConnector) signInsNeeded(ctx context.Context, userID int64, sources []store.MediaSource) (map[int64]bool, error) {
