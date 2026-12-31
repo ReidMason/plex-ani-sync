@@ -207,6 +207,35 @@ describe("adding a Jellyfin server", () => {
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
   });
 
+  it.each([
+    ["before a code is given out", "", 0],
+    ["while the code waits for approval", "/poll", 1],
+  ])("carries on with a password when Quick Connect is turned off %s", async (_, refusedAt, polls) => {
+    let added = false;
+    const { api, user } = await renderApp(
+      {
+        ...checks(true),
+        "GET /api/media-sources": () => (added ? [...plexOnly, jellyfin] : plexOnly),
+        [`POST ${quickConnectPath}`]: { code: "482913", request: "sealed" },
+        [`POST ${quickConnectPath}${refusedAt}`]: { status: 409, body: { error: "quick_connect_disabled" } },
+        "POST /api/media-sources/jellyfin": () => {
+          added = true;
+          return { status: 201, body: jellyfin };
+        },
+      },
+      "/media-sources",
+    );
+
+    await enterAddress(user);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Quick Connect is turned off on that server. Use a password instead");
+    expect(screen.queryByText("482913")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /new code|Quick Connect/ })).not.toBeInTheDocument();
+    await enterPassword(user);
+
+    expect(await rowOf("http://den:8096/jellyfin")).toBeDefined();
+    expect(api.requestsTo("POST", `${quickConnectPath}/poll`)).toHaveLength(polls);
+  });
+
   it("keeps the code and keeps checking while the server can't be reached", async () => {
     let polls = 0;
     const { user } = await renderApp(
@@ -404,6 +433,31 @@ describe("signing in to a Jellyfin server again", () => {
 
     await expectSignedInWithLibrariesKept();
     expect(await api.requestsTo("POST", `${signInPath}/sign-in`)[0].json()).toEqual({ username: "reid", password: "hunter2" });
+  });
+
+  it("carries on with a password when Quick Connect is turned off while the code waits for approval", async () => {
+    const { state, routes: expiredRoutes } = expired(true);
+    const { user } = await renderApp(
+      {
+        ...expiredRoutes,
+        [`POST ${signInPath}/quick-connect`]: { code: "482913", request: "sealed" },
+        [`POST ${signInPath}/quick-connect/poll`]: { status: 409, body: { error: "quick_connect_disabled" } },
+        [`POST ${signInPath}/sign-in`]: () => {
+          state.signedIn = true;
+          return { status: 200, body: den(false) };
+        },
+      },
+      "/media-sources",
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Sign in again" }));
+    const row = await rowOf("http://den:8096");
+    expect(await row.findByRole("alert")).toHaveTextContent("Quick Connect is turned off on that server. Use a password instead");
+    await user.type(row.getByLabelText("Username"), "reid");
+    await user.type(row.getByLabelText("Password"), "hunter2");
+    await user.click(row.getByRole("button", { name: "Sign in" }));
+
+    await expectSignedInWithLibrariesKept();
   });
 
   it("can be tried again when the server can't be reached", async () => {

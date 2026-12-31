@@ -42,9 +42,9 @@ type Client interface {
 	QuickConnectEnabled(ctx context.Context, serverURL string) (bool, error)
 	// StartQuickConnect returns ErrQuickConnectDisabled when the server has it turned off. The sign-in it leads to belongs to the device ID.
 	StartQuickConnect(ctx context.Context, serverURL, deviceID string) (QuickConnect, error)
-	// QuickConnectApproved returns ErrQuickConnectExpired for a secret the server no longer knows.
+	// QuickConnectApproved returns ErrQuickConnectExpired for a secret the server no longer knows, or ErrQuickConnectDisabled.
 	QuickConnectApproved(ctx context.Context, serverURL, secret string) (bool, error)
-	// SignInWithQuickConnect returns ErrQuickConnectExpired unless the request is approved. Repeating it returns the same sign-in.
+	// SignInWithQuickConnect returns ErrQuickConnectExpired unless the request is approved, or ErrQuickConnectDisabled. Repeating it returns the same sign-in, even once that has been revoked.
 	SignInWithQuickConnect(ctx context.Context, serverURL, deviceID, secret string) (SignIn, error)
 	// SignOut revokes the sign-in's token, and succeeds when the server has already revoked it.
 	SignOut(ctx context.Context, serverURL string, s SignIn) error

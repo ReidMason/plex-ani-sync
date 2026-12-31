@@ -218,6 +218,30 @@ func TestJellyfinQuickConnectExchangeMatchesTheRecordings(t *testing.T) {
 	}
 }
 
+func TestJellyfinReportsQuickConnectTurnedOffAsRecorded(t *testing.T) {
+	t.Parallel()
+	c := httpadapter.NewJellyfinServer("1.2.3")
+	for recording, call := range map[string]func(url string) error{
+		"quick_connect_start_disabled": func(url string) error {
+			_, err := c.StartQuickConnect(context.Background(), url, "device-1")
+			return err
+		},
+		"quick_connect_poll_disabled": func(url string) error {
+			_, err := c.QuickConnectApproved(context.Background(), url, pendingSecret)
+			return err
+		},
+		"quick_connect_exchange_disabled": func(url string) error {
+			_, err := c.SignInWithQuickConnect(context.Background(), url, "device-1", pendingSecret)
+			return err
+		},
+	} {
+		url, _ := replayJellyfin(t, recording)
+		if err := call(url); !errors.Is(err, jellyfin.ErrQuickConnectDisabled) {
+			t.Errorf("%s: err = %v", recording, err)
+		}
+	}
+}
+
 func TestJellyfinQuickConnectFailuresBeyondTheRecordings(t *testing.T) {
 	t.Parallel()
 	c := httpadapter.NewJellyfinServer("1.2.3")
@@ -420,6 +444,10 @@ func TestTheFakeJellyfinAnswersLikeTheRecordings(t *testing.T) {
 		{recording: "quick_connect_exchange"},
 		{recording: "quick_connect_exchange_again"},
 		{recording: "quick_connect_unknown_secret"},
+		{recording: "quick_connect_start_disabled", before: fake.SetQuickConnectOff},
+		{recording: "quick_connect_poll_disabled"},
+		{recording: "quick_connect_exchange_disabled"},
+		{recording: "quick_connect_enabled", before: fake.SetQuickConnectOn},
 		{recording: "quick_connect_expired", before: fake.ExpireCodes},
 		{recording: "quick_connect_exchange_expired"},
 	} {

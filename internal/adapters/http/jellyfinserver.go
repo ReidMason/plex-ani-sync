@@ -115,6 +115,9 @@ func (c *JellyfinServer) QuickConnectApproved(ctx context.Context, serverURL, se
 	if temporaryFailure(resp.StatusCode) {
 		return false, media.ErrUnreachable
 	}
+	if resp.StatusCode == http.StatusUnauthorized {
+		return false, jellyfin.ErrQuickConnectDisabled
+	}
 	if resp.StatusCode == http.StatusNotFound {
 		// Jellyfin explains itself in JSON, unlike a reverse proxy that has lost its server.
 		var reason string
@@ -137,7 +140,10 @@ func (c *JellyfinServer) SignInWithQuickConnect(ctx context.Context, serverURL, 
 	if temporaryFailure(resp.StatusCode) {
 		return jellyfin.SignIn{}, media.ErrUnreachable
 	}
-	if resp.StatusCode == http.StatusNotFound {
+	switch resp.StatusCode {
+	case http.StatusUnauthorized:
+		return jellyfin.SignIn{}, jellyfin.ErrQuickConnectDisabled
+	case http.StatusNotFound:
 		return jellyfin.SignIn{}, jellyfin.ErrQuickConnectExpired
 	}
 	return decodeJellyfinSignIn(resp, deviceID)

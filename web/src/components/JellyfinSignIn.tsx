@@ -5,18 +5,30 @@ import { type JellyfinTarget, signInToJellyfin } from "@/api";
 import { JellyfinQuickConnect } from "@/components/JellyfinQuickConnect";
 import { Alert, Button, Field, Input } from "@reidmason/ui";
 
-interface PasswordSignInProps {
+interface SignInProps {
   target: JellyfinTarget;
   submitLabel: string;
   onSignedIn: () => void;
 }
 
-export function JellyfinSignIn({ quickConnectEnabled, ...signIn }: PasswordSignInProps & { quickConnectEnabled: boolean }) {
+export function JellyfinSignIn({ quickConnectEnabled, ...signIn }: SignInProps & { quickConnectEnabled: boolean }) {
   const [prefersPassword, setPrefersPassword] = useState(false);
+  const [disabledNotice, setDisabledNotice] = useState<string>();
   if (!quickConnectEnabled) return <PasswordSignIn {...signIn} />;
+  if (disabledNotice)
+    return (
+      <>
+        <Alert variant="destructive">{disabledNotice}</Alert>
+        <PasswordSignIn {...signIn} />
+      </>
+    );
   return (
     <>
-      {prefersPassword ? <PasswordSignIn {...signIn} /> : <JellyfinQuickConnect target={signIn.target} onApproved={signIn.onSignedIn} />}
+      {prefersPassword ? (
+        <PasswordSignIn {...signIn} />
+      ) : (
+        <JellyfinQuickConnect target={signIn.target} onApproved={signIn.onSignedIn} onDisabled={setDisabledNotice} />
+      )}
       <Button variant="ghost" size="sm" className="self-start text-muted-foreground" onClick={() => setPrefersPassword((v) => !v)}>
         {prefersPassword ? "Use Quick Connect instead" : "Use a password instead"}
       </Button>
@@ -24,7 +36,7 @@ export function JellyfinSignIn({ quickConnectEnabled, ...signIn }: PasswordSignI
   );
 }
 
-function PasswordSignIn({ target, submitLabel, onSignedIn }: PasswordSignInProps) {
+function PasswordSignIn({ target, submitLabel, onSignedIn }: SignInProps) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const signIn = useMutation({

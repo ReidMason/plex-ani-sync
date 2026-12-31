@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 
-import { type JellyfinTarget, pollQuickConnect, startQuickConnect } from "@/api";
+import { type JellyfinTarget, pollQuickConnect, QuickConnectDisabled, startQuickConnect } from "@/api";
 import { Alert, Button, Skeleton, Text } from "@reidmason/ui";
 
 const pollIntervalMs = 2000;
@@ -32,9 +32,18 @@ function useQuickConnect(target: JellyfinTarget, onApproved: () => void) {
   return { started, poll };
 }
 
-export function JellyfinQuickConnect({ target, onApproved }: { target: JellyfinTarget; onApproved: () => void }) {
+interface JellyfinQuickConnectProps {
+  target: JellyfinTarget;
+  onApproved: () => void;
+  onDisabled: (explanation: string) => void;
+}
+
+export function JellyfinQuickConnect({ target, onApproved, onDisabled }: JellyfinQuickConnectProps) {
   const { started, poll } = useQuickConnect(target, onApproved);
   const error = started.error ?? poll.error;
+  useEffect(() => {
+    if (error instanceof QuickConnectDisabled) onDisabled(error.message);
+  }, [error, onDisabled]);
 
   if (error) {
     return (

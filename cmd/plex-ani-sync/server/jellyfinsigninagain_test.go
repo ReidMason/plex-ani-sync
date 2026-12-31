@@ -306,6 +306,20 @@ func TestPollingAnApprovedCodeAtOnceLeavesTheSourceSignedIn(t *testing.T) {
 	}
 }
 
+func TestQuickConnectTurnedOffWhileSigningInAgainSaysSo(t *testing.T) {
+	t.Parallel()
+	_, b, srv, src := watchedByTwoUsers(t)
+	q := b.startSigningInAgain(src.ID)
+	srv.SetQuickConnectOff()
+
+	if status, got := b.pollSigningInAgain(src.ID, q.Request); status != http.StatusConflict || got.Error != "quick_connect_disabled" {
+		t.Errorf("poll = %d %+v", status, got)
+	}
+	if status, _, e := b.signInAgain(src.ID, "bob", bobsPassword); status != http.StatusOK || b.watchedEpisodes() != 5 {
+		t.Errorf("with a password: %d %+v", status, e)
+	}
+}
+
 func TestSigningInAgainAtOnceLeavesOneWorkingSignIn(t *testing.T) {
 	t.Parallel()
 	_, b, srv, src := watchedByTwoUsers(t)

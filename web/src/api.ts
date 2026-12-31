@@ -5,6 +5,7 @@ import { refreshSignIn } from "@/refresh";
 
 export class Unauthenticated extends Error {}
 class AlreadyRemoved extends Error {}
+export class QuickConnectDisabled extends Error {}
 
 export interface Me {
   displayName: string;
@@ -154,11 +155,18 @@ export type JellyfinTarget = { url: string } | { mediaSourceId: number };
 
 const jellyfinPath = "/api/media-sources/jellyfin";
 
+function explainJellyfin(failure: string) {
+  return async (res: Response) => {
+    const { error } = await res.clone().json().catch(() => ({ error: "" }));
+    return error === "quick_connect_disabled" ? new QuickConnectDisabled(jellyfinErrors[error]) : explainWith(jellyfinErrors, failure)(res);
+  };
+}
+
 function jellyfinRequest<T>(target: JellyfinTarget, action: string, failure: string, options: { body?: object; signal?: AbortSignal; explain?: RequestOptions["explain"] } = {}) {
   const isNew = "url" in target;
   return requestJSON<T>(`${isNew ? jellyfinPath : `${jellyfinPath}/${target.mediaSourceId}`}${action}`, {
     method: "POST",
-    explain: explainWith(jellyfinErrors, failure),
+    explain: explainJellyfin(failure),
     ...options,
     body: isNew ? { url: target.url, ...options.body } : options.body,
     failure,
@@ -187,7 +195,7 @@ export async function pollQuickConnect(target: JellyfinTarget, request: string, 
     const body = await jellyfinRequest<{ status: "pending" | "added" | "signed_in" }>(target, "/quick-connect/poll", failure, {
       body: { request },
       signal,
-      explain: async (res) => ([502, 503, 504].includes(res.status) ? new TemporarilyUnreachable() : explainWith(jellyfinErrors, failure)(res)),
+      explain: async (res) => ([502, 503, 504].includes(res.status) ? new TemporarilyUnreachable() : explainJellyfin(failure)(res)),
     });
     return body.status === "pending" ? "pending" : "approved";
   } catch (err) {

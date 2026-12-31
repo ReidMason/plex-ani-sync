@@ -113,11 +113,17 @@ func (s *Server) SetDown(down bool) {
 	s.down = down
 }
 
-// SetQuickConnectOff makes the server refuse new Quick Connect codes.
+// SetQuickConnectOff makes the server refuse every Quick Connect request, but keep the codes it gave out.
 func (s *Server) SetQuickConnectOff() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.quickConnectOff = true
+}
+
+func (s *Server) SetQuickConnectOn() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.quickConnectOff = false
 }
 
 // Approve signs in the device that is showing the code as the named user, as entering it in Jellyfin does.
@@ -299,6 +305,12 @@ func refuse(w http.ResponseWriter, status int) {
 	_, _ = io.WriteString(w, "Error processing request.")
 }
 
+func refuseInJSON(w http.ResponseWriter, status int, reason string) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(reason)
+}
+
 func (s *Server) quickConnectEnabled(w http.ResponseWriter, _ *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -310,7 +322,7 @@ func (s *Server) startQuickConnect(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.quickConnectOff {
-		refuse(w, http.StatusUnauthorized)
+		refuseInJSON(w, http.StatusUnauthorized, "Quick connect is disabled")
 		return
 	}
 	s.codes++
@@ -324,11 +336,13 @@ func (s *Server) pollQuickConnect(w http.ResponseWriter, r *http.Request) {
 	secret := r.URL.Query().Get("secret")
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.quickConnectOff {
+		refuseInJSON(w, http.StatusUnauthorized, "Quick connect is disabled")
+		return
+	}
 	q, ok := s.quickConnects[secret]
 	if !ok {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.WriteHeader(http.StatusNotFound)
-		_, _ = io.WriteString(w, `"Unknown secret"`)
+		refuseInJSON(w, http.StatusNotFound, "Unknown secret")
 		return
 	}
 	writeQuickConnect(w, secret, q)
@@ -343,6 +357,10 @@ func (s *Server) signInWithQuickConnect(w http.ResponseWriter, r *http.Request) 
 	_ = json.NewDecoder(r.Body).Decode(&in)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.quickConnectOff {
+		refuse(w, http.StatusUnauthorized)
+		return
+	}
 	q, ok := s.quickConnects[in.Secret]
 	if !ok || q.token == "" {
 		refuse(w, http.StatusNotFound)

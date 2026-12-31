@@ -215,6 +215,20 @@ func TestAnExpiredCodeSaysSoAndANewOneWorks(t *testing.T) {
 	}
 }
 
+func TestQuickConnectTurnedOffWhileACodeIsPendingSaysSo(t *testing.T) {
+	t.Parallel()
+	p := startApp(t)
+	b := p.signedIn("sub-alice", "Alice")
+	srv := newJellyfin(t)
+	q := b.mustStartQuickConnect(srv)
+	srv.SetQuickConnectOff()
+
+	if status, got := b.pollQuickConnect(srv.URL, q.Request); status != http.StatusConflict || got.Error != "quick_connect_disabled" {
+		t.Errorf("poll = %d %+v", status, got)
+	}
+	b.mustAddJellyfin(srv)
+}
+
 func TestAServerThatIsBrieflyDownDoesNotCostTheUserTheirCode(t *testing.T) {
 	t.Parallel()
 	p := startApp(t)
