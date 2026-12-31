@@ -1,0 +1,120 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/library/sections/1/allLeaves",
+    "query": {
+      "includeGuids": "1"
+    },
+    "headers": {
+      "X-Plex-Container-Start": "0",
+      "X-Plex-Container-Size": "200"
+    }
+  },
+  "status": 200,
+  "contentType": "application/json",
+  "body": {
+    "MediaContainer": {
+      "size": 3,
+      "totalSize": 3,
+      "offset": 0,
+      "Metadata": [
+        {
+          "ratingKey": "1008",
+          "key": "/library/metadata/1008",
+          "parentRatingKey": "1009",
+          "grandparentRatingKey": "1010",
+          "guid": "plex://episode/000000000000000000000007",
+          "parentGuid": "plex://season/000000000000000000000008",
+          "grandparentGuid": "plex://show/000000000000000000000009",
+          "type": "episode",
+          "title": "Episode 4",
+          "grandparentKey": "/library/metadata/1010",
+          "parentKey": "/library/metadata/1009",
+          "grandparentTitle": "Show 3",
+          "index": 1,
+          "parentIndex": 0,
+          "Media": [
+            {
+              "id": 2004,
+              "Part": [
+                {
+                  "id": 3004,
+                  "file": "/media/file-4.mkv"
+                }
+              ]
+            }
+          ],
+          "Guid": [
+            {
+              "id": "tvdb://9000003"
+            }
+          ]
+        },
+        {
+          "ratingKey": "1011",
+          "key": "/library/metadata/1011",
+          "parentRatingKey": "1009",
+          "grandparentRatingKey": "1010",
+          "guid": "plex://episode/00000000000000000000000a",
+          "parentGuid": "plex://season/000000000000000000000008",
+          "grandparentGuid": "plex://show/000000000000000000000009",
+          "type": "episode",
+          "title": "Episode 5",
+          "grandparentKey": "/library/metadata/1010",
+          "parentKey": "/library/metadata/1009",
+          "grandparentTitle": "Show 3",
+          "index": 2,
+          "parentIndex": 0,
+          "Media": [
+            {
+              "id": 2005,
+              "Part": [
+                {
+                  "id": 3005,
+                  "file": "/media/file-4.mkv"
+                }
+              ]
+            }
+          ],
+          "Guid": [
+            {
+              "id": "tvdb://9000004"
+            }
+          ]
+        },
+        {
+          "ratingKey": "1012",
+          "key": "/library/metadata/1012",
+          "parentRatingKey": "1009",
+          "grandparentRatingKey": "1010",
+          "guid": "plex://episode/00000000000000000000000b",
+          "parentGuid": "plex://season/000000000000000000000008",
+          "grandparentGuid": "plex://show/000000000000000000000009",
+          "type": "episode",
+          "title": "Episode 6",
+          "grandparentKey": "/library/metadata/1010",
+          "parentKey": "/library/metadata/1009",
+          "grandparentTitle": "Show 3",
+          "index": 3,
+          "parentIndex": 0,
+          "Media": [
+            {
+              "id": 2006,
+              "Part": [
+                {
+                  "id": 3006,
+                  "file": "/media/file-4.mkv"
+                }
+              ]
+            }
+          ],
+          "Guid": [
+            {
+              "id": "tvdb://9000005"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
