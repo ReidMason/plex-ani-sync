@@ -57,6 +57,9 @@ func (p plexConnector) recheckSignIns(ctx context.Context, userID int64, rejecte
 	return sameForAll(rejected, needed), err
 }
 
+// signOut does nothing, as the Plex Account outlives any one Media Source.
+func (plexConnector) signOut(context.Context, store.MediaSource) {}
+
 func sameForAll(sources []store.MediaSource, needed bool) map[int64]bool {
 	out := make(map[int64]bool, len(sources))
 	for _, src := range sources {

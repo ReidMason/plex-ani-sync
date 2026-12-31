@@ -66,6 +66,12 @@ type MediaSource struct {
 	Kind string
 }
 
+type JellyfinSignIn struct {
+	TokenEncrypted []byte
+	DeviceID       string
+	JellyfinUserID string
+}
+
 type AnimeLibrary struct {
 	MediaSourceID int64
 	URL           string
@@ -165,6 +171,8 @@ type Store interface {
 	ListMediaSources(ctx context.Context, userID int64) ([]MediaSource, error)
 	DeleteMediaSource(ctx context.Context, id, userID int64) (deleted bool, err error)
 	MediaSource(ctx context.Context, id, userID int64) (MediaSource, error)
+	InsertJellyfinSignIn(ctx context.Context, mediaSourceID int64, s JellyfinSignIn) error
+	JellyfinSignIn(ctx context.Context, mediaSourceID int64) (JellyfinSignIn, error)
 	ListAnimeLibraryKeys(ctx context.Context, mediaSourceID int64) ([]string, error)
 	ClearAnimeLibraries(ctx context.Context, mediaSourceID int64) error
 	AddAnimeLibraries(ctx context.Context, mediaSourceID int64, keys []string) error

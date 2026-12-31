@@ -134,7 +134,10 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 	mediaSourceService := mediasource.New(mediasource.Options{
 		PlexAccount: plexService,
 		PlexReader:  plexServer.Source(clientID),
+		Jellyfin:    httpadapter.NewJellyfinServer(cfg.Version),
+		Box:         box,
 		Store:       db,
+		Logger:      cfg.Logger,
 	})
 	trackerOptions := trackers.Options{Client: aniListClient, Box: box, Store: db, Logger: cfg.Logger, Now: cfg.Clock.Now}
 	if cfg.Env.AniListAuthorisationAvailable() {

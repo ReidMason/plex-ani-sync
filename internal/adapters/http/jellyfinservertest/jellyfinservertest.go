@@ -17,7 +17,6 @@ import (
 type Server struct {
 	URL string
 
-	close           func()
 	mu              sync.Mutex
 	version         string
 	setupUnfinished bool
@@ -57,7 +56,6 @@ func NewAt(t *testing.T, subPath string) *Server {
 	mux.HandleFunc("POST /Sessions/Logout", s.signOut)
 	srv := httptest.NewServer(s.record(http.StripPrefix(subPath, mux)))
 	t.Cleanup(srv.Close)
-	s.close = srv.Close
 	s.URL = srv.URL + subPath
 	return s
 }
@@ -80,9 +78,6 @@ func (s *Server) SetSetupUnfinished() {
 	defer s.mu.Unlock()
 	s.setupUnfinished = true
 }
-
-// Shutdown stops the server so later requests fail to connect.
-func (s *Server) Shutdown() { s.close() }
 
 // SetDown drops every connection without a response until called with false.
 func (s *Server) SetDown(down bool) {

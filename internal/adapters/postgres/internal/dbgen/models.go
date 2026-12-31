@@ -40,6 +40,13 @@ type AuditRecord struct {
 	Outcome        string
 }
 
+type JellyfinSignIn struct {
+	MediaSourceID  int64
+	TokenEncrypted []byte
+	DeviceID       string
+	JellyfinUserID string
+}
+
 type Mapping struct {
 	ID                int64
 	TvdbID            int64

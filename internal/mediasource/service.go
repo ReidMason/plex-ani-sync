@@ -5,11 +5,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 
+	"github.com/ReidMason/plex-ani-sync/internal/jellyfin"
 	"github.com/ReidMason/plex-ani-sync/internal/media"
 	"github.com/ReidMason/plex-ani-sync/internal/plexaccount"
+	"github.com/ReidMason/plex-ani-sync/internal/secretbox"
 	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
 
@@ -38,25 +41,36 @@ type connector interface {
 	signInsNeeded(ctx context.Context, userID int64, sources []store.MediaSource) (map[int64]bool, error)
 	// recheckSignIns is signInsNeeded for sources that rejected their credentials, without trusting earlier answers.
 	recheckSignIns(ctx context.Context, userID int64, rejected []store.MediaSource) (map[int64]bool, error)
+	// signOut ends a sign-in that belongs only to this Media Source, as a best effort.
+	signOut(ctx context.Context, src store.MediaSource)
 }
 
 type Options struct {
 	PlexAccount *plexaccount.Service
 	PlexReader  media.Source
+	Jellyfin    jellyfin.Client
+	Box         *secretbox.Box
 	Store       store.Store
+	Logger      *slog.Logger
 }
 
 type Service struct {
 	plexAccount *plexaccount.Service
+	jellyfin    jellyfinConnector
 	connectors  map[Kind]connector
 	db          store.Store
 }
 
 func New(o Options) *Service {
+	jellyfinServers := jellyfinConnector{client: o.Jellyfin, box: o.Box, db: o.Store, logger: o.Logger}
 	return &Service{
 		plexAccount: o.PlexAccount,
-		connectors:  map[Kind]connector{KindPlex: plexConnector{account: o.PlexAccount, reader: o.PlexReader}},
-		db:          o.Store,
+		jellyfin:    jellyfinServers,
+		connectors: map[Kind]connector{
+			KindPlex:     plexConnector{account: o.PlexAccount, reader: o.PlexReader},
+			KindJellyfin: jellyfinServers,
+		},
+		db: o.Store,
 	}
 }
 
@@ -83,7 +97,20 @@ func (s *Service) List(ctx context.Context, userID int64) ([]MediaSource, error)
 	return out, nil
 }
 
+// Remove also signs out of a server whose sign-in belongs to the Media Source, but doesn't depend on that working.
 func (s *Service) Remove(ctx context.Context, userID, sourceID int64) (deleted bool, err error) {
+	// A User who leaves midway must not keep a source that was already signed out.
+	ctx = context.WithoutCancel(ctx)
+	src, err := s.db.MediaSource(ctx, sourceID, userID)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if c, ok := s.connectors[Kind(src.Kind)]; ok {
+		c.signOut(ctx, src)
+	}
 	return s.db.DeleteMediaSource(ctx, sourceID, userID)
 }
 

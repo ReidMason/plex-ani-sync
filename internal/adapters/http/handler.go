@@ -55,6 +55,7 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("POST /api/plex/pins/{id}/poll", h.authenticated(h.pollPIN))
 	mux.HandleFunc("GET /api/media-sources", h.authenticated(h.listMediaSources))
 	mux.HandleFunc("POST /api/media-sources", h.authenticated(h.addMediaSource))
+	mux.HandleFunc("POST /api/media-sources/jellyfin", h.authenticated(h.addJellyfin))
 	mux.HandleFunc("GET /api/media-sources/{id}/libraries", h.authenticated(h.listLibraries))
 	mux.HandleFunc("PUT /api/media-sources/{id}/anime-libraries", h.authenticated(h.selectAnimeLibraries))
 	mux.HandleFunc("DELETE /api/media-sources/{id}", h.authenticated(h.removeMediaSource))
