@@ -67,11 +67,12 @@ type MappingOrigin struct {
 }
 
 type MediaSource struct {
-	ID        int64
-	UserID    int64
-	Url       string
-	CreatedAt pgtype.Timestamptz
-	Kind      string
+	ID               int64
+	UserID           int64
+	Url              string
+	CreatedAt        pgtype.Timestamptz
+	Kind             string
+	IncludedInMirror bool
 }
 
 type PlexAccount struct {

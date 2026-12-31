@@ -13,6 +13,7 @@ const fakeMediaSource = {
   url: "http://plex.local:32400",
   kind: "plex",
   needsSignIn: false,
+  includedInMirror: false,
 };
 
 const defaultRoutes: FakeRoutes = {

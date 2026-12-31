@@ -13,10 +13,11 @@ import (
 )
 
 type mediaSource struct {
-	ID          int64  `json:"id"`
-	URL         string `json:"url"`
-	Kind        string `json:"kind"`
-	NeedsSignIn bool   `json:"needsSignIn"`
+	ID               int64  `json:"id"`
+	URL              string `json:"url"`
+	Kind             string `json:"kind"`
+	NeedsSignIn      bool   `json:"needsSignIn"`
+	IncludedInMirror bool   `json:"includedInMirror"`
 }
 
 type mediaError struct {
@@ -579,7 +580,7 @@ func TestAnimeSkipsSelectedLibrariesRemovedFromPlex(t *testing.T) {
 	}
 }
 
-func TestAnimeEndpointsRequireSession(t *testing.T) {
+func TestAnimeAndMediaSourceChoiceEndpointsRequireSession(t *testing.T) {
 	t.Parallel()
 	p := startApp(t)
 	b := p.browser()
@@ -587,6 +588,7 @@ func TestAnimeEndpointsRequireSession(t *testing.T) {
 		{http.MethodGet, "/api/anime"},
 		{http.MethodGet, "/api/media-sources/1/libraries"},
 		{http.MethodPut, "/api/media-sources/1/anime-libraries"},
+		{http.MethodPut, "/api/media-sources/1/mirror"},
 	} {
 		resp := b.do(c.method, p.URL+c.path)
 		resp.Body.Close()

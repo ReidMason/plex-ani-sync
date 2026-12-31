@@ -23,6 +23,10 @@ export interface MediaSourceStatus extends MediaSource {
   needsSignIn: boolean;
 }
 
+export interface ListedMediaSource extends MediaSourceStatus {
+  includedInMirror: boolean;
+}
+
 export interface Library {
   key: string;
   title: string;
@@ -128,7 +132,7 @@ async function fetchMe(): Promise<Me> {
   });
 }
 
-function fetchMediaSources(): Promise<MediaSourceStatus[]> {
+function fetchMediaSources(): Promise<ListedMediaSource[]> {
   return requestJSON("/api/media-sources", { failure: "Listing media sources failed" });
 }
 
@@ -323,6 +327,14 @@ export async function setAnimeLibraries(mediaSourceId: number, keys: string[]): 
     method: "PUT",
     body: { keys },
     failure: "Saving libraries failed",
+  });
+}
+
+export async function setIncludedInMirror(mediaSourceId: number, included: boolean): Promise<void> {
+  await request(`/api/media-sources/${mediaSourceId}/mirror`, {
+    method: "PUT",
+    body: { included },
+    failure: "Saving the Mirror choice failed",
   });
 }
 

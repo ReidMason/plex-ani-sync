@@ -30,6 +30,34 @@ func (h *handlers) removeMediaSource(w http.ResponseWriter, r *http.Request, s s
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (h *handlers) setIncludedInMirror(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
+	var in struct {
+		Included *bool `json:"included"`
+	}
+	if !decodeJSON(w, r, &in, maxSmallBodyBytes, codeInvalidBody) {
+		return
+	}
+	if in.Included == nil {
+		writeError(w, http.StatusBadRequest, codeInvalidBody)
+		return
+	}
+	id, ok := pathID(r)
+	if !ok {
+		writeError(w, http.StatusNotFound, codeNotFound)
+		return
+	}
+	updated, err := h.MediaSources.SetIncludedInMirror(r.Context(), s.UserID, id, *in.Included)
+	if err != nil {
+		internalError(w, h.Logger, err)
+		return
+	}
+	if !updated {
+		writeError(w, http.StatusNotFound, codeNotFound)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (h *handlers) listMediaSources(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
 	out, err := h.MediaSources.List(r.Context(), s.UserID)
 	if err != nil {

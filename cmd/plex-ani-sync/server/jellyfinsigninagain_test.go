@@ -147,7 +147,7 @@ func (b *browser) watchedEpisodes() int {
 	return watched
 }
 
-func TestSigningInAgainKeepsTheAnimeLibrariesAndReadsAsTheNewUser(t *testing.T) {
+func TestSigningInAgainKeepsTheUsersChoicesAndReadsAsTheNewUser(t *testing.T) {
 	t.Parallel()
 	for name, signInAsBob := range map[string]func(*browser, *jellyfinservertest.Server, int64) (int, mediaSource){
 		"password": func(b *browser, _ *jellyfinservertest.Server, sourceID int64) (int, mediaSource) {
@@ -171,6 +171,8 @@ func TestSigningInAgainKeepsTheAnimeLibrariesAndReadsAsTheNewUser(t *testing.T) 
 			t.Parallel()
 			p, b, srv, src := watchedByTwoUsers(t)
 			linkedToList(p, b)
+			b.setIncludedInMirror(src.ID, true)
+			src.IncludedInMirror = true
 			asAlice := b.watchedEpisodes()
 			srv.RevokeTokens()
 			b.syncNow()
