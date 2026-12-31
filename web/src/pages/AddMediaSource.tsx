@@ -5,8 +5,9 @@ import { type ReactNode, useState } from "react";
 import { type MediaSource, type Me, plexIsLinked } from "@/api";
 import { AddJellyfinServer } from "@/components/AddJellyfinServer";
 import { AddServer } from "@/components/AddServer";
+import { KindChoices, connectStep } from "@/components/KindChoices";
 import { LibraryPicker } from "@/components/LibraryPicker";
-import { type Kind, KindLogo, MediaSourceHeading, kindNames } from "@/components/MediaSourceKind";
+import { type Kind, MediaSourceHeading } from "@/components/MediaSourceKind";
 import { PlexSignIn } from "@/components/PlexSignIn";
 import { StepCard, type StepCardProps } from "@/components/StepCard";
 import { refreshAll } from "@/refresh";
@@ -20,11 +21,6 @@ function Step(props: Omit<StepCardProps, "progressLabel" | "stepCount">) {
   );
 }
 
-const kindDescriptions: Record<Kind, string> = {
-  plex: "Sign in with your Plex account, then pick from its servers.",
-  jellyfin: "Enter your server's address, then approve a code or use your password.",
-};
-
 export function ChooseKind() {
   return (
     <Step
@@ -37,35 +33,9 @@ export function ChooseKind() {
         </Button>
       }
     >
-      <ul className="flex flex-col gap-3">
-        {(["plex", "jellyfin"] as const).map((kind) => (
-          <li key={kind}>
-            <Link
-              to="/media-sources/add"
-              search={{ kind }}
-              aria-label={kindNames[kind]}
-              aria-describedby={`${kind}-description`}
-              className="flex items-center gap-4 rounded-lg border p-4 outline-none transition-colors hover:border-primary hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <KindLogo kind={kind} />
-              <span className="flex flex-col">
-                <span className="font-medium">{kindNames[kind]}</span>
-                <span id={`${kind}-description`} className="text-sm text-muted-foreground">
-                  {kindDescriptions[kind]}
-                </span>
-              </span>
-            </Link>
-          </li>
-        ))}
-      </ul>
+      <KindChoices to="/media-sources/add" />
     </Step>
   );
-}
-
-function connectStep(kind: Kind, plexLinked: boolean): { title: string; description: string } {
-  if (kind === "jellyfin") return { title: "Connect to Jellyfin", description: "Enter your server's address, then sign in." };
-  if (!plexLinked) return { title: "Sign in to Plex", description: "Your Plex account lists the servers you can add." };
-  return { title: "Choose your Plex servers", description: "Tick each server you want to read your watch history from." };
 }
 
 export function ConnectServer({ kind, me, sources }: { kind: Kind; me: Me; sources: MediaSource[] }) {

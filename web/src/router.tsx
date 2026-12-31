@@ -12,7 +12,7 @@ import { MediaSources } from "@/pages/MediaSources";
 import { Overview } from "@/pages/Overview";
 import { Settings } from "@/pages/Settings";
 import { Sync } from "@/pages/Sync";
-import { SetupAniList, SetupAnimeLibraries, SetupConnect, SetupServers } from "@/pages/Setup";
+import { SetupAniList, SetupAnimeLibraries, SetupChooseKind, SetupConnect, SetupServers } from "@/pages/Setup";
 
 function Splash({ children, loading }: { children: string; loading?: boolean }) {
   const [visible, setVisible] = useState(!loading);
@@ -34,6 +34,10 @@ function Splash({ children, loading }: { children: string; loading?: boolean }) 
   );
 }
 
+function kindSearch({ kind }: Record<string, unknown>): { kind?: Kind } {
+  return typeof kind === "string" && kind in kindNames ? { kind: kind as Kind } : {};
+}
+
 const rootRoute = createRootRoute({ component: Gate });
 const overviewRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: () => <Page page="overview" /> });
 const mappingsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/mappings", component: Anime });
@@ -41,11 +45,10 @@ const mediaSourcesRoute = createRoute({ getParentRoute: () => rootRoute, path: "
 const addMediaSourceRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/media-sources/add",
-  validateSearch: ({ kind }: Record<string, unknown>): { kind?: Kind } =>
-    typeof kind === "string" && kind in kindNames ? { kind: kind as Kind } : {},
+  validateSearch: kindSearch,
   component: AddMediaSource,
 });
-const setupConnectRoute = createRoute({ getParentRoute: () => rootRoute, path: "/setup/connect", component: () => <Page page="setup-connect" /> });
+const setupConnectRoute = createRoute({ getParentRoute: () => rootRoute, path: "/setup/connect", validateSearch: kindSearch, component: SetupConnectPage });
 const setupServersRoute = createRoute({ getParentRoute: () => rootRoute, path: "/setup/servers", component: () => <Page page="setup-servers" /> });
 const syncRoute = createRoute({ getParentRoute: () => rootRoute, path: "/sync", component: Sync });
 const auditRoute = createRoute({ getParentRoute: () => rootRoute, path: "/audit", component: AuditLog });
@@ -62,7 +65,7 @@ declare module "@tanstack/react-router" {
   }
 }
 
-type PageName = "overview" | "media-sources" | "setup-connect" | "setup-servers";
+type PageName = "overview" | "media-sources" | "setup-servers";
 
 function Gate() {
   const me = useMe();
@@ -100,8 +103,6 @@ function Page({ page }: { page: PageName }) {
       return <Overview me={me} sources={sources} />;
     case "media-sources":
       return <MediaSources me={me} sources={sources} />;
-    case "setup-connect":
-      return <SetupConnect />;
     case "setup-servers":
       return plexIsLinked(me) ? <SetupServers sources={sources} /> : <SetupAnimeLibraries me={me} sources={sources} />;
   }
@@ -113,4 +114,9 @@ function AddMediaSource() {
   const sources = useMediaSources(false).data;
   if (!me || !sources) return null;
   return kind ? <ConnectServer key={kind} kind={kind} me={me} sources={sources} /> : <ChooseKind />;
+}
+
+function SetupConnectPage() {
+  const { kind } = setupConnectRoute.useSearch();
+  return kind ? <SetupConnect kind={kind} /> : <SetupChooseKind />;
 }

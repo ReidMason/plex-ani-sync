@@ -1,14 +1,14 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
 
 import { type MediaSource, type Me, plexInUse, useAniListStatus, useDiscoveredServers, useMediaSources } from "@/api";
 import { AddJellyfinServer } from "@/components/AddJellyfinServer";
 import { AddServer } from "@/components/AddServer";
 import { AniListLink } from "@/components/AniListLink";
 import { Brand } from "@/components/Brand";
+import { KindChoices, connectStep } from "@/components/KindChoices";
 import { LibraryPicker } from "@/components/LibraryPicker";
-import { MediaSourceKind, MediaSourceKindPicker } from "@/components/MediaSourceKind";
+import { type Kind, MediaSourceKind } from "@/components/MediaSourceKind";
 import { PlexSignIn } from "@/components/PlexSignIn";
 import { ReSignInBanner } from "@/components/ReSignInBanner";
 import { StepCard, type StepCardProps } from "@/components/StepCard";
@@ -33,10 +33,7 @@ function BackButton({ to, children = "Back" }: { to: string; children?: string }
   );
 }
 
-export function SetupConnect() {
-  const queryClient = useQueryClient();
-  const [kind, setKind] = useState<MediaSource["kind"]>("plex");
-  const onConnected = () => refreshAll(queryClient);
+export function SetupChooseKind() {
   const hasExistingSetup = (useMediaSources(false).data?.length ?? 0) > 0;
   return (
     <SetupFrame
@@ -45,7 +42,16 @@ export function SetupConnect() {
       description="Plex Ani Sync reads your watch history from Plex or Jellyfin. You can add the other later."
       footer={hasExistingSetup ? <BackButton to="/media-sources">Cancel</BackButton> : <span />}
     >
-      <MediaSourceKindPicker value={kind} onChange={setKind} />
+      <KindChoices to="/setup/connect" />
+    </SetupFrame>
+  );
+}
+
+export function SetupConnect({ kind }: { kind: Kind }) {
+  const queryClient = useQueryClient();
+  const onConnected = () => refreshAll(queryClient);
+  return (
+    <SetupFrame step={1} {...connectStep(kind, false)} footer={<BackButton to="/setup/connect" />}>
       {kind === "plex" ? <PlexSignIn onLinked={onConnected} /> : <AddJellyfinServer onAdded={onConnected} />}
     </SetupFrame>
   );

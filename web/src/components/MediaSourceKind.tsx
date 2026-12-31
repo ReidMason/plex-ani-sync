@@ -1,7 +1,7 @@
 import { useId } from "react";
 
 import type { MediaSource } from "@/api";
-import { Badge, Heading, SegmentedControl } from "@reidmason/ui";
+import { Badge, Heading } from "@reidmason/ui";
 
 export type Kind = MediaSource["kind"];
 
@@ -54,20 +54,5 @@ export function MediaSourceHeading({ source }: { source: MediaSource }) {
         <p className="font-mono text-sm break-all text-muted-foreground">{source.url}</p>
       </div>
     </div>
-  );
-}
-
-export function MediaSourceKindPicker({ value, onChange }: { value: Kind; onChange: (kind: Kind) => void }) {
-  return (
-    <SegmentedControl
-      aria-label="Kind of server to add"
-      className="self-start"
-      options={[
-        { value: "plex", label: kindNames.plex },
-        { value: "jellyfin", label: kindNames.jellyfin },
-      ]}
-      value={value}
-      onValueChange={(kind) => onChange(kind as Kind)}
-    />
   );
 }

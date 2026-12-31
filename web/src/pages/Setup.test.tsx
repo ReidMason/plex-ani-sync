@@ -23,8 +23,8 @@ const denLibraries = { "GET /api/media-sources/2/libraries": [{ key: "a", title:
 const noTracker = { username: null, authorised: false, authorisationAvailable: true, previousUsername: null };
 
 describe("setup: connect a media server", () => {
-  it("offers Plex or Jellyfin, starting with one Plex sign-in action", async () => {
-    await renderApp({ "GET /api/me": noPlex, "GET /api/media-sources": [] }, "/setup/connect");
+  it("asks for Plex or Jellyfin first, and can go back to that", async () => {
+    const { user } = await renderApp({ "GET /api/me": noPlex, "GET /api/media-sources": [] }, "/setup/connect");
 
     expect(await screen.findByRole("heading", { level: 1, name: "Connect a media server" })).toBeInTheDocument();
     expect(screen.getByText("Step 1 of 3")).toBeInTheDocument();
@@ -33,12 +33,17 @@ describe("setup: connect a media server", () => {
     expect(segments).toHaveLength(3);
     expect(segments[0]).toHaveAttribute("aria-current", "step");
     expect(segments[1]).not.toHaveAttribute("aria-current");
-    expect(screen.getByRole("radio", { name: "Plex" })).toBeChecked();
-    expect(screen.getByRole("radio", { name: "Jellyfin" })).not.toBeChecked();
-    expect(screen.getByRole("button", { name: "Sign in to Plex" })).toBeInTheDocument();
-    expect(screen.getByText(/opens in a new tab/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Jellyfin" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("link", { name: "Plex" }));
+    expect(await screen.findByRole("button", { name: "Sign in to Plex" })).toBeInTheDocument();
+    expect(screen.getByText(/opens in a new tab/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Back" }));
+
+    expect(await screen.findByRole("link", { name: "Jellyfin" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign in to Plex" })).not.toBeInTheDocument();
   });
 
   it("offers cancel only when a setup already exists", async () => {
@@ -73,6 +78,7 @@ describe("setup with only Plex", () => {
       "GET /api/trackers/anilist": noTracker,
     });
 
+    await user.click(await screen.findByRole("link", { name: "Plex" }));
     await user.click(await screen.findByRole("button", { name: "Sign in to Plex" }));
     await screen.findByRole("heading", { level: 1, name: "Choose your server" }, { timeout: 4000 });
     await user.click(await screen.findByRole("checkbox", { name: "Attic" }));
@@ -106,9 +112,9 @@ describe("setup with only Jellyfin", () => {
       "GET /api/trackers/anilist": noTracker,
     });
 
-    await user.click(await screen.findByRole("radio", { name: "Jellyfin" }));
+    await user.click(await screen.findByRole("link", { name: "Jellyfin" }));
     expect(screen.queryByRole("button", { name: "Sign in to Plex" })).not.toBeInTheDocument();
-    await user.type(screen.getByLabelText("Jellyfin server address"), "den:8096");
+    await user.type(await screen.findByLabelText("Jellyfin server address"), "den:8096");
     await user.click(screen.getByRole("button", { name: "Continue" }));
     if (!quickConnectEnabled) {
       await user.type(await screen.findByLabelText("Username"), "reid");
