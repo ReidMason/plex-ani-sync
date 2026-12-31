@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"bytes"
+	"net/http"
 	"testing"
 	"time"
 )
@@ -67,4 +68,38 @@ func TestMediaSourcesNeedSignInAsSoonAsASyncFindsThePlexAccountRevoked(t *testin
 	b.syncNow()
 
 	assertNeedsSignIn(t, b.mediaSources(), true)
+}
+
+func TestMediaSourcesNeedSignInAsSoonAsAReadFindsEveryMediaSourceRejectingThePlexAccount(t *testing.T) {
+	t.Parallel()
+	for name, read := range map[string]func(*browser) (status int, code string){
+		"sync": func(b *browser) (int, string) {
+			status, plan := b.syncNow()
+			return status, plan.Error
+		},
+		"mappings list": func(b *browser) (int, string) {
+			status, list := b.animeList()
+			return status, list.Error
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p, b, first, second := readableAndFailing(t)
+			linkedToList(p, b)
+			assertNeedsSignIn(t, b.mediaSources(), false)
+			p.tv.RevokeToken("tok-a")
+			first.Reject("tok-a")
+			second.Reject("tok-a")
+
+			status, code := read(b)
+
+			if status != http.StatusForbidden || code != "no_access" {
+				t.Errorf("status %d error %q", status, code)
+			}
+			assertNeedsSignIn(t, b.mediaSources(), true)
+			if !b.plexNeedsReSignIn() {
+				t.Error("the User isn't asked to sign in to Plex again")
+			}
+		})
+	}
 }

@@ -168,11 +168,11 @@ func (sy *syncer) readSources(ctx context.Context, userID int64, selections []se
 			shows = append(shows, newShow(sel.source, ms))
 		}
 	}
-	if len(outages) > 0 && len(outages) == len(selections) {
-		return nil, nil, outages[0].err
-	}
 	if err := sy.findExpiredSignIns(ctx, userID, outages); err != nil {
 		return nil, nil, err
+	}
+	if len(outages) > 0 && len(outages) == len(selections) {
+		return nil, nil, outages[0].err
 	}
 	return shows, outages, nil
 }
