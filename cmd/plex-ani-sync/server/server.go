@@ -121,12 +121,10 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 
 	aniListClient := anilist.New(anilist.Options{Transport: httpadapter.NewAniList(cfg.ExternalURLs.AniList, cfg.Clock.Now), Now: cfg.Clock.Now, Wait: cfg.Clock.Wait, RequestsPerMinute: cfg.Env.AniListRequestsPerMinute, Logger: cfg.Logger})
 	plexServer := httpadapter.NewPlexServer()
-	plexSource := plexServer.Source(clientID)
 	plexService := plexaccount.New(plexaccount.Options{
 		Version:     cfg.Version,
 		Client:      httpadapter.NewPlexTV(cfg.ExternalURLs.PlexTV),
 		Server:      plexServer,
-		Sources:     map[plexaccount.Kind]media.Source{plexaccount.KindPlex: plexSource},
 		ClientID:    clientID,
 		Box:         box,
 		Store:       db,
@@ -136,7 +134,8 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 	})
 	mediaSourceService := mediasource.New(mediasource.Options{
 		PlexAccount: plexService,
-		Readers:     map[mediasource.Kind]media.Source{mediasource.KindPlex: plexSource},
+		Readers:     map[mediasource.Kind]media.Source{mediasource.KindPlex: plexServer.Source(clientID)},
+		Store:       db,
 	})
 	trackerOptions := trackers.Options{Client: aniListClient, Box: box, Store: db, Logger: cfg.Logger, Now: cfg.Clock.Now}
 	if cfg.Env.AniListAuthorisationAvailable() {
@@ -165,13 +164,14 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 		return nil, nil, err
 	}
 	handler := httpadapter.NewHandler(httpadapter.Deps{
-		Auth:     auth.New(provider, db, cfg.Clock.Now, cfg.Logger),
-		Plex:     plexService,
-		Trackers: trackerService,
-		Sync:     syncService,
-		Database: db,
-		Assets:   cfg.Assets,
-		Logger:   cfg.Logger,
+		Auth:         auth.New(provider, db, cfg.Clock.Now, cfg.Logger),
+		Plex:         plexService,
+		MediaSources: mediaSourceService,
+		Trackers:     trackerService,
+		Sync:         syncService,
+		Database:     db,
+		Assets:       cfg.Assets,
+		Logger:       cfg.Logger,
 	})
 	opened = true
 	return handler, func() {
