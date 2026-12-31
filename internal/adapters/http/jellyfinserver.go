@@ -1,0 +1,154 @@
+package httpadapter
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/ReidMason/plex-ani-sync/internal/jellyfin"
+	"github.com/ReidMason/plex-ani-sync/internal/media"
+)
+
+const (
+	jellyfinProductName  = "Jellyfin Server"
+	minJellyfinVersion   = 12
+	jellyfinClientName   = "Plex Ani Sync"
+	jellyfinClientDevice = "Server"
+)
+
+// JellyfinServer talks to one Jellyfin server at a time, given per call.
+type JellyfinServer struct {
+	http    *http.Client
+	version string
+}
+
+var _ jellyfin.Client = (*JellyfinServer)(nil)
+
+// NewJellyfinServer takes the app version to identify itself with.
+func NewJellyfinServer(version string) *JellyfinServer {
+	return &JellyfinServer{http: newMediaServerClient(), version: version}
+}
+
+func (c *JellyfinServer) CheckServer(ctx context.Context, serverURL string) error {
+	resp, err := c.send(ctx, http.MethodGet, serverURL, "/System/Info/Public", "", nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	// Field names are camelCase until setup is finished, which encoding/json matches too.
+	var info struct {
+		ProductName            string
+		Version                string
+		StartupWizardCompleted *bool
+	}
+	if err := decodeJellyfin(resp, &info); err != nil {
+		return err
+	}
+	if info.ProductName != jellyfinProductName {
+		return jellyfin.ErrNotJellyfin
+	}
+	major, _, _ := strings.Cut(info.Version, ".")
+	switch n, err := strconv.Atoi(major); {
+	case err != nil:
+		return fmt.Errorf("%w: unreadable version", jellyfin.ErrNotJellyfin)
+	case n < minJellyfinVersion:
+		return jellyfin.ErrUnsupportedVersion
+	case info.StartupWizardCompleted != nil && !*info.StartupWizardCompleted:
+		return jellyfin.ErrSetupUnfinished
+	}
+	return nil
+}
+
+func (c *JellyfinServer) SignInWithPassword(ctx context.Context, serverURL, deviceID, username, password string) (jellyfin.SignIn, error) {
+	resp, err := c.send(ctx, http.MethodPost, serverURL, "/Users/AuthenticateByName", c.authorization(deviceID, ""), map[string]string{"Username": username, "Pw": password})
+	if err != nil {
+		return jellyfin.SignIn{}, err
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusUnauthorized:
+		return jellyfin.SignIn{}, jellyfin.ErrWrongCredentials
+	case http.StatusForbidden:
+		return jellyfin.SignIn{}, media.ErrNoAccess
+	}
+	var body struct {
+		AccessToken string
+		User        struct{ ID string }
+	}
+	if err := decodeJellyfin(resp, &body); err != nil {
+		return jellyfin.SignIn{}, err
+	}
+	if body.AccessToken == "" || body.User.ID == "" {
+		return jellyfin.SignIn{}, fmt.Errorf("%w: sign-in returned no token or user", jellyfin.ErrNotJellyfin)
+	}
+	return jellyfin.SignIn{Token: body.AccessToken, UserID: body.User.ID, DeviceID: deviceID}, nil
+}
+
+func (c *JellyfinServer) SignOut(ctx context.Context, serverURL string, s jellyfin.SignIn) error {
+	resp, err := c.send(ctx, http.MethodPost, serverURL, "/Sessions/Logout", c.authorization(s.DeviceID, s.Token), nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusUnauthorized {
+		return fmt.Errorf("%w: sign-out returned %d", jellyfin.ErrNotJellyfin, resp.StatusCode)
+	}
+	return nil
+}
+
+func (c *JellyfinServer) authorization(deviceID, token string) string {
+	header := fmt.Sprintf(`MediaBrowser Client="%s", Device="%s", DeviceId="%s", Version="%s"`, jellyfinClientName, jellyfinClientDevice, deviceID, c.version)
+	if token != "" {
+		header += fmt.Sprintf(`, Token="%s"`, token)
+	}
+	return header
+}
+
+func (c *JellyfinServer) send(ctx context.Context, method, serverURL, path, authorization string, body any) (*http.Response, error) {
+	serverURL, err := media.NormalizeServerURL(serverURL)
+	if err != nil {
+		return nil, err
+	}
+	var payload bytes.Buffer
+	if body != nil {
+		if err := json.NewEncoder(&payload).Encode(body); err != nil {
+			return nil, err
+		}
+	}
+	req, err := http.NewRequestWithContext(ctx, method, serverURL+path, &payload)
+	if err != nil {
+		return nil, media.ErrInvalidURL
+	}
+	req.Header.Set("Accept", "application/json")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if authorization != "" {
+		req.Header.Set("Authorization", authorization)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, media.ErrUnreachable
+	}
+	switch resp.StatusCode {
+	// A reverse proxy answers these for a server that is down, and Jellyfin the last one while it starts.
+	case http.StatusBadGateway, http.StatusGatewayTimeout, http.StatusServiceUnavailable:
+		resp.Body.Close()
+		return nil, media.ErrUnreachable
+	}
+	return resp, nil
+}
+
+func decodeJellyfin(resp *http.Response, into any) error {
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("%w: status %d", jellyfin.ErrNotJellyfin, resp.StatusCode)
+	}
+	if err := json.NewDecoder(resp.Body).Decode(into); err != nil {
+		return fmt.Errorf("%w: unreadable response", jellyfin.ErrNotJellyfin)
+	}
+	return nil
+}
