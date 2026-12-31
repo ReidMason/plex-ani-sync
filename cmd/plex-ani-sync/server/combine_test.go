@@ -4,6 +4,7 @@ import (
 	"maps"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/ReidMason/plex-ani-sync/internal/adapters/http/anilisttest"
 	"github.com/ReidMason/plex-ani-sync/internal/adapters/http/datasettest"
@@ -195,12 +196,12 @@ func TestShowSplitAcrossServersIsMappedAndSyncedWhenTheCopiesTogetherAreComplete
 	}
 }
 
-func TestCopiesWithConflictingNumberingBecomeOneSkippedNeedsReviewShow(t *testing.T) {
-	t.Parallel()
-	p, b, first, second := twoServers(t, withFribb(
+func conflictingCopies(t *testing.T, opts ...appOption) (*app, *browser) {
+	t.Helper()
+	p, b, first, second := twoServers(t, append(opts, withFribb(
 		frierenSeasonOne,
 		datasettest.FribbEntry{AniDBID: 2, AniListID: 20, TVDBID: 77, Season: tvdb(2), Type: "TV"},
-	))
+	))...)
 	p.anilist.Set(anilisttest.Media{ID: 10, Episodes: ptr(12), Title: anilisttest.Title{Romaji: "Frieren"}})
 	p.anilist.Set(anilisttest.Media{ID: 20, Episodes: ptr(12), Title: anilisttest.Title{Romaji: "Frieren"}})
 	addEpisodes(first, "Frieren", 1, 1, 12, played(0))
@@ -210,13 +211,91 @@ func TestCopiesWithConflictingNumberingBecomeOneSkippedNeedsReviewShow(t *testin
 		srv.SetShowGUIDs("2", "Frieren", "tvdb://77")
 		selectAnime(b, srv)
 	}
+	return p, b
+}
+
+func assertSkippedForReview(t *testing.T, plan syncPlan) {
+	t.Helper()
+	if len(plan.Changes) != 0 || len(plan.Skipped) != 1 || plan.Skipped[0].Status != "needs_review" || plan.Skipped[0].Reason == "" {
+		t.Errorf("plan %+v", plan)
+	}
+}
+
+func TestCopiesWithConflictingNumberingBecomeOneSkippedNeedsReviewShow(t *testing.T) {
+	t.Parallel()
+	p, b := conflictingCopies(t)
 	linkedToList(p, b)
 
 	p.settledShows(t, b)
 	_, plan := b.syncNow()
 
-	if len(plan.Changes) != 0 || len(plan.Skipped) != 1 || plan.Skipped[0].Status != "needs_review" || plan.Skipped[0].Reason == "" {
-		t.Errorf("plan %+v", plan)
+	assertSkippedForReview(t, plan)
+}
+
+func TestConflictingCopiesAreSkippedByTheFirstSyncBeforeAniListTotalsAreCached(t *testing.T) {
+	t.Parallel()
+	for name, list := range map[string][]anilisttest.ListEntry{
+		"not on the list": nil,
+		"on the list":     {{MediaID: 10, Status: "CURRENT", Progress: 1, Episodes: ptr(12)}, {MediaID: 20, Status: "CURRENT", Progress: 1, Episodes: ptr(12)}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p, b := conflictingCopies(t)
+			linkedToList(p, b, list...)
+
+			_, plan := b.syncNow()
+
+			assertSkippedForReview(t, plan)
+		})
+	}
+}
+
+func TestConflictingCopiesAreNotWrittenByAScheduledSyncBeforeAniListTotalsAreCached(t *testing.T) {
+	t.Parallel()
+	p, b := conflictingCopies(t, withAniListCredentials())
+	authorisedOnList(p, b)
+	b.setSchedule(true, "apply")
+
+	p.advance(24 * time.Hour)
+	stored := b.awaitPlan(func(s storedSyncPlan) bool { return s.Trigger == "scheduled" })
+
+	assertSkippedForReview(t, stored.syncPlan)
+	if p.anilist.Writes() != 0 {
+		t.Errorf("writes = %d", p.anilist.Writes())
+	}
+}
+
+func TestConflictingCopiesAreSkippedUsingTheListsTotalsWhenTheAniListCacheIsUnreadable(t *testing.T) {
+	t.Parallel()
+	p, b := conflictingCopies(t)
+	linkedToList(p, b,
+		anilisttest.ListEntry{MediaID: 10, Status: "CURRENT", Progress: 1, Episodes: ptr(12)},
+		anilisttest.ListEntry{MediaID: 20, Status: "CURRENT", Progress: 1, Episodes: ptr(12)},
+	)
+	p.breakAniListCache(t)
+
+	_, plan := b.syncNow()
+
+	assertSkippedForReview(t, plan)
+}
+
+func TestACompleteShowIsWrittenByAScheduledSyncBeforeAniListTotalsAreCached(t *testing.T) {
+	t.Parallel()
+	p := startApp(t, withAniListCredentials(), withFribb(frierenSeasonOne))
+	b, srv := animeSetup(t, p)
+	p.anilist.Set(anilisttest.Media{ID: 10, Episodes: ptr(12), Title: anilisttest.Title{Romaji: "Frieren"}})
+	addEpisodes(srv, "Frieren", 1, 1, 12, played(0))
+	srv.SetShowGUIDs("2", "Frieren", "tvdb://77")
+	selectAnime(b, srv)
+	authorisedOnList(p, b)
+	b.setSchedule(true, "apply")
+
+	p.advance(24 * time.Hour)
+	stored := b.awaitApplied()
+
+	list := p.anilist.List("alice_anime")
+	if stored.Written != 1 || len(list) != 1 || list[0].Status != "COMPLETED" || list[0].Progress != 12 {
+		t.Errorf("stored %+v list %+v", stored, list)
 	}
 }
 

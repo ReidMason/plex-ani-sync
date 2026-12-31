@@ -99,6 +99,27 @@ func describeUncovered(u []uncovered) string {
 	return strings.Join(parts, "; ")
 }
 
+func (s *show) assess(entries map[int]anilist.Media) {
+	if len(s.mappings) == 0 {
+		s.status = statusUnmapped
+		s.reason = s.unmappedReason()
+		return
+	}
+	s.status = statusMapped
+	s.uncovered = s.uncoveredEpisodes()
+	reasons := s.countMismatches(entries)
+	if len(s.uncovered) > 0 {
+		reasons = append(reasons, "episodes not covered by any mapping: "+describeUncovered(s.uncovered))
+	}
+	if s.titleMismatch(entries) {
+		reasons = append(reasons, "title looks very different from the mapped AniList entry's titles")
+	}
+	if len(reasons) > 0 {
+		s.status = statusNeedsReview
+	}
+	s.reason = strings.Join(reasons, "; ")
+}
+
 func (s show) countMismatches(entries map[int]anilist.Media) []string {
 	var out []string
 	var seen []int64

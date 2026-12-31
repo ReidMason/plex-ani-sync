@@ -224,24 +224,7 @@ func (sy *syncer) attachMappings(ctx context.Context, shows []show) (mediaLookup
 				anilistID: row.AniListID, entryFirstEpisode: row.EntryFirstEpisode, entryLastEpisode: row.EntryLastEpisode,
 			})
 		}
-		if len(s.mappings) > 0 {
-			s.status = statusMapped
-			s.uncovered = s.uncoveredEpisodes()
-			reasons := s.countMismatches(entries)
-			if len(s.uncovered) > 0 {
-				reasons = append(reasons, "episodes not covered by any mapping: "+describeUncovered(s.uncovered))
-			}
-			if s.titleMismatch(entries) {
-				reasons = append(reasons, "title looks very different from the mapped AniList entry's titles")
-			}
-			if len(reasons) > 0 {
-				s.status = statusNeedsReview
-				s.reason = strings.Join(reasons, "; ")
-			}
-		}
-		if s.status == statusUnmapped {
-			s.reason = s.unmappedReason()
-		}
+		s.assess(entries)
 	}
 	return lookup, nil
 }
