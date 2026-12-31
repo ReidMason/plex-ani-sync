@@ -11,7 +11,7 @@ import (
 	"github.com/ReidMason/plex-ani-sync/internal/adapters/http/plexservertest"
 )
 
-func twoServers(t *testing.T, opts ...appOption) (p *app, b *browser, first, second *plexservertest.Server) {
+func twoMediaSources(t *testing.T, opts ...appOption) (p *app, b *browser, first, second *plexservertest.Server) {
 	t.Helper()
 	p = startApp(t, opts...)
 	b, first = animeSetup(t, p)
@@ -19,6 +19,13 @@ func twoServers(t *testing.T, opts ...appOption) (p *app, b *browser, first, sec
 	second.Allow("tok-a")
 	second.AddLibrary("2", "show", "Anime")
 	return p, b, first, second
+}
+
+func selectFrierenOn(b *browser, servers ...*plexservertest.Server) {
+	for _, srv := range servers {
+		srv.SetShowGUIDs("2", "Frieren", "tvdb://77")
+		selectAnime(b, srv)
+	}
 }
 
 func addEpisodes(srv *plexservertest.Server, show string, season, from, to int, edit func(*plexservertest.Episode)) {
@@ -40,14 +47,12 @@ func played(daysAgo int) func(*plexservertest.Episode) {
 
 var frierenSeasonOne = datasettest.FribbEntry{AniDBID: 1, AniListID: 10, TVDBID: 77, TMDBID: 5, Season: tvdb(1), Type: "TV"}
 
-func TestEpisodesWatchedOnTwoServersAreCountedOnce(t *testing.T) {
+func TestEpisodesWatchedOnTwoMediaSourcesAreCountedOnce(t *testing.T) {
 	t.Parallel()
-	p, b, first, second := twoServers(t, withFribb(frierenSeasonOne))
-	for _, srv := range []*plexservertest.Server{first, second} {
-		addEpisodes(srv, "Frieren", 1, 1, 12, played(0))
-		srv.SetShowGUIDs("2", "Frieren", "tvdb://77")
-		selectAnime(b, srv)
-	}
+	p, b, first, second := twoMediaSources(t, withFribb(frierenSeasonOne))
+	addEpisodes(first, "Frieren", 1, 1, 12, played(0))
+	addEpisodes(second, "Frieren", 1, 1, 12, played(0))
+	selectFrierenOn(b, first, second)
 	linkedToList(p, b)
 
 	_, plan := b.syncNow()
@@ -60,9 +65,9 @@ func TestEpisodesWatchedOnTwoServersAreCountedOnce(t *testing.T) {
 	}
 }
 
-func TestTheLatestPlayOnAnyServerDecidesWhetherAnEntryIsPausedOrDropped(t *testing.T) {
+func TestTheLatestPlayOnAnyMediaSourceDecidesWhetherAnEntryIsPausedOrDropped(t *testing.T) {
 	t.Parallel()
-	p, b, first, second := twoServers(t, withFribb(
+	p, b, first, second := twoMediaSources(t, withFribb(
 		datasettest.FribbEntry{AniDBID: 1, AniListID: 10, TVDBID: 1, Season: tvdb(1), Type: "TV"},
 		datasettest.FribbEntry{AniDBID: 2, AniListID: 20, TVDBID: 2, Season: tvdb(1), Type: "TV"},
 		datasettest.FribbEntry{AniDBID: 3, AniListID: 30, TVDBID: 3, Season: tvdb(1), Type: "TV"},
@@ -101,7 +106,7 @@ func titled(title string) func(*plexservertest.Episode) {
 
 func TestCombinedShowListsItsMediaSourcesAndTakesTitlesAndIDsFromTheEarliestThatHasThem(t *testing.T) {
 	t.Parallel()
-	_, b, first, second := twoServers(t, withFribb(frierenSeasonOne))
+	_, b, first, second := twoMediaSources(t, withFribb(frierenSeasonOne))
 	addEpisodes(first, "Frieren", 1, 1, 1, titled("First Server's Title"))
 	addEpisodes(first, "Frieren", 1, 2, 2, titled(""))
 	first.SetShowGUIDs("2", "Frieren", "tvdb://77")
@@ -131,7 +136,7 @@ func TestCombinedShowListsItsMediaSourcesAndTakesTitlesAndIDsFromTheEarliestThat
 
 func TestShowTitleComesFromTheNextMediaSourceWhenTheEarliestHasNone(t *testing.T) {
 	t.Parallel()
-	_, b, first, second := twoServers(t, withFribb(frierenSeasonOne))
+	_, b, first, second := twoMediaSources(t, withFribb(frierenSeasonOne))
 	for srv, title := range map[*plexservertest.Server]string{first: "", second: "Frieren"} {
 		addEpisodes(srv, title, 1, 1, 1, nil)
 		srv.SetShowGUIDs("2", title, "tvdb://77")
@@ -144,18 +149,15 @@ func TestShowTitleComesFromTheNextMediaSourceWhenTheEarliestHasNone(t *testing.T
 	}
 }
 
-func TestEpisodesWatchedAcrossServersAddUpToOneProgress(t *testing.T) {
+func TestEpisodesWatchedAcrossMediaSourcesAddUpToOneProgress(t *testing.T) {
 	t.Parallel()
-	p, b, first, second := twoServers(t, withFribb(frierenSeasonOne))
+	p, b, first, second := twoMediaSources(t, withFribb(frierenSeasonOne))
 	addEpisodes(first, "Frieren", 1, 1, 6, played(0))
 	addEpisodes(first, "Frieren", 1, 7, 12, nil)
 	addEpisodes(second, "Frieren", 1, 1, 4, nil)
 	addEpisodes(second, "Frieren", 1, 5, 8, played(0))
 	addEpisodes(second, "Frieren", 1, 9, 12, nil)
-	for _, srv := range []*plexservertest.Server{first, second} {
-		srv.SetShowGUIDs("2", "Frieren", "tvdb://77")
-		selectAnime(b, srv)
-	}
+	selectFrierenOn(b, first, second)
 	linkedToList(p, b)
 
 	_, plan := b.syncNow()
@@ -165,16 +167,13 @@ func TestEpisodesWatchedAcrossServersAddUpToOneProgress(t *testing.T) {
 	}
 }
 
-func TestShowSplitAcrossServersIsMappedAndSyncedWhenTheCopiesTogetherAreComplete(t *testing.T) {
+func TestShowSplitAcrossMediaSourcesIsMappedAndSyncedWhenTheCopiesTogetherAreComplete(t *testing.T) {
 	t.Parallel()
-	p, b, first, second := twoServers(t, withFribb(frierenSeasonOne))
+	p, b, first, second := twoMediaSources(t, withFribb(frierenSeasonOne))
 	p.anilist.Set(anilisttest.Media{ID: 10, Episodes: ptr(12), Title: anilisttest.Title{Romaji: "Frieren"}})
 	addEpisodes(first, "Frieren", 1, 7, 12, played(0))
 	addEpisodes(second, "Frieren", 1, 1, 6, played(0))
-	for _, srv := range []*plexservertest.Server{first, second} {
-		srv.SetShowGUIDs("2", "Frieren", "tvdb://77")
-		selectAnime(b, srv)
-	}
+	selectFrierenOn(b, first, second)
 	linkedToList(p, b)
 
 	shows := p.settledShows(t, b)
@@ -198,7 +197,7 @@ func TestShowSplitAcrossServersIsMappedAndSyncedWhenTheCopiesTogetherAreComplete
 
 func conflictingCopies(t *testing.T, opts ...appOption) (*app, *browser) {
 	t.Helper()
-	p, b, first, second := twoServers(t, append(opts, withFribb(
+	p, b, first, second := twoMediaSources(t, append(opts, withFribb(
 		frierenSeasonOne,
 		datasettest.FribbEntry{AniDBID: 2, AniListID: 20, TVDBID: 77, Season: tvdb(2), Type: "TV"},
 	))...)
@@ -207,10 +206,7 @@ func conflictingCopies(t *testing.T, opts ...appOption) (*app, *browser) {
 	addEpisodes(first, "Frieren", 1, 1, 12, played(0))
 	addEpisodes(first, "Frieren", 2, 1, 12, played(0))
 	addEpisodes(second, "Frieren", 1, 1, 24, played(0))
-	for _, srv := range []*plexservertest.Server{first, second} {
-		srv.SetShowGUIDs("2", "Frieren", "tvdb://77")
-		selectAnime(b, srv)
-	}
+	selectFrierenOn(b, first, second)
 	return p, b
 }
 
@@ -285,8 +281,7 @@ func TestACompleteShowIsWrittenByAScheduledSyncBeforeAniListTotalsAreCached(t *t
 	b, srv := animeSetup(t, p)
 	p.anilist.Set(anilisttest.Media{ID: 10, Episodes: ptr(12), Title: anilisttest.Title{Romaji: "Frieren"}})
 	addEpisodes(srv, "Frieren", 1, 1, 12, played(0))
-	srv.SetShowGUIDs("2", "Frieren", "tvdb://77")
-	selectAnime(b, srv)
+	selectFrierenOn(b, srv)
 	authorisedOnList(p, b)
 	b.setSchedule(true, "apply")
 
@@ -301,7 +296,7 @@ func TestACompleteShowIsWrittenByAScheduledSyncBeforeAniListTotalsAreCached(t *t
 
 func TestCopyKnownOnlyByTMDBIDCombinesWithATVDBCopy(t *testing.T) {
 	t.Parallel()
-	_, b, first, second := twoServers(t, withFribb(frierenSeasonOne))
+	_, b, first, second := twoMediaSources(t, withFribb(frierenSeasonOne))
 	addEpisodes(first, "Frieren", 1, 1, 2, nil)
 	first.SetShowGUIDs("2", "Frieren", "tmdb://5")
 	addEpisodes(second, "Sousou no Frieren", 1, 1, 2, nil)
@@ -319,7 +314,7 @@ func TestCopyKnownOnlyByTMDBIDCombinesWithATVDBCopy(t *testing.T) {
 
 func TestShowsWithNoTVDBIDAreNeverCombinedWhateverTheirTitles(t *testing.T) {
 	t.Parallel()
-	_, b, first, second := twoServers(t)
+	_, b, first, second := twoMediaSources(t)
 	for _, srv := range []*plexservertest.Server{first, second} {
 		addEpisodes(srv, "No IDs", 1, 1, 1, nil)
 		addEpisodes(srv, "Unknown TMDB", 1, 1, 1, nil)
@@ -338,7 +333,7 @@ func TestShowsWithNoTVDBIDAreNeverCombinedWhateverTheirTitles(t *testing.T) {
 	}
 }
 
-func TestCopiesInTwoAnimeLibrariesOnOneServerAreCombinedUnderOneMediaSource(t *testing.T) {
+func TestCopiesInTwoAnimeLibrariesOnOneMediaSourceAreCombinedUnderIt(t *testing.T) {
 	t.Parallel()
 	p := startApp(t, withFribb(frierenSeasonOne))
 	b, srv := animeSetup(t, p)
