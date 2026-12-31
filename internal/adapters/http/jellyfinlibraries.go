@@ -1,0 +1,327 @@
+package httpadapter
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"golang.org/x/sync/errgroup"
+
+	"github.com/ReidMason/plex-ani-sync/internal/jellyfin"
+	"github.com/ReidMason/plex-ani-sync/internal/media"
+)
+
+const (
+	jellyfinPageSize     = 200
+	jellyfinReadAttempts = 3
+	maxJellyfinItems     = 1_000_000
+	// Jellyfin takes the end of a range from the file name, where a year or resolution can look like one.
+	maxEpisodesPerFile = 100
+)
+
+type jellyfinItem struct {
+	ID                string
+	Name              string
+	Type              string
+	CollectionType    string
+	LocationType      string
+	SeriesID          string
+	ParentIndexNumber *int
+	IndexNumber       *int
+	IndexNumberEnd    *int
+	ProviderIDs       map[string]string
+	UserData          *struct {
+		Played         *bool
+		LastPlayedDate *time.Time
+	}
+}
+
+type jellyfinItems struct {
+	Items            []jellyfinItem
+	TotalRecordCount *int
+}
+
+func (c *JellyfinServer) Libraries(ctx context.Context, serverURL string, s jellyfin.SignIn) ([]media.Library, error) {
+	views, err := c.items(ctx, serverURL, s, "/UserViews", url.Values{"includeHidden": {"true"}})
+	if err != nil {
+		return nil, err
+	}
+	if len(views.Items) < *views.TotalRecordCount {
+		return nil, missingJellyfinItems(len(views.Items), *views.TotalRecordCount)
+	}
+	var out []media.Library
+	for _, v := range views.Items {
+		if v.CollectionType == "tvshows" {
+			out = append(out, media.Library{Key: v.ID, Title: v.Name})
+		}
+	}
+	return out, nil
+}
+
+func (c *JellyfinServer) Shows(ctx context.Context, serverURL string, s jellyfin.SignIn, libraryKey string) ([]media.Show, error) {
+	var episodes, listed []jellyfinItem
+	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() (err error) {
+		episodes, err = c.libraryItems(gctx, serverURL, s, libraryKey, "Episode")
+		return err
+	})
+	g.Go(func() (err error) {
+		listed, err = c.libraryItems(gctx, serverURL, s, libraryKey, "Series")
+		return err
+	})
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+	shows, err := groupJellyfinEpisodes(episodes)
+	if err != nil {
+		return nil, err
+	}
+	series, err := c.seriesOf(ctx, serverURL, s, shows, listed)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]media.Show, len(shows))
+	for i, show := range shows {
+		out[i] = media.Show{Title: series[i].Name, ExternalIDs: jellyfinExternalIDs(series[i].ProviderIDs), Seasons: show.sortedSeasons()}
+	}
+	return out, nil
+}
+
+// Jellyfin lists only one of a show's copies in a Library, so the others are looked up by ID.
+func (c *JellyfinServer) seriesOf(ctx context.Context, serverURL string, s jellyfin.SignIn, shows []jellyfinShow, listed []jellyfinItem) ([]jellyfinItem, error) {
+	byID := make(map[string]jellyfinItem, len(listed))
+	for _, item := range listed {
+		byID[item.ID] = item
+	}
+	out := make([]jellyfinItem, len(shows))
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(maxConcurrentPages)
+	for i, show := range shows {
+		if item, ok := byID[show.seriesID]; ok {
+			out[i] = item
+			continue
+		}
+		g.Go(func() error {
+			// Asking for several at once would leave out copies again.
+			found, err := c.items(gctx, serverURL, s, "/Items", url.Values{"ids": {show.seriesID}, "fields": {"ProviderIds"}})
+			if err != nil {
+				return err
+			}
+			if len(found.Items) != 1 || found.Items[0].ID != show.seriesID {
+				return fmt.Errorf("%w: an episode belongs to a series that can't be found", jellyfin.ErrNotJellyfin)
+			}
+			out[i] = found.Items[0]
+			return nil
+		})
+	}
+	return out, g.Wait()
+}
+
+var errJellyfinItemsChanged = errors.New("items changed while they were read")
+
+// When a Library changes midway, items can move to a page that was already read.
+func (c *JellyfinServer) libraryItems(ctx context.Context, serverURL string, s jellyfin.SignIn, libraryKey, itemType string) ([]jellyfinItem, error) {
+	query := url.Values{
+		"parentId": {libraryKey}, "includeItemTypes": {itemType}, "recursive": {"true"}, "isMissing": {"false"},
+		"fields": {"ProviderIds"}, "enableUserData": {"true"}, "sortBy": {"SortName,DateCreated"},
+	}
+	for range jellyfinReadAttempts {
+		items, err := c.allPages(ctx, serverURL, s, query)
+		if errors.Is(err, errJellyfinItemsChanged) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if slices.ContainsFunc(items, func(i jellyfinItem) bool { return i.Type != itemType }) {
+			return nil, fmt.Errorf("%w: asked for %s items and got others", jellyfin.ErrNotJellyfin, itemType)
+		}
+		return items, nil
+	}
+	return nil, fmt.Errorf("%w: %w", jellyfin.ErrNotJellyfin, errJellyfinItemsChanged)
+}
+
+func (c *JellyfinServer) allPages(ctx context.Context, serverURL string, s jellyfin.SignIn, query url.Values) ([]jellyfinItem, error) {
+	first, err := c.page(ctx, serverURL, s, query, 0)
+	if err != nil {
+		return nil, err
+	}
+	total := *first.TotalRecordCount
+	if total < 0 || total > maxJellyfinItems {
+		return nil, fmt.Errorf("%w: implausible total of %d items", jellyfin.ErrNotJellyfin, total)
+	}
+	var starts []int
+	for start := max(len(first.Items), jellyfinPageSize); start < total; start += jellyfinPageSize {
+		starts = append(starts, start)
+	}
+	pages := make([][]jellyfinItem, len(starts))
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(maxConcurrentPages)
+	for i, start := range starts {
+		g.Go(func() error {
+			page, err := c.page(gctx, serverURL, s, query, start)
+			if err != nil {
+				return err
+			}
+			if *page.TotalRecordCount != total {
+				return errJellyfinItemsChanged
+			}
+			pages[i] = page.Items
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var all []jellyfinItem
+	for _, item := range slices.Concat(append([][]jellyfinItem{first.Items}, pages...)...) {
+		if !seen[item.ID] {
+			seen[item.ID] = true
+			all = append(all, item)
+		}
+	}
+	if len(all) < total {
+		return nil, errJellyfinItemsChanged
+	}
+	return all, nil
+}
+
+func (c *JellyfinServer) page(ctx context.Context, serverURL string, s jellyfin.SignIn, query url.Values, start int) (jellyfinItems, error) {
+	paged := maps.Clone(query)
+	paged.Set("startIndex", strconv.Itoa(start))
+	paged.Set("limit", strconv.Itoa(jellyfinPageSize))
+	page, err := c.items(ctx, serverURL, s, "/Items", paged)
+	if err != nil {
+		return jellyfinItems{}, err
+	}
+	if want := min(jellyfinPageSize, *page.TotalRecordCount-start); len(page.Items) < want {
+		return jellyfinItems{}, missingJellyfinItems(len(page.Items), want)
+	}
+	return page, nil
+}
+
+func (c *JellyfinServer) items(ctx context.Context, serverURL string, s jellyfin.SignIn, path string, query url.Values) (jellyfinItems, error) {
+	query.Set("userId", s.UserID)
+	resp, err := c.send(ctx, http.MethodGet, serverURL, path+"?"+query.Encode(), c.authorization(s.DeviceID, s.Token), nil)
+	if err != nil {
+		return jellyfinItems{}, err
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusUnauthorized:
+		return jellyfinItems{}, jellyfin.ErrSignInRejected
+	case http.StatusForbidden:
+		return jellyfinItems{}, media.ErrNoAccess
+	}
+	var body jellyfinItems
+	if err := decodeJellyfin(resp, &body); err != nil {
+		return jellyfinItems{}, fmt.Errorf("GET %s: %w", path, err)
+	}
+	if body.Items == nil || body.TotalRecordCount == nil {
+		return jellyfinItems{}, fmt.Errorf("%w: GET %s returned no items or total", jellyfin.ErrNotJellyfin, path)
+	}
+	if slices.ContainsFunc(body.Items, func(i jellyfinItem) bool { return i.ID == "" }) {
+		return jellyfinItems{}, fmt.Errorf("%w: GET %s returned an item without an ID", jellyfin.ErrNotJellyfin, path)
+	}
+	return body, nil
+}
+
+func missingJellyfinItems(got, want int) error {
+	return fmt.Errorf("%w: returned %d of %d items", jellyfin.ErrNotJellyfin, got, want)
+}
+
+type jellyfinShow struct {
+	seriesID string
+	seasons  map[int]map[int]media.Episode
+}
+
+func groupJellyfinEpisodes(items []jellyfinItem) ([]jellyfinShow, error) {
+	var shows []jellyfinShow
+	index := map[string]int{}
+	for _, item := range items {
+		if item.UserData == nil || item.UserData.Played == nil {
+			return nil, fmt.Errorf("%w: an episode has no watched state", jellyfin.ErrNotJellyfin)
+		}
+		if !item.isCountable() {
+			continue
+		}
+		at, seen := index[item.SeriesID]
+		if !seen {
+			at = len(shows)
+			index[item.SeriesID] = at
+			shows = append(shows, jellyfinShow{seriesID: item.SeriesID, seasons: map[int]map[int]media.Episode{}})
+		}
+		shows[at].add(item)
+	}
+	return shows, nil
+}
+
+func (i jellyfinItem) isCountable() bool {
+	isNumbered := i.ParentIndexNumber != nil && *i.ParentIndexNumber >= 0 && i.IndexNumber != nil && *i.IndexNumber >= 0
+	return isNumbered && i.SeriesID != "" && i.LocationType != "Virtual"
+}
+
+func (s jellyfinShow) add(item jellyfinItem) {
+	season := s.seasons[*item.ParentIndexNumber]
+	if season == nil {
+		season = map[int]media.Episode{}
+		s.seasons[*item.ParentIndexNumber] = season
+	}
+	first := *item.IndexNumber
+	last := first
+	if end := item.IndexNumberEnd; end != nil && *end > first && *end-first < maxEpisodesPerFile {
+		last = *end
+	}
+	for n := first; n <= last; n++ {
+		season[n] = withJellyfinFile(season[n], item, n)
+	}
+}
+
+func withJellyfinFile(e media.Episode, item jellyfinItem, number int) media.Episode {
+	e.Number = number
+	e.Title = cmp.Or(e.Title, item.Name)
+	if !*item.UserData.Played {
+		return e
+	}
+	e.Watched = true
+	if at := item.UserData.LastPlayedDate; at != nil && !at.IsZero() && (e.LastWatchedAt == nil || at.After(*e.LastWatchedAt)) {
+		e.LastWatchedAt = at
+	}
+	return e
+}
+
+func (s jellyfinShow) sortedSeasons() []media.Season {
+	var out []media.Season
+	for _, number := range slices.Sorted(maps.Keys(s.seasons)) {
+		season := media.Season{Number: number}
+		for _, n := range slices.Sorted(maps.Keys(s.seasons[number])) {
+			season.Episodes = append(season.Episodes, s.seasons[number][n])
+		}
+		out = append(out, season)
+	}
+	return out
+}
+
+func jellyfinExternalIDs(ids map[string]string) media.ExternalIDs {
+	var out media.ExternalIDs
+	for name, id := range ids {
+		switch strings.ToLower(name) {
+		case "tvdb":
+			out.TVDB = id
+		case "tmdb":
+			out.TMDB = id
+		case "imdb":
+			out.IMDB = id
+		}
+	}
+	return out
+}

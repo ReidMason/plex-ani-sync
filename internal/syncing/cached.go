@@ -29,8 +29,9 @@ type showsCache = cached[[]media.Show]
 
 func aniListListKey(username string) string { return "anilist-list:" + username }
 
-func showsKey(sourceID int64, libraryKey string) string {
-	return fmt.Sprintf("shows:%d:%s", sourceID, libraryKey)
+// A read started with an earlier sign-in can end after signing in again.
+func showsKey(sourceID int64, signInID, libraryKey string) string {
+	return fmt.Sprintf("shows:%d:%s:%s", sourceID, signInID, libraryKey)
 }
 
 func (c *cached[T]) invalidate(ctx context.Context, key string) {

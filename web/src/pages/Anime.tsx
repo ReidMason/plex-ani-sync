@@ -88,8 +88,8 @@ function MappingTable({ show }: { show: AnimeShow }) {
     <Table density="compact">
       <TableHeader>
         <TableRow>
-          <TableHead>Plex season</TableHead>
-          <TableHead>Plex episodes</TableHead>
+          <TableHead>Season</TableHead>
+          <TableHead>Episodes</TableHead>
           <TableHead>AniList</TableHead>
           <TableHead>AniList episodes</TableHead>
         </TableRow>
@@ -200,7 +200,7 @@ export function Anime() {
       <PageHeader title="Mappings" description="Shows in your anime libraries and how they map to AniList." />
       <AutoHeight>
         {anime.isPending ? (
-          <div role="status" aria-label="Loading from Plex">
+          <div role="status" aria-label="Loading shows">
             <Skeleton className="h-10 w-full" />
           </div>
         ) : (

@@ -28,15 +28,18 @@ DELETE FROM media_sources WHERE id = $1 AND user_id = $2;
 -- name: GetMediaSource :one
 SELECT id, url, kind FROM media_sources WHERE id = $1 AND user_id = $2;
 
--- name: ListAnimeLibraryKeys :many
-SELECT library_key FROM anime_libraries WHERE media_source_id = $1;
+-- name: LockMediaSource :one
+SELECT id, url, kind FROM media_sources WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE;
+
+-- name: ListSelectedLibraries :many
+SELECT library_key, title FROM anime_libraries WHERE media_source_id = $1 ORDER BY title, library_key;
 
 -- name: ClearAnimeLibraries :exec
 DELETE FROM anime_libraries WHERE media_source_id = $1;
 
 -- name: AddAnimeLibraries :exec
-INSERT INTO anime_libraries (media_source_id, library_key)
-SELECT sqlc.arg(media_source_id), unnest(sqlc.arg(library_keys)::text[]);
+INSERT INTO anime_libraries (media_source_id, library_key, title)
+SELECT sqlc.arg(media_source_id), unnest(sqlc.arg(library_keys)::text[]), unnest(sqlc.arg(titles)::text[]);
 
 -- name: ListAnimeLibrariesForUser :many
 SELECT ms.id AS media_source_id, ms.url, ms.kind, al.library_key

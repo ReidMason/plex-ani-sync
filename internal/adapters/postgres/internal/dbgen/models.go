@@ -20,6 +20,7 @@ type AnilistMedium struct {
 type AnimeLibrary struct {
 	MediaSourceID int64
 	LibraryKey    string
+	Title         string
 }
 
 type AppSetting struct {
@@ -38,6 +39,14 @@ type AuditRecord struct {
 	AfterStatus    string
 	AfterProgress  int32
 	Outcome        string
+}
+
+type JellyfinSignIn struct {
+	MediaSourceID  int64
+	TokenEncrypted []byte
+	DeviceID       string
+	JellyfinUserID string
+	Rejected       bool
 }
 
 type Mapping struct {

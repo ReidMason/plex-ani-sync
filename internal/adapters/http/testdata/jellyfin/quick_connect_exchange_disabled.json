@@ -1,0 +1,12 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/Users/AuthenticateWithQuickConnect",
+    "body": {
+      "Secret": "fake-quick-connect-secret-3"
+    }
+  },
+  "status": 401,
+  "contentType": "text/plain",
+  "body": "Error processing request."
+}

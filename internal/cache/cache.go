@@ -2,6 +2,7 @@ package cache
 
 import (
 	"context"
+	"maps"
 	"sync"
 	"time"
 )
@@ -19,7 +20,7 @@ type entry struct {
 	expires time.Time
 }
 
-// Memory is an in-process Cache; expired entries are dropped when read.
+// Memory is an in-process Cache; expired entries are dropped when read, or when anything is set.
 type Memory struct {
 	clock   func() time.Time
 	mu      sync.Mutex
@@ -44,7 +45,9 @@ func (m *Memory) Get(_ context.Context, key string) ([]byte, bool, error) {
 func (m *Memory) Set(_ context.Context, key string, value []byte, ttl time.Duration) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.entries[key] = entry{value: value, expires: m.clock().Add(ttl)}
+	now := m.clock()
+	maps.DeleteFunc(m.entries, func(_ string, e entry) bool { return !now.Before(e.expires) })
+	m.entries[key] = entry{value: value, expires: now.Add(ttl)}
 	return nil
 }
 

@@ -16,8 +16,12 @@ _Avoid_: Login, token
 A User's plex.tv identity, proven by signing in with Plex. It holds the credential used to talk to any Plex server that account can access. A User links it before adding Plex Media Sources.
 _Avoid_: Plex login, Plex user
 
+**Jellyfin Sign-in**:
+A User's proof of who they are on one Jellyfin server, given by approving a code there or by username and password. It belongs to a single Media Source, because Jellyfin has no identity shared between servers. Signing in again replaces it and keeps the Anime Libraries; the User may do so as a different Jellyfin user.
+_Avoid_: Jellyfin Account, API key
+
 **Media Source**:
-A User's connection to one server that holds their watch history, such as a Plex server at a given address. A User can have several, and a Plex one uses the User's Plex Account.
+A User's connection to one server that holds their watch history, such as a Plex or Jellyfin server at a given address. A User can have several, of any mix of kinds. A Plex one uses the User's Plex Account; a Jellyfin one has its own Jellyfin Sign-in.
 _Avoid_: Integration, server connection
 
 **Unavailable**:

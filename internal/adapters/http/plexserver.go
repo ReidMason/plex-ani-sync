@@ -24,10 +24,7 @@ type PlexServer struct {
 }
 
 func NewPlexServer() *PlexServer {
-	return &PlexServer{http: &http.Client{
-		Timeout:       5 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}}
+	return &PlexServer{http: newMediaServerClient()}
 }
 
 func (c *PlexServer) CheckAccess(ctx context.Context, clientID, serverURL, token string) error {

@@ -25,7 +25,7 @@ const actions = [
     label: "Clear caches",
     method: "DELETE",
     path: "/api/maintenance/sync-caches",
-    done: "Plex shows and AniList list cleared",
+    done: "Shows and AniList list cleared",
   },
   {
     label: "Refresh now",

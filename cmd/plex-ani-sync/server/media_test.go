@@ -300,6 +300,7 @@ type library struct {
 	Key      string `json:"key"`
 	Title    string `json:"title"`
 	Selected bool   `json:"selected"`
+	Missing  bool   `json:"missing"`
 }
 
 func (b *browser) libraries(id int64) (int, []library) {
@@ -346,6 +347,50 @@ func (b *browser) selectAnimeLibraries(id int64, keys []string) int {
 	}
 	defer resp.Body.Close()
 	return resp.StatusCode
+}
+
+func TestASelectedLibraryThatDisappearsIsListedAsMissingUntilItReturnsOrIsUnselected(t *testing.T) {
+	t.Parallel()
+	p := startApp(t)
+	b := p.signedIn("sub-alice", "Alice")
+	b.link(p, "tok-a", "alice_plex")
+	plex, jellyfin := plexservertest.New(t), newJellyfin(t)
+	plex.Allow("tok-a")
+	for name, c := range map[string]struct {
+		add    func(key, title string)
+		remove func(key string)
+		source func() mediaSource
+	}{
+		"plex":     {func(key, title string) { plex.AddLibrary(key, "show", title) }, plex.RemoveLibrary, func() mediaSource { return b.mustAdd(plex.URL) }},
+		"jellyfin": {func(key, title string) { jellyfin.AddLibrary(key, "tvshows", title) }, jellyfin.RemoveLibrary, func() mediaSource { return b.mustAddJellyfin(jellyfin) }},
+	} {
+		c.add("2", "Anime")
+		c.add("3", "Shows")
+		src := c.source()
+		expect := func(when string, want ...library) {
+			t.Helper()
+			if status, got := b.libraries(src.ID); status != http.StatusOK || !slices.Equal(got, want) {
+				t.Errorf("%s %s: %d %+v, want %+v", name, when, status, got, want)
+			}
+		}
+		b.selectAnimeLibraries(src.ID, []string{"2"})
+		missing := library{Key: "2", Title: "Anime", Selected: true, Missing: true}
+
+		c.remove("2")
+		expect("once gone", library{Key: "3", Title: "Shows"}, missing)
+		if status := b.selectAnimeLibraries(src.ID, []string{"2", "3"}); status != http.StatusNoContent {
+			t.Errorf("%s: selecting another = %d", name, status)
+		}
+		expect("beside another", library{Key: "3", Title: "Shows", Selected: true}, missing)
+		c.add("2", "Anime")
+		expect("once back", library{Key: "3", Title: "Shows", Selected: true}, library{Key: "2", Title: "Anime", Selected: true})
+		c.remove("2")
+		b.selectAnimeLibraries(src.ID, []string{"3"})
+		expect("once unselected", library{Key: "3", Title: "Shows", Selected: true})
+		if status := b.selectAnimeLibraries(src.ID, []string{"2", "3"}); status != http.StatusUnprocessableEntity {
+			t.Errorf("%s: selecting a Library that is gone = %d", name, status)
+		}
+	}
 }
 
 func TestSelectedAnimeLibrariesAreRememberedPerMediaSource(t *testing.T) {

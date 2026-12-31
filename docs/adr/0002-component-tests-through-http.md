@@ -1,6 +1,6 @@
 # Test through the HTTP entry point with real Postgres and faked external services
 
-Behaviour is tested as component tests: each test starts the real server via `server.New`, drives it over HTTP like a browser, runs against a real Postgres, and replaces every external service (Authentik, plex.tv, Plex servers, AniList, mapping datasets) with an in-process fake. We chose this over unit tests with mocks so internal contracts, schema and implementation can be refactored without rewriting tests; a test should only break when observable behaviour changes.
+Behaviour is tested as component tests: each test starts the real server via `server.New`, drives it over HTTP like a browser, runs against a real Postgres, and replaces every external service (Authentik, plex.tv, Plex servers, Jellyfin servers, AniList, mapping datasets) with an in-process fake. We chose this over unit tests with mocks so internal contracts, schema and implementation can be refactored without rewriting tests; a test should only break when observable behaviour changes.
 
 ## Consequences
 

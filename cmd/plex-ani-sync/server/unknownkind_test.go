@@ -9,6 +9,7 @@ import (
 
 	"github.com/ReidMason/plex-ani-sync/internal/adapters/http/plexservertest"
 	"github.com/ReidMason/plex-ani-sync/internal/adapters/postgres"
+	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
 
 const newerKindURL = "http://newer-kind.test"
@@ -30,7 +31,7 @@ func (p *app) storeMediaSourceOfANewerKind(t *testing.T, subject string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AddAnimeLibraries(ctx, src.ID, []string{"2"}); err != nil {
+	if err := db.AddAnimeLibraries(ctx, src.ID, []store.SelectedLibrary{{Key: "2"}}); err != nil {
 		t.Fatal(err)
 	}
 }

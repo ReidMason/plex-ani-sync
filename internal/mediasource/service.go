@@ -5,16 +5,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"maps"
 	"slices"
 
+	"github.com/ReidMason/plex-ani-sync/internal/jellyfin"
 	"github.com/ReidMason/plex-ani-sync/internal/media"
 	"github.com/ReidMason/plex-ani-sync/internal/plexaccount"
+	"github.com/ReidMason/plex-ani-sync/internal/secretbox"
 	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
 
 type Kind string
-
-const KindPlex Kind = "plex"
 
 var (
 	ErrAlreadyAdded   = errors.New("media source already added")
@@ -31,20 +33,40 @@ type UnknownKindError struct{ Kind Kind }
 
 func (e UnknownKindError) Error() string { return fmt.Sprintf("unknown media source kind %q", e.Kind) }
 
+type connector interface {
+	open(ctx context.Context, userID int64, src store.MediaSource) (OpenSource, error)
+	signInsNeeded(ctx context.Context, userID int64, sources []store.MediaSource) (map[int64]bool, error)
+	recheckSignIns(ctx context.Context, userID int64, rejected []store.MediaSource) (map[int64]bool, error)
+	signOut(ctx context.Context, src store.MediaSource)
+}
+
 type Options struct {
 	PlexAccount *plexaccount.Service
-	Readers     map[Kind]media.Source
+	PlexReader  media.Source
+	Jellyfin    jellyfin.Client
+	Box         *secretbox.Box
 	Store       store.Store
+	Logger      *slog.Logger
 }
 
 type Service struct {
 	plexAccount *plexaccount.Service
-	readers     map[Kind]media.Source
+	jellyfin    jellyfinConnector
+	connectors  map[Kind]connector
 	db          store.Store
 }
 
 func New(o Options) *Service {
-	return &Service{plexAccount: o.PlexAccount, readers: o.Readers, db: o.Store}
+	jellyfinServers := jellyfinConnector{client: o.Jellyfin, box: o.Box, db: o.Store, logger: o.Logger}
+	return &Service{
+		plexAccount: o.PlexAccount,
+		jellyfin:    jellyfinServers,
+		connectors: map[Kind]connector{
+			KindPlex:     plexConnector{account: o.PlexAccount, reader: o.PlexReader},
+			KindJellyfin: jellyfinServers,
+		},
+		db: o.Store,
+	}
 }
 
 type MediaSource struct {
@@ -54,42 +76,42 @@ type MediaSource struct {
 	NeedsSignIn bool   `json:"needsSignIn"`
 }
 
+func mediaSourceOf(row store.MediaSource) MediaSource {
+	return MediaSource{ID: row.ID, URL: row.URL, Kind: Kind(row.Kind)}
+}
+
 func (s *Service) List(ctx context.Context, userID int64) ([]MediaSource, error) {
 	rows, err := s.db.ListMediaSources(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-	needed, err := signInNeededBySource(ctx, userID, rows, s.plexAccount.NeedsSignIn)
+	needed, err := s.signInsByKind(ctx, userID, rows, connector.signInsNeeded)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]MediaSource, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, MediaSource{ID: row.ID, URL: row.URL, Kind: Kind(row.Kind), NeedsSignIn: needed[row.ID]})
+		src := mediaSourceOf(row)
+		src.NeedsSignIn = needed[row.ID]
+		out = append(out, src)
 	}
 	return out, nil
 }
 
-// AddPlex returns media.ErrInvalidURL, plexaccount.ErrNotLinked, ErrAlreadyAdded or the plex access errors when the server cannot be added.
-func (s *Service) AddPlex(ctx context.Context, userID int64, rawURL string) (MediaSource, error) {
-	serverURL, err := media.NormalizeServerURL(rawURL)
-	if err != nil {
-		return MediaSource{}, err
-	}
-	if err := s.plexAccount.CheckServerAccess(ctx, userID, serverURL); err != nil {
-		return MediaSource{}, err
-	}
-	row, err := s.db.InsertMediaSource(ctx, userID, serverURL, string(KindPlex))
-	if errors.Is(err, store.ErrNotFound) {
-		return MediaSource{}, ErrAlreadyAdded
-	}
-	if err != nil {
-		return MediaSource{}, err
-	}
-	return MediaSource{ID: row.ID, URL: row.URL, Kind: Kind(row.Kind)}, nil
-}
-
+// Remove also signs out of a server whose sign-in belongs to the Media Source, but doesn't depend on that working.
 func (s *Service) Remove(ctx context.Context, userID, sourceID int64) (deleted bool, err error) {
+	// A User who leaves midway must not keep a source that was already signed out.
+	ctx = context.WithoutCancel(ctx)
+	src, err := s.db.MediaSource(ctx, sourceID, userID)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if c, ok := s.connectors[Kind(src.Kind)]; ok {
+		c.signOut(ctx, src)
+	}
 	return s.db.DeleteMediaSource(ctx, sourceID, userID)
 }
 
@@ -97,41 +119,63 @@ type Library struct {
 	Key      string `json:"key"`
 	Title    string `json:"title"`
 	Selected bool   `json:"selected"`
+	// Missing marks a selected Library the server no longer offers, whose Shows aren't read.
+	Missing bool `json:"missing"`
 }
 
-// ListLibraries returns store.ErrNotFound when the Media Source is not the user's.
+// ListLibraries includes selected Libraries the server no longer offers. It returns store.ErrNotFound when the Media Source is not the user's.
 func (s *Service) ListLibraries(ctx context.Context, userID, sourceID int64) ([]Library, error) {
 	src, libs, err := s.loadLibraries(ctx, userID, sourceID)
 	if err != nil {
 		return nil, err
 	}
-	keys, err := s.db.ListAnimeLibraryKeys(ctx, src.ID)
+	selected, err := s.db.ListSelectedLibraries(ctx, src.ID)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]Library, 0, len(libs))
 	for _, l := range libs {
-		out = append(out, Library{Key: l.Key, Title: l.Title, Selected: slices.Contains(keys, l.Key)})
+		chosen := slices.ContainsFunc(selected, func(s store.SelectedLibrary) bool { return s.Key == l.Key })
+		out = append(out, Library{Key: l.Key, Title: l.Title, Selected: chosen})
+	}
+	for _, s := range selected {
+		if !slices.ContainsFunc(libs, func(l media.Library) bool { return l.Key == s.Key }) {
+			out = append(out, Library{Key: s.Key, Title: s.Title, Selected: true, Missing: true})
+		}
 	}
 	return out, nil
 }
 
-// SelectAnimeLibraries returns store.ErrNotFound when the Media Source is not the user's and ErrUnknownLibrary for a key the server lacks.
+// SelectAnimeLibraries returns store.ErrNotFound when the Media Source is not the user's and ErrUnknownLibrary for a key the server lacks, unless it was already selected.
 func (s *Service) SelectAnimeLibraries(ctx context.Context, userID, sourceID int64, keys []string) error {
 	src, libs, err := s.loadLibraries(ctx, userID, sourceID)
 	if err != nil {
 		return err
 	}
-	for _, k := range keys {
-		if !slices.ContainsFunc(libs, func(l media.Library) bool { return l.Key == k }) {
-			return ErrUnknownLibrary
-		}
-	}
 	return s.db.InTx(ctx, func(tx store.Store) error {
+		selected, err := tx.ListSelectedLibraries(ctx, src.ID)
+		if err != nil {
+			return err
+		}
+		titles := map[string]string{}
+		for _, s := range selected {
+			titles[s.Key] = s.Title
+		}
+		for _, l := range libs {
+			titles[l.Key] = l.Title
+		}
+		var chosen []store.SelectedLibrary
+		for _, key := range slices.Compact(slices.Sorted(slices.Values(keys))) {
+			title, known := titles[key]
+			if !known {
+				return ErrUnknownLibrary
+			}
+			chosen = append(chosen, store.SelectedLibrary{Key: key, Title: title})
+		}
 		if err := tx.ClearAnimeLibraries(ctx, src.ID); err != nil {
 			return err
 		}
-		return tx.AddAnimeLibraries(ctx, src.ID, slices.Compact(slices.Sorted(slices.Values(keys))))
+		return tx.AddAnimeLibraries(ctx, src.ID, chosen)
 	})
 }
 
@@ -148,64 +192,48 @@ func (s *Service) loadLibraries(ctx context.Context, userID, sourceID int64) (st
 	return src, libs, err
 }
 
-// OpenSource reads one Media Source with the credentials it was opened with.
-type OpenSource struct {
-	reader media.Source
-	conn   media.Connection
+// OpenSource reads one Media Source with the credentials it was opened with. A read returns a SignInError when the server's answer already shows that only signing in again will help.
+type OpenSource interface {
+	// SignInID changes when the User signs in to this Media Source again, possibly as someone else. It is empty for kinds that don't sign in per source.
+	SignInID() string
+	// Libraries returns only libraries that hold shows.
+	Libraries(ctx context.Context) ([]media.Library, error)
+	// Shows includes specials.
+	Shows(ctx context.Context, libraryKey string) ([]media.Show, error)
 }
 
 // Open returns an UnknownKindError for a kind it can't read and a SignInError when the User has no usable sign-in for the Media Source. It doesn't contact the server.
 func (s *Service) Open(ctx context.Context, userID int64, src store.MediaSource) (OpenSource, error) {
-	kind := Kind(src.Kind)
-	reader, ok := s.readers[kind]
+	c, ok := s.connectors[Kind(src.Kind)]
 	if !ok {
-		return OpenSource{}, UnknownKindError{kind}
+		return nil, UnknownKindError{Kind(src.Kind)}
 	}
-	token, err := s.token(ctx, userID, kind)
-	if err != nil {
-		return OpenSource{}, err
-	}
-	return OpenSource{reader: reader, conn: media.Connection{URL: src.URL, Token: token}}, nil
-}
-
-func (s *Service) token(ctx context.Context, userID int64, kind Kind) (string, error) {
-	switch kind {
-	case KindPlex:
-		token, err := s.plexAccount.AccountToken(ctx, userID)
-		if errors.Is(err, plexaccount.ErrNotLinked) || errors.Is(err, plexaccount.ErrUnusableSignIn) {
-			return "", SignInError{err}
-		}
-		return token, err
-	default:
-		return "", UnknownKindError{kind}
-	}
-}
-
-func (o OpenSource) Libraries(ctx context.Context) ([]media.Library, error) {
-	return o.reader.Libraries(ctx, o.conn)
-}
-
-func (o OpenSource) Shows(ctx context.Context, libraryKey string) ([]media.Show, error) {
-	return o.reader.Shows(ctx, o.conn, libraryKey)
+	return c.open(ctx, userID, src)
 }
 
 // RecheckSignIns reports, by Media Source ID, which of the sources that rejected their credentials need the User to sign in again.
 func (s *Service) RecheckSignIns(ctx context.Context, userID int64, rejected []store.MediaSource) (map[int64]bool, error) {
-	return signInNeededBySource(ctx, userID, rejected, s.plexAccount.RecheckSignIn)
+	return s.signInsByKind(ctx, userID, rejected, connector.recheckSignIns)
 }
 
-func signInNeededBySource(ctx context.Context, userID int64, sources []store.MediaSource, checkPlex func(context.Context, int64) (bool, error)) (map[int64]bool, error) {
-	needed := map[int64]bool{}
-	usesPlexAccount := func(src store.MediaSource) bool { return Kind(src.Kind) == KindPlex }
-	if !slices.ContainsFunc(sources, usesPlexAccount) {
-		return needed, nil
-	}
-	plexNeedsSignIn, err := checkPlex(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
+type signInCheck func(connector, context.Context, int64, []store.MediaSource) (map[int64]bool, error)
+
+func (s *Service) signInsByKind(ctx context.Context, userID int64, sources []store.MediaSource, check signInCheck) (map[int64]bool, error) {
+	byKind := map[Kind][]store.MediaSource{}
 	for _, src := range sources {
-		needed[src.ID] = usesPlexAccount(src) && plexNeedsSignIn
+		byKind[Kind(src.Kind)] = append(byKind[Kind(src.Kind)], src)
+	}
+	needed := map[int64]bool{}
+	for kind, group := range byKind {
+		c, ok := s.connectors[kind]
+		if !ok {
+			continue
+		}
+		ofKind, err := check(c, ctx, userID, group)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(needed, ofKind)
 	}
 	return needed, nil
 }

@@ -66,6 +66,20 @@ type MediaSource struct {
 	Kind string
 }
 
+type JellyfinSignIn struct {
+	TokenEncrypted []byte
+	DeviceID       string
+	JellyfinUserID string
+	// Rejected is whether the server refused the token when it was last used.
+	Rejected bool
+}
+
+// SelectedLibrary is an Anime Library as it was when the User chose it. Title is empty for one chosen before titles were kept.
+type SelectedLibrary struct {
+	Key   string
+	Title string
+}
+
 type AnimeLibrary struct {
 	MediaSourceID int64
 	URL           string
@@ -165,9 +179,16 @@ type Store interface {
 	ListMediaSources(ctx context.Context, userID int64) ([]MediaSource, error)
 	DeleteMediaSource(ctx context.Context, id, userID int64) (deleted bool, err error)
 	MediaSource(ctx context.Context, id, userID int64) (MediaSource, error)
-	ListAnimeLibraryKeys(ctx context.Context, mediaSourceID int64) ([]string, error)
+	// LockMediaSource is MediaSource that also makes other callers of it wait until the transaction ends.
+	LockMediaSource(ctx context.Context, id, userID int64) (MediaSource, error)
+	// SaveJellyfinSignIn replaces the Media Source's earlier sign-in, and always saves it as not rejected.
+	SaveJellyfinSignIn(ctx context.Context, mediaSourceID int64, s JellyfinSignIn) error
+	JellyfinSignIn(ctx context.Context, mediaSourceID int64) (JellyfinSignIn, error)
+	// SetJellyfinSignInRejected changes nothing once the Media Source has a sign-in with another device ID.
+	SetJellyfinSignInRejected(ctx context.Context, mediaSourceID int64, deviceID string, rejected bool) error
+	ListSelectedLibraries(ctx context.Context, mediaSourceID int64) ([]SelectedLibrary, error)
 	ClearAnimeLibraries(ctx context.Context, mediaSourceID int64) error
-	AddAnimeLibraries(ctx context.Context, mediaSourceID int64, keys []string) error
+	AddAnimeLibraries(ctx context.Context, mediaSourceID int64, libraries []SelectedLibrary) error
 	ListAnimeLibrariesForUser(ctx context.Context, userID int64) ([]AnimeLibrary, error)
 
 	Schedule(ctx context.Context, userID int64) (Schedule, error)

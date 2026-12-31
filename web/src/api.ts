@@ -1,10 +1,11 @@
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { refreshSignIn } from "@/refresh";
 
 export class Unauthenticated extends Error {}
 class AlreadyRemoved extends Error {}
+export class QuickConnectDisabled extends Error {}
 
 export interface Me {
   displayName: string;
@@ -15,7 +16,7 @@ export interface Me {
 export interface MediaSource {
   id: number;
   url: string;
-  kind: "plex";
+  kind: "plex" | "jellyfin";
 }
 
 export interface MediaSourceStatus extends MediaSource {
@@ -26,6 +27,7 @@ export interface Library {
   key: string;
   title: string;
   selected: boolean;
+  missing: boolean;
 }
 
 interface AnimeEpisode {
@@ -72,6 +74,20 @@ const addServerErrors: Record<string, string> = {
   no_access: "That server rejected your Plex account. Make sure you have access to it",
   already_added: "That server is already added",
   plex_not_linked: "Sign in to Plex first",
+};
+
+const jellyfinErrors: Record<string, string> = {
+  not_found: "That server is no longer one of your media sources. Reload the page",
+  invalid_url: "Enter an http or https address, such as 192.168.1.5:8096",
+  unreachable: "Could not reach that server. Check the address and that Jellyfin is running",
+  not_jellyfin_server: "That address answered, but not as a Jellyfin server. If it redirects, enter the address it leads to",
+  jellyfin_too_old: "That server is older than Jellyfin 12.0. Upgrade it, then try again",
+  jellyfin_setup_unfinished: "That Jellyfin server hasn't been set up yet. Finish its setup, then try again",
+  wrong_credentials: "Jellyfin rejected that username or password",
+  quick_connect_disabled: "Quick Connect is turned off on that server. Use a password instead",
+  quick_connect_expired: "That code has expired. Get a new one to try again",
+  no_access: "Jellyfin refused that user. Check the user is enabled and allowed to connect from here",
+  already_added: "That server is already added",
 };
 
 interface RequestOptions {
@@ -133,6 +149,65 @@ export function addMediaSource(url: string): Promise<MediaSource> {
     failure: "Adding the server failed",
     explain: explainWith(addServerErrors, "Adding the server failed"),
   });
+}
+
+// A server to add, or the Jellyfin Media Source to sign in to again.
+export type JellyfinTarget = { url: string } | { mediaSourceId: number };
+
+const jellyfinPath = "/api/media-sources/jellyfin";
+
+function explainJellyfin(failure: string) {
+  return async (res: Response) => {
+    const { error } = await res.clone().json().catch(() => ({ error: "" }));
+    return error === "quick_connect_disabled" ? new QuickConnectDisabled(jellyfinErrors[error]) : explainWith(jellyfinErrors, failure)(res);
+  };
+}
+
+function jellyfinRequest<T>(target: JellyfinTarget, action: string, failure: string, options: { body?: object; signal?: AbortSignal; explain?: RequestOptions["explain"] } = {}) {
+  const isNew = "url" in target;
+  return requestJSON<T>(`${isNew ? jellyfinPath : `${jellyfinPath}/${target.mediaSourceId}`}${action}`, {
+    method: "POST",
+    explain: explainJellyfin(failure),
+    ...options,
+    body: isNew ? { url: target.url, ...options.body } : options.body,
+    failure,
+  });
+}
+
+export function signInToJellyfin(target: JellyfinTarget, credentials: { username: string; password: string }): Promise<MediaSource> {
+  return "url" in target
+    ? jellyfinRequest(target, "", "Adding the server failed", { body: credentials })
+    : jellyfinRequest(target, "/sign-in", "Signing in failed", { body: credentials });
+}
+
+export interface JellyfinServer {
+  url: string;
+  quickConnectEnabled: boolean;
+}
+
+export function checkJellyfinServer(target: JellyfinTarget): Promise<JellyfinServer> {
+  return jellyfinRequest(target, "/check", "Checking the server failed");
+}
+
+export function startQuickConnect(target: JellyfinTarget): Promise<{ code: string; request: string }> {
+  return jellyfinRequest(target, "/quick-connect", "Getting a code failed");
+}
+
+class TemporarilyUnreachable extends Error {}
+
+export async function pollQuickConnect(target: JellyfinTarget, request: string, signal: AbortSignal): Promise<"pending" | "approved" | "unreachable"> {
+  const failure = "Checking the code failed";
+  try {
+    const body = await jellyfinRequest<{ status: "pending" | "approved" }>(target, "/quick-connect/poll", failure, {
+      body: { request },
+      signal,
+      explain: async (res) => ([502, 503, 504].includes(res.status) ? new TemporarilyUnreachable() : explainJellyfin(failure)(res)),
+    });
+    return body.status;
+  } catch (err) {
+    if (err instanceof TemporarilyUnreachable || err instanceof TypeError) return "unreachable";
+    throw err;
+  }
 }
 
 export function createPin(): Promise<Pin> {
@@ -213,24 +288,34 @@ export function plexIsLinked(me: Me): boolean {
   return !!me.plex && !me.plex.needsReSignIn;
 }
 
+/** The User's Plex Account, unless it needs sign-in and only Jellyfin is in use, when signing in again would change nothing. */
+export function plexInUse(me: Me, sources: MediaSource[]): Me["plex"] {
+  const onlyJellyfin = sources.length > 0 && sources.every((s) => s.kind === "jellyfin");
+  return me.plex?.needsReSignIn && onlyJellyfin ? undefined : me.plex;
+}
+
 function fetchLibraries(mediaSourceId: number): Promise<Library[]> {
   return requestJSON(`/api/media-sources/${mediaSourceId}/libraries`, { failure: "Could not load libraries" });
 }
 
+function librariesQuery(queryClient: QueryClient, mediaSourceId: number) {
+  return {
+    queryKey: ["libraries", mediaSourceId],
+    // Reading a server is how the app learns whether it still accepts the sign-in.
+    queryFn: () => fetchLibraries(mediaSourceId).finally(() => void queryClient.invalidateQueries({ queryKey: ["media-sources"] })),
+  };
+}
+
 export function useLibraries(mediaSourceId: number) {
-  return useQuery({ queryKey: ["libraries", mediaSourceId], queryFn: () => fetchLibraries(mediaSourceId) });
+  return useQuery(librariesQuery(useQueryClient(), mediaSourceId));
 }
 
 export function useHasAnimeLibraries(): boolean | undefined {
+  const queryClient = useQueryClient();
   const sources = useMediaSources(true);
-  const libraries = useQueries({
-    queries: (sources.data ?? []).map((source) => ({
-      queryKey: ["libraries", source.id],
-      queryFn: () => fetchLibraries(source.id),
-    })),
-  });
+  const libraries = useQueries({ queries: (sources.data ?? []).map((source) => librariesQuery(queryClient, source.id)) });
   if (!sources.isSuccess || libraries.some((q) => !q.isSuccess)) return undefined;
-  return libraries.some((q) => q.data?.some((l) => l.selected));
+  return libraries.some((q) => q.data?.some((l) => l.selected && !l.missing));
 }
 
 export async function setAnimeLibraries(mediaSourceId: number, keys: string[]): Promise<void> {

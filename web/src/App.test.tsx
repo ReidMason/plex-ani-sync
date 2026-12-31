@@ -70,7 +70,7 @@ describe("media sources", () => {
       (await screen.findByText("http://plex.other:32400")).closest("li")!,
     ];
     expect(within(items[0]).getByText("http://plex.local:32400")).toBeInTheDocument();
-    expect(within(items[0]).getByRole("img", { name: "Connected" })).toBeInTheDocument();
+    expect(within(items[0]).getByText("Connected")).toBeInTheDocument();
     expect(within(items[1]).getByText("http://plex.other:32400")).toBeInTheDocument();
   });
 

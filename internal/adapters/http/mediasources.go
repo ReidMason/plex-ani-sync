@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/ReidMason/plex-ani-sync/internal/jellyfin"
 	"github.com/ReidMason/plex-ani-sync/internal/media"
 	"github.com/ReidMason/plex-ani-sync/internal/mediasource"
 	"github.com/ReidMason/plex-ani-sync/internal/plex"
@@ -119,6 +120,9 @@ func (h *handlers) mediaError(w http.ResponseWriter, err error) {
 	case errors.Is(err, plex.ErrNotPlexServer):
 		h.Logger.Warn("plex returned an unexpected response", "error", err)
 		writeError(w, http.StatusUnprocessableEntity, codeNotPlexServer)
+	case errors.Is(err, jellyfin.ErrNotJellyfin):
+		h.Logger.Warn("jellyfin returned an unexpected response", "error", err)
+		writeError(w, http.StatusUnprocessableEntity, codeNotJellyfinServer)
 	default:
 		internalError(w, h.Logger, err)
 	}

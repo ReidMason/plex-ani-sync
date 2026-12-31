@@ -63,6 +63,7 @@ describe("mappings page", () => {
 
     const table = screen.getByRole("table");
     const rows = within(table).getAllByRole("row");
+    expect(within(rows[0]).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Season", "Episodes", "AniList", "AniList episodes"]);
     expect(within(rows[1]).getByRole("link", { name: /42/ })).toHaveAttribute("href", "https://anilist.co/anime/42");
     expect(within(rows[2]).getByText("eps 2")).toBeInTheDocument();
     expect(within(rows[2]).getByText("not mapped")).toBeInTheDocument();

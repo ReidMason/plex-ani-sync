@@ -10,17 +10,18 @@ import (
 )
 
 const addAnimeLibraries = `-- name: AddAnimeLibraries :exec
-INSERT INTO anime_libraries (media_source_id, library_key)
-SELECT $1, unnest($2::text[])
+INSERT INTO anime_libraries (media_source_id, library_key, title)
+SELECT $1, unnest($2::text[]), unnest($3::text[])
 `
 
 type AddAnimeLibrariesParams struct {
 	MediaSourceID int64
 	LibraryKeys   []string
+	Titles        []string
 }
 
 func (q *Queries) AddAnimeLibraries(ctx context.Context, arg AddAnimeLibrariesParams) error {
-	_, err := q.db.Exec(ctx, addAnimeLibraries, arg.MediaSourceID, arg.LibraryKeys)
+	_, err := q.db.Exec(ctx, addAnimeLibraries, arg.MediaSourceID, arg.LibraryKeys, arg.Titles)
 	return err
 }
 
@@ -174,30 +175,6 @@ func (q *Queries) ListAnimeLibrariesForUser(ctx context.Context, userID int64) (
 	return items, nil
 }
 
-const listAnimeLibraryKeys = `-- name: ListAnimeLibraryKeys :many
-SELECT library_key FROM anime_libraries WHERE media_source_id = $1
-`
-
-func (q *Queries) ListAnimeLibraryKeys(ctx context.Context, mediaSourceID int64) ([]string, error) {
-	rows, err := q.db.Query(ctx, listAnimeLibraryKeys, mediaSourceID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []string
-	for rows.Next() {
-		var library_key string
-		if err := rows.Scan(&library_key); err != nil {
-			return nil, err
-		}
-		items = append(items, library_key)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listMediaSources = `-- name: ListMediaSources :many
 SELECT id, url, kind FROM media_sources WHERE user_id = $1 ORDER BY id
 `
@@ -226,6 +203,57 @@ func (q *Queries) ListMediaSources(ctx context.Context, userID int64) ([]ListMed
 		return nil, err
 	}
 	return items, nil
+}
+
+const listSelectedLibraries = `-- name: ListSelectedLibraries :many
+SELECT library_key, title FROM anime_libraries WHERE media_source_id = $1 ORDER BY title, library_key
+`
+
+type ListSelectedLibrariesRow struct {
+	LibraryKey string
+	Title      string
+}
+
+func (q *Queries) ListSelectedLibraries(ctx context.Context, mediaSourceID int64) ([]ListSelectedLibrariesRow, error) {
+	rows, err := q.db.Query(ctx, listSelectedLibraries, mediaSourceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSelectedLibrariesRow
+	for rows.Next() {
+		var i ListSelectedLibrariesRow
+		if err := rows.Scan(&i.LibraryKey, &i.Title); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockMediaSource = `-- name: LockMediaSource :one
+SELECT id, url, kind FROM media_sources WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE
+`
+
+type LockMediaSourceParams struct {
+	ID     int64
+	UserID int64
+}
+
+type LockMediaSourceRow struct {
+	ID   int64
+	Url  string
+	Kind string
+}
+
+func (q *Queries) LockMediaSource(ctx context.Context, arg LockMediaSourceParams) (LockMediaSourceRow, error) {
+	row := q.db.QueryRow(ctx, lockMediaSource, arg.ID, arg.UserID)
+	var i LockMediaSourceRow
+	err := row.Scan(&i.ID, &i.Url, &i.Kind)
+	return i, err
 }
 
 const upsertPlexAccount = `-- name: UpsertPlexAccount :exec

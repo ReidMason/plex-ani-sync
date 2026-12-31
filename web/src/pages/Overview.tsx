@@ -1,8 +1,9 @@
 import { Link } from "@tanstack/react-router";
 
-import { type MediaSource, type Me, useAniListStatus, useStoredSyncPlan } from "@/api";
+import { type MediaSource, type Me, plexInUse, useAniListStatus, useStoredSyncPlan } from "@/api";
 import { AppLink } from "@/components/AppLink";
 import { AniListSetupNotice } from "@/components/AniListSetupNotice";
+import { MediaSourceKind } from "@/components/MediaSourceKind";
 import { ReSignInBanner } from "@/components/ReSignInBanner";
 import { SyncActivity, SyncStatus } from "@/components/SyncActivity";
 import { UnavailableWarning } from "@/components/UnavailableWarning";
@@ -14,6 +15,7 @@ import {
   List,
   ListItem,
   ListItemBody,
+  ListItemTrailing,
   PageHeader,
   Separator,
   StatusDot,
@@ -21,14 +23,15 @@ import {
 } from "@reidmason/ui";
 
 export function Overview({ me, sources }: { me: Me; sources: MediaSource[] }) {
-  const needsSignIn = me.plex?.needsReSignIn;
+  const plex = plexInUse(me, sources);
+  const needsSignIn = plex?.needsReSignIn;
   const plexStatus = needsSignIn ? "Needs sign-in" : "Connected";
   const aniList = useAniListStatus().data;
   const plan = useStoredSyncPlan().data;
   return (
     <>
-      <PageHeader title="Overview" description="Sync status, recent changes and connected Plex servers." />
-      <ReSignInBanner me={me} />
+      <PageHeader title="Overview" description="Sync status, recent changes and connected media servers." />
+      <ReSignInBanner plex={plex} />
       {aniList && !aniList.authorisationAvailable && <AniListSetupNotice />}
       {plan && (
         <UnavailableWarning sources={plan.unavailableMediaSources}>The latest sync plan only covers your other media sources.</UnavailableWarning>
@@ -38,22 +41,23 @@ export function Overview({ me, sources }: { me: Me; sources: MediaSource[] }) {
         <CardContent className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Heading level={2} size={4}>
-              Plex
+              Media sources
             </Heading>
             <AppLink to="/media-sources">Manage servers</AppLink>
           </div>
-          <Text size="sm" className="flex items-center gap-2">
-            <StatusDot
-              variant={needsSignIn ? "warning" : "success"}
-              role="img"
-              aria-label={plexStatus}
-            />
-            {me.plex?.username ?? "Linked"} · {plexStatus}
-          </Text>
+          {plex && (
+            <Text size="sm" className="flex items-center gap-2">
+              <StatusDot variant={needsSignIn ? "warning" : "success"} role="img" aria-label={plexStatus} />
+              Plex · {plex.username ?? "Linked"} · {plexStatus}
+            </Text>
+          )}
           <List empty="No media sources yet.">
             {sources.map((s) => (
               <ListItem key={s.id}>
                 <ListItemBody className="font-mono text-sm break-all">{s.url}</ListItemBody>
+                <ListItemTrailing>
+                  <MediaSourceKind kind={s.kind} />
+                </ListItemTrailing>
               </ListItem>
             ))}
           </List>
@@ -66,7 +70,7 @@ export function Overview({ me, sources }: { me: Me; sources: MediaSource[] }) {
           Changed accounts or servers? Walk through setup again.
         </Text>
         <Button variant="outline" asChild>
-          <Link to="/setup/plex">Run setup again</Link>
+          <Link to="/setup/connect">Run setup again</Link>
         </Button>
       </div>
     </>

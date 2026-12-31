@@ -2,10 +2,27 @@ package media_test
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/ReidMason/plex-ani-sync/internal/media"
 )
+
+func TestServerURLCandidatesPreferHTTPSUnlessASchemeIsGiven(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string][]string{
+		" plex.example.com/ ":     {"https://plex.example.com", "http://plex.example.com"},
+		"10.0.0.2:8096/jellyfin":  {"https://10.0.0.2:8096/jellyfin", "http://10.0.0.2:8096/jellyfin"},
+		"http://plex.example.com": {"http://plex.example.com"},
+	} {
+		if got, err := media.ServerURLCandidates(in); err != nil || !slices.Equal(got, want) {
+			t.Errorf("%q -> %q, %v; want %q", in, got, err, want)
+		}
+	}
+	if _, err := media.ServerURLCandidates(" "); !errors.Is(err, media.ErrInvalidURL) {
+		t.Errorf("blank err = %v, want ErrInvalidURL", err)
+	}
+}
 
 func TestNormalizeServerURL(t *testing.T) {
 	t.Parallel()

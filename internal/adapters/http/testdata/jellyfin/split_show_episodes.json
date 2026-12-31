@@ -1,0 +1,67 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/Items",
+    "query": {
+      "userId": "00000000000000000000000000000002",
+      "recursive": "true",
+      "fields": "ProviderIds",
+      "enableUserData": "true",
+      "parentId": "00000000000000000000000000000007",
+      "includeItemTypes": "Episode",
+      "isMissing": "false"
+    }
+  },
+  "status": 200,
+  "contentType": "application/json; charset=utf-8",
+  "body": {
+    "Items": [
+      {
+        "Name": "Frieren S01E01",
+        "ServerId": "00000000000000000000000000000001",
+        "Id": "00000000000000000000000000000031",
+        "IndexNumber": 1,
+        "ParentIndexNumber": 1,
+        "ProviderIds": {},
+        "IsFolder": false,
+        "Type": "Episode",
+        "UserData": {
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 0,
+          "IsFavorite": false,
+          "Played": false,
+          "ItemId": "00000000000000000000000000000031"
+        },
+        "SeriesName": "Frieren",
+        "SeriesId": "00000000000000000000000000000021",
+        "SeasonId": "00000000000000000000000000000034",
+        "SeasonName": "Season 1",
+        "LocationType": "FileSystem"
+      },
+      {
+        "Name": "Frieren S02E01",
+        "ServerId": "00000000000000000000000000000001",
+        "Id": "00000000000000000000000000000032",
+        "IndexNumber": 1,
+        "ParentIndexNumber": 2,
+        "ProviderIds": {},
+        "IsFolder": false,
+        "Type": "Episode",
+        "UserData": {
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 0,
+          "IsFavorite": false,
+          "Played": false,
+          "ItemId": "00000000000000000000000000000032"
+        },
+        "SeriesName": "Frieren",
+        "SeriesId": "00000000000000000000000000000022",
+        "SeasonId": "00000000000000000000000000000033",
+        "SeasonName": "Season 2",
+        "LocationType": "FileSystem"
+      }
+    ],
+    "TotalRecordCount": 2,
+    "StartIndex": 0
+  }
+}

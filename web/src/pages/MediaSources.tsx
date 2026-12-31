@@ -1,62 +1,111 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 
-import { type MediaSourceStatus, type Me, removeMediaSource } from "@/api";
-import { AddServer } from "@/components/AddServer";
+import { type MediaSourceStatus, type Me, plexInUse, removeMediaSource } from "@/api";
+import { JellyfinSignInAgain } from "@/components/JellyfinSignInAgain";
 import { LibraryPicker } from "@/components/LibraryPicker";
+import { MediaSourceHeading, kindNames } from "@/components/MediaSourceKind";
 import { ReSignInBanner } from "@/components/ReSignInBanner";
-import {
-  Alert,
-  Badge,
-  Button,
-  Card,
-  CardContent,
-  List,
-  ListItem,
-  ListItemBody,
-  ListItemLeading,
-  ListItemTrailing,
-  PageHeader,
-  StatusDot,
-} from "@reidmason/ui";
 import { refreshAll } from "@/refresh";
+import { Alert, Badge, Button, Card, CardContent, ConfirmDialog, DialogTrigger, EmptyState, PageHeader } from "@reidmason/ui";
+
+function AddServerLink() {
+  return (
+    <Button asChild>
+      <Link to="/media-sources/add">Add a server</Link>
+    </Button>
+  );
+}
 
 export function MediaSources({ me, sources }: { me: Me; sources: MediaSourceStatus[] }) {
   const queryClient = useQueryClient();
-  const onChanged = () => refreshAll(queryClient);
   const remove = useMutation({
     mutationFn: removeMediaSource,
-    onSuccess: onChanged,
+    onSuccess: () => refreshAll(queryClient),
   });
+  const empty = sources.length === 0;
 
   return (
     <>
-      <PageHeader title="Media sources" description="Servers your watch history is read from." />
-      <ReSignInBanner me={me} />
-      <List empty="No media sources yet.">
-        {sources.map((s) => (
-          <ListItem key={s.id} className="flex-wrap">
-            <ListItemLeading>
-              {s.needsSignIn ? <StatusDot variant="warning" aria-hidden /> : <StatusDot variant="success" role="img" aria-label="Connected" />}
-            </ListItemLeading>
-            <ListItemBody className="min-w-44 font-mono text-sm break-all">{s.url}</ListItemBody>
-            <ListItemTrailing>
-              {s.needsSignIn && <Badge variant="warning">Needs sign-in</Badge>}
-              <Button variant="outline" size="sm" disabled={remove.isPending} onClick={() => remove.mutate(s.id)}>
-                Remove
-              </Button>
-            </ListItemTrailing>
-            <div className="basis-full pl-5">
-              <LibraryPicker mediaSourceId={s.id} />
-            </div>
-          </ListItem>
-        ))}
-      </List>
+      <PageHeader title="Media sources" description="Servers your watch history is read from." actions={!empty && <AddServerLink />} />
+      <ReSignInBanner plex={plexInUse(me, sources)} />
       {remove.isError && <Alert variant="destructive">{remove.error.message}</Alert>}
-      <Card>
-        <CardContent>
-          <AddServer onAdded={onChanged} />
-        </CardContent>
-      </Card>
+      {empty ? (
+        <EmptyState
+          headingLevel={2}
+          title="No media sources yet."
+          description="Add your Plex or Jellyfin server to start syncing what you watch."
+          action={<AddServerLink />}
+        />
+      ) : (
+        <ul className="grid gap-4 lg:auto-rows-fr lg:grid-cols-2">
+          {sources.map((s) => (
+            <ServerCard
+              key={s.id}
+              source={s}
+              removing={remove.isPending}
+              // the failure is shown on the page; confirming must not throw
+              onRemove={() => remove.mutateAsync(s.id).catch(() => {})}
+            />
+          ))}
+        </ul>
+      )}
     </>
+  );
+}
+
+function ServerCard({ source, removing, onRemove }: { source: MediaSourceStatus; removing: boolean; onRemove: () => Promise<void> }) {
+  return (
+    <Card asChild>
+      <li>
+        <CardContent className="flex h-full flex-col gap-6">
+          <MediaSourceHeading source={source} />
+          {source.kind === "jellyfin" && source.needsSignIn ? (
+            <JellyfinSignInAgain mediaSourceId={source.id} />
+          ) : (
+            <LibraryPicker mediaSourceId={source.id} />
+          )}
+          <div className="mt-auto flex items-center justify-between gap-3 border-t pt-4">
+            {source.needsSignIn ? (
+              <Badge variant="warning">Needs sign-in</Badge>
+            ) : (
+              <Badge variant="success" dot>
+                Connected
+              </Badge>
+            )}
+            <RemoveServer source={source} disabled={removing} onRemove={onRemove} />
+          </div>
+        </CardContent>
+      </li>
+    </Card>
+  );
+}
+
+function RemoveServer({ source, disabled, onRemove }: { source: MediaSourceStatus; disabled: boolean; onRemove: () => Promise<void> }) {
+  return (
+    <ConfirmDialog
+      tone="destructive"
+      title={`Remove this ${kindNames[source.kind]} server?`}
+      description={
+        <>
+          <span className="font-mono break-all">{source.url}</span> will stop syncing, and its library choices will be lost. Your AniList list stays as
+          it is.
+        </>
+      }
+      confirmLabel="Remove server"
+      onConfirm={onRemove}
+      trigger={
+        <DialogTrigger asChild>
+          <Button
+            variant="outline"
+            size="sm"
+            className="border-destructive/40 bg-destructive/10 text-[color-mix(in_oklab,var(--destructive)_55%,var(--foreground))] hover:border-destructive/60 hover:bg-destructive/20"
+            disabled={disabled}
+          >
+            Remove
+          </Button>
+        </DialogTrigger>
+      }
+    />
   );
 }
