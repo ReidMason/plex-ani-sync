@@ -47,7 +47,7 @@ export function KindLogo({ kind }: { kind: Kind }) {
 
 export function MediaSourceHeading({ source }: { source: MediaSource }) {
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-3">
+    <div className="flex min-w-0 items-center gap-3">
       <KindLogo kind={source.kind} />
       <div className="min-w-0">
         <Heading level={2}>{kindNames[source.kind]}</Heading>

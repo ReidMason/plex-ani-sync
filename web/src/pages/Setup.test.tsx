@@ -168,6 +168,7 @@ describe("setup with only Jellyfin", () => {
     );
 
     await user.click(await screen.findByRole("button", { name: "Remove" }));
+    await user.click(await screen.findByRole("button", { name: "Remove server" }));
     expect(await screen.findByText("No media sources yet.")).toBeInTheDocument();
     await user.click(screen.getByRole("link", { name: "Overview" }));
 

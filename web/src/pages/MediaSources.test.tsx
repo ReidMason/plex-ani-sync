@@ -379,9 +379,9 @@ describe("adding a Jellyfin server", () => {
 });
 
 describe("removing a Media Source", () => {
-  it("takes the last one off the page and offers to add another", async () => {
+  it("asks first, then takes it off the page and offers to add another", async () => {
     let sources = [{ id: 2, url: "http://den:8096", kind: "jellyfin", needsSignIn: false }];
-    const { user } = await renderApp(
+    const { api, user } = await renderApp(
       {
         ...routes,
         "GET /api/me": { displayName: "Reid", version: "1.2.3" },
@@ -395,10 +395,27 @@ describe("removing a Media Source", () => {
     );
 
     await user.click((await rowOf("http://den:8096")).getByRole("button", { name: "Remove" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Remove this Jellyfin server?" }));
+    expect(dialog.getByText("http://den:8096")).toBeVisible();
+    await user.click(dialog.getByRole("button", { name: "Cancel" }));
+    expect(api.requestsTo("DELETE", "/api/media-sources/2")).toHaveLength(0);
+
+    await user.click((await rowOf("http://den:8096")).getByRole("button", { name: "Remove" }));
+    await user.click(await screen.findByRole("button", { name: "Remove server" }));
 
     expect(await screen.findByText("No media sources yet.")).toBeVisible();
     await user.click(screen.getByRole("link", { name: "Add a server" }));
     expect(await screen.findByRole("link", { name: "Jellyfin" })).toBeVisible();
+  });
+
+  it("keeps it on the page and says so when that fails", async () => {
+    const { user } = await renderApp({ ...routes, "DELETE /api/media-sources/1": { status: 500 } }, "/media-sources");
+
+    await user.click((await rowOf("http://plex.local:32400")).getByRole("button", { name: "Remove" }));
+    await user.click(await screen.findByRole("button", { name: "Remove server" }));
+
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(await rowOf("http://plex.local:32400")).toBeDefined();
   });
 });
 

@@ -4,10 +4,10 @@ import { Link } from "@tanstack/react-router";
 import { type MediaSourceStatus, type Me, plexInUse, removeMediaSource } from "@/api";
 import { JellyfinSignInAgain } from "@/components/JellyfinSignInAgain";
 import { LibraryPicker } from "@/components/LibraryPicker";
-import { MediaSourceHeading } from "@/components/MediaSourceKind";
+import { MediaSourceHeading, kindNames } from "@/components/MediaSourceKind";
 import { ReSignInBanner } from "@/components/ReSignInBanner";
 import { refreshAll } from "@/refresh";
-import { Alert, Badge, Button, Card, CardContent, EmptyState, PageHeader } from "@reidmason/ui";
+import { Alert, Badge, Button, Card, CardContent, ConfirmDialog, DialogTrigger, EmptyState, PageHeader } from "@reidmason/ui";
 
 function AddServerLink() {
   return (
@@ -38,9 +38,15 @@ export function MediaSources({ me, sources }: { me: Me; sources: MediaSourceStat
           action={<AddServerLink />}
         />
       ) : (
-        <ul className="grid items-start gap-4 lg:grid-cols-2">
+        <ul className="grid gap-4 lg:auto-rows-fr lg:grid-cols-2">
           {sources.map((s) => (
-            <ServerCard key={s.id} source={s} removing={remove.isPending} onRemove={() => remove.mutate(s.id)} />
+            <ServerCard
+              key={s.id}
+              source={s}
+              removing={remove.isPending}
+              // the failure is shown on the page; confirming must not throw
+              onRemove={() => remove.mutateAsync(s.id).catch(() => {})}
+            />
           ))}
         </ul>
       )}
@@ -48,13 +54,18 @@ export function MediaSources({ me, sources }: { me: Me; sources: MediaSourceStat
   );
 }
 
-function ServerCard({ source, removing, onRemove }: { source: MediaSourceStatus; removing: boolean; onRemove: () => void }) {
+function ServerCard({ source, removing, onRemove }: { source: MediaSourceStatus; removing: boolean; onRemove: () => Promise<void> }) {
   return (
     <Card asChild>
       <li>
-        <CardContent className="flex flex-col gap-5">
+        <CardContent className="flex h-full flex-col gap-6">
           <MediaSourceHeading source={source} />
-          <div className="flex items-center justify-between gap-3">
+          {source.kind === "jellyfin" && source.needsSignIn ? (
+            <JellyfinSignInAgain mediaSourceId={source.id} />
+          ) : (
+            <LibraryPicker mediaSourceId={source.id} />
+          )}
+          <div className="mt-auto flex items-center justify-between gap-3 border-t pt-4">
             {source.needsSignIn ? (
               <Badge variant="warning">Needs sign-in</Badge>
             ) : (
@@ -62,17 +73,39 @@ function ServerCard({ source, removing, onRemove }: { source: MediaSourceStatus;
                 Connected
               </Badge>
             )}
-            <Button variant="ghost" size="sm" className="text-muted-foreground" disabled={removing} onClick={onRemove}>
-              Remove
-            </Button>
+            <RemoveServer source={source} disabled={removing} onRemove={onRemove} />
           </div>
-          {source.kind === "jellyfin" && source.needsSignIn ? (
-            <JellyfinSignInAgain mediaSourceId={source.id} />
-          ) : (
-            <LibraryPicker mediaSourceId={source.id} />
-          )}
         </CardContent>
       </li>
     </Card>
+  );
+}
+
+function RemoveServer({ source, disabled, onRemove }: { source: MediaSourceStatus; disabled: boolean; onRemove: () => Promise<void> }) {
+  return (
+    <ConfirmDialog
+      tone="destructive"
+      title={`Remove this ${kindNames[source.kind]} server?`}
+      description={
+        <>
+          <span className="font-mono break-all">{source.url}</span> will stop syncing, and its library choices will be lost. Your AniList list stays as
+          it is.
+        </>
+      }
+      confirmLabel="Remove server"
+      onConfirm={onRemove}
+      trigger={
+        <DialogTrigger asChild>
+          <Button
+            variant="outline"
+            size="sm"
+            className="border-destructive/40 bg-destructive/10 text-[color-mix(in_oklab,var(--destructive)_55%,var(--foreground))] hover:border-destructive/60 hover:bg-destructive/20"
+            disabled={disabled}
+          >
+            Remove
+          </Button>
+        </DialogTrigger>
+      }
+    />
   );
 }
