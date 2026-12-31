@@ -176,6 +176,79 @@ func TestPollingAnApprovedCodeAtOnceAddsOneSourceThatStaysSignedIn(t *testing.T)
 	}
 }
 
+func TestReplayingAnApprovedCodeAfterTheSourceWasRemovedAddsNothing(t *testing.T) {
+	t.Parallel()
+	p := startApp(t)
+	b := p.signedIn("sub-alice", "Alice")
+	srv := newJellyfin(t)
+	q := b.mustStartQuickConnect(srv)
+	srv.Approve(q.Code, "alice")
+	_, added := b.pollQuickConnect(srv.URL, q.Request)
+	b.removeMediaSource(added.MediaSource.ID)
+
+	status, got := b.pollQuickConnect(srv.URL, q.Request)
+
+	if status != http.StatusNotFound || got.Error != "quick_connect_expired" || len(b.mediaSources()) != 0 {
+		t.Errorf("poll = %d %+v, list %+v", status, got, b.mediaSources())
+	}
+}
+
+func TestAPollOvertakenByRemovingTheSourceAddsNothing(t *testing.T) {
+	t.Parallel()
+	p := startApp(t)
+	b := p.signedIn("sub-alice", "Alice")
+	srv := newJellyfin(t)
+	q := b.mustStartQuickConnect(srv)
+	srv.Approve(q.Code, "alice")
+	computed, release := srv.HoldResponses("/Users/AuthenticateWithQuickConnect")
+	defer release()
+	type answer struct {
+		status int
+		poll   quickConnectPoll
+	}
+	late := make(chan answer)
+	go func() {
+		status, got := b.pollQuickConnect(srv.URL, q.Request)
+		late <- answer{status, got}
+	}()
+	<-computed
+	srv.StopHolding()
+	_, added := b.pollQuickConnect(srv.URL, q.Request)
+	b.removeMediaSource(added.MediaSource.ID)
+	release()
+
+	if got := <-late; got.status != http.StatusNotFound || got.poll.Error != "quick_connect_expired" || len(b.mediaSources()) != 0 {
+		t.Errorf("late poll = %+v, list %+v", got, b.mediaSources())
+	}
+}
+
+func TestAnApprovedCodeStillWorksAfterTheServerFailsToConfirmIt(t *testing.T) {
+	t.Parallel()
+	p := startApp(t)
+	b := p.signedIn("sub-alice", "Alice")
+	srv := newJellyfin(t)
+	q := b.mustStartQuickConnect(srv)
+	srv.Approve(q.Code, "alice")
+	computed, release := srv.HoldResponses("/Users/AuthenticateWithQuickConnect")
+	defer release()
+	first := make(chan int)
+	go func() {
+		status, _ := b.pollQuickConnect(srv.URL, q.Request)
+		first <- status
+	}()
+	<-computed
+	srv.SetDown(true)
+	release()
+	if status := <-first; status != http.StatusBadGateway || len(b.mediaSources()) != 0 {
+		t.Errorf("while down: %d, list %+v", status, b.mediaSources())
+	}
+	srv.SetDown(false)
+
+	if status, got := b.pollQuickConnect(srv.URL, q.Request); status != http.StatusOK || len(b.mediaSources()) != 1 || len(srv.Sessions()) != 1 {
+		t.Errorf("once back: %d %+v, sessions %+v", status, got, srv.Sessions())
+	}
+}
+
 func TestApprovingACodeForAServerAddedMeanwhileLeavesOnlyTheFirstSignIn(t *testing.T) {
 	t.Parallel()
 	p := startApp(t)

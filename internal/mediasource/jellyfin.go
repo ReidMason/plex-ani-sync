@@ -28,7 +28,7 @@ func (s *Service) AddJellyfinWithPassword(ctx context.Context, userID int64, raw
 	if err != nil {
 		return MediaSource{}, err
 	}
-	return s.saveJellyfin(ctx, userID, serverURL, signIn)
+	return s.saveJellyfin(ctx, userID, serverURL, signIn, func(context.Context) error { return nil })
 }
 
 func (j jellyfinConnector) signInWithPassword(ctx context.Context, serverURL, username, password string) (jellyfin.SignIn, error) {
@@ -54,11 +54,14 @@ func (s *Service) checkNewJellyfin(ctx context.Context, userID int64, rawURL str
 	return serverURL, s.jellyfin.client.CheckServer(ctx, serverURL)
 }
 
-// saveJellyfin signs out again when the Media Source can't be saved, so no unused sign-in is left on the server. Saving the same sign-in twice returns the source it already has.
-func (s *Service) saveJellyfin(ctx context.Context, userID int64, serverURL string, signIn jellyfin.SignIn) (MediaSource, error) {
-	src, err := s.insertJellyfin(ctx, userID, serverURL, signIn)
+func (s *Service) saveJellyfin(ctx context.Context, userID int64, serverURL string, signIn jellyfin.SignIn, confirm func(context.Context) error) (MediaSource, error) {
+	src, err := s.insertJellyfin(ctx, userID, serverURL, signIn, confirm)
 	if errors.Is(err, ErrAlreadyAdded) {
 		src, err = s.sourceSignedInWith(ctx, userID, serverURL, signIn.DeviceID)
+	}
+	// The next poll gets the same sign-in, and can still save it.
+	if errors.Is(err, media.ErrUnreachable) {
+		return MediaSource{}, err
 	}
 	if err != nil {
 		s.jellyfin.revoke(context.WithoutCancel(ctx), serverURL, signIn)
@@ -84,7 +87,7 @@ func (s *Service) sourceSignedInWith(ctx context.Context, userID int64, serverUR
 	return sources[i], err
 }
 
-func (s *Service) insertJellyfin(ctx context.Context, userID int64, serverURL string, signIn jellyfin.SignIn) (src store.MediaSource, err error) {
+func (s *Service) insertJellyfin(ctx context.Context, userID int64, serverURL string, signIn jellyfin.SignIn, confirm func(context.Context) error) (src store.MediaSource, err error) {
 	sealed, err := s.jellyfin.box.Seal([]byte(signIn.Token))
 	if err != nil {
 		return src, err
@@ -95,6 +98,10 @@ func (s *Service) insertJellyfin(ctx context.Context, userID int64, serverURL st
 			return ErrAlreadyAdded
 		}
 		if err != nil {
+			return err
+		}
+		// Once inserted, any earlier source with this sign-in is gone and its token already revoked.
+		if err := confirm(ctx); err != nil {
 			return err
 		}
 		return tx.SaveJellyfinSignIn(ctx, src.ID, store.JellyfinSignIn{TokenEncrypted: sealed, DeviceID: signIn.DeviceID, JellyfinUserID: signIn.UserID})

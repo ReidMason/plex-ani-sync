@@ -3,6 +3,7 @@ package mediasource
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/google/uuid"
 
@@ -76,7 +77,9 @@ func (s *Service) AddJellyfinWithQuickConnect(ctx context.Context, userID int64,
 		return nil, err
 	}
 	// Approval already signed the app in, so a User who leaves now must still get the source.
-	src, err := s.saveJellyfin(context.WithoutCancel(ctx), userID, serverURL, *signIn)
+	src, err := s.saveJellyfin(context.WithoutCancel(ctx), userID, serverURL, *signIn, func(ctx context.Context) error {
+		return s.jellyfin.confirmQuickConnect(ctx, serverURL, *signIn)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -105,6 +108,15 @@ func (j jellyfinConnector) openQuickConnect(purpose quickConnectPurpose, sealed 
 		return quickConnectRequest{}, jellyfin.ErrQuickConnectExpired
 	}
 	return request, nil
+}
+
+// confirmQuickConnect is needed because Jellyfin hands out the same token for a code even after it was revoked.
+func (j jellyfinConnector) confirmQuickConnect(ctx context.Context, serverURL string, signIn jellyfin.SignIn) error {
+	err := j.client.CheckSignIn(ctx, serverURL, signIn)
+	if errors.Is(err, jellyfin.ErrSignInRejected) {
+		return jellyfin.ErrQuickConnectExpired
+	}
+	return err
 }
 
 // finishQuickConnect returns nil while the code awaits approval.

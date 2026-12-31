@@ -57,6 +57,9 @@ func (s *Service) SignInToJellyfinAgainWithQuickConnect(ctx context.Context, use
 	if err != nil || signIn == nil {
 		return nil, err
 	}
+	if err := s.jellyfin.confirmQuickConnect(context.WithoutCancel(ctx), src.URL, *signIn); err != nil {
+		return nil, err
+	}
 	signedIn, err := s.replaceJellyfinSignIn(ctx, userID, src, *signIn, &request.ReplacesDeviceID)
 	if err != nil {
 		return nil, err

@@ -170,6 +170,30 @@ func decodeJellyfinSignIn(resp *http.Response, deviceID string) (jellyfin.SignIn
 	return jellyfin.SignIn{Token: body.AccessToken, UserID: body.User.ID, DeviceID: deviceID}, nil
 }
 
+func (c *JellyfinServer) CheckSignIn(ctx context.Context, serverURL string, s jellyfin.SignIn) error {
+	resp, err := c.send(ctx, http.MethodGet, serverURL, "/Users/Me", c.authorization(s.DeviceID, s.Token), nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	switch {
+	case temporaryFailure(resp.StatusCode):
+		return media.ErrUnreachable
+	case resp.StatusCode == http.StatusUnauthorized:
+		return jellyfin.ErrSignInRejected
+	case resp.StatusCode == http.StatusForbidden:
+		return media.ErrNoAccess
+	}
+	var user struct{ ID string }
+	if err := decodeJellyfin(resp, &user); err != nil {
+		return err
+	}
+	if user.ID != s.UserID {
+		return fmt.Errorf("%w: sign-in belongs to another user", jellyfin.ErrNotJellyfin)
+	}
+	return nil
+}
+
 func (c *JellyfinServer) SignOut(ctx context.Context, serverURL string, s jellyfin.SignIn) error {
 	resp, err := c.send(ctx, http.MethodPost, serverURL, "/Sessions/Logout", c.authorization(s.DeviceID, s.Token), nil)
 	if err != nil {

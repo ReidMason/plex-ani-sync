@@ -46,6 +46,8 @@ type Client interface {
 	QuickConnectApproved(ctx context.Context, serverURL, secret string) (bool, error)
 	// SignInWithQuickConnect returns ErrQuickConnectExpired unless the request is approved, or ErrQuickConnectDisabled. Repeating it returns the same sign-in, even once that has been revoked.
 	SignInWithQuickConnect(ctx context.Context, serverURL, deviceID, secret string) (SignIn, error)
+	// CheckSignIn returns ErrSignInRejected when the sign-in no longer works, or media.ErrNoAccess when the server refuses the user.
+	CheckSignIn(ctx context.Context, serverURL string, s SignIn) error
 	// SignOut revokes the sign-in's token, and succeeds when the server has already revoked it.
 	SignOut(ctx context.Context, serverURL string, s SignIn) error
 	// Libraries returns only libraries of TV shows. It returns ErrSignInRejected when the sign-in no longer works, or media.ErrNoAccess when the server refuses the user.

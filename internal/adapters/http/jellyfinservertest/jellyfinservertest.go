@@ -75,6 +75,7 @@ func NewAt(t *testing.T, subPath string) *Server {
 	mux.HandleFunc("GET /System/Info/Public", s.publicInfo)
 	mux.HandleFunc("POST /Users/AuthenticateByName", s.signIn)
 	mux.HandleFunc("POST /Sessions/Logout", s.signOut)
+	mux.HandleFunc("GET /Users/Me", s.currentUser)
 	mux.HandleFunc("GET /UserViews", s.asUser(s.userViews))
 	mux.HandleFunc("GET /Items", s.asUser(s.items))
 	mux.HandleFunc("GET /QuickConnect/Enabled", s.quickConnectEnabled)
@@ -196,6 +197,13 @@ func (s *Server) HoldResponses(path string) (computed <-chan struct{}, release f
 	})
 }
 
+// StopHolding answers new requests at once, and leaves the held ones waiting for their release.
+func (s *Server) StopHolding() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.held = nil
+}
+
 func (h *heldResponses) serve(next http.Handler, w http.ResponseWriter, r *http.Request) {
 	response := httptest.NewRecorder()
 	next.ServeHTTP(response, r)
@@ -297,6 +305,21 @@ func (s *Server) issueToken(deviceID, userID string) string {
 
 func writeSignIn(w http.ResponseWriter, token, userID, userName string) {
 	writeJSON(w, map[string]any{"AccessToken": token, "ServerId": "server-1", "User": map[string]any{"Id": userID, "Name": userName}})
+}
+
+func (s *Server) currentUser(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	session, ok := s.sessions[authorizationOf(r)["Token"]]
+	if !ok {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	for name, u := range s.users {
+		if u.id == session.UserID {
+			writeJSON(w, map[string]any{"Id": u.id, "Name": name})
+		}
+	}
 }
 
 func refuse(w http.ResponseWriter, status int) {

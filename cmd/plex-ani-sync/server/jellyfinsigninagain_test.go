@@ -370,6 +370,36 @@ func TestACodeApprovedAfterAnotherSignInDoesNotReplaceIt(t *testing.T) {
 	}
 }
 
+func TestSigningInAgainWithACodeWhoseTokenWasRevokedSavesNothing(t *testing.T) {
+	t.Parallel()
+	for name, usedBefore := range map[string]bool{"before it was used": false, "after it was used": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, b, srv, src := watchedByTwoUsers(t)
+			q := b.startSigningInAgain(src.ID)
+			restore := func() {}
+			if !usedBefore {
+				restore = srv.RevokeTokens()
+			}
+			srv.Approve(q.Code, "bob")
+			if usedBefore {
+				b.pollSigningInAgain(src.ID, q.Request)
+			}
+			srv.RevokeTokens()
+			restore()
+
+			status, got := b.pollSigningInAgain(src.ID, q.Request)
+
+			if status != http.StatusNotFound || got.Error != "quick_connect_expired" {
+				t.Errorf("poll = %d %+v", status, got)
+			}
+			if !usedBefore && b.watchedEpisodes() != 2 {
+				t.Error("alice's sign-in wasn't kept")
+			}
+		})
+	}
+}
+
 func TestAQuickConnectRequestOnlyDoesWhatItWasIssuedFor(t *testing.T) {
 	t.Parallel()
 	p, alice, srv, src := watchedByTwoUsers(t)

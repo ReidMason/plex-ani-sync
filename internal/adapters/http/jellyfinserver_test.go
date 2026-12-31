@@ -129,6 +129,42 @@ func TestJellyfinReportsTheRecordedWrongPassword(t *testing.T) {
 	}
 }
 
+func TestJellyfinSignInCheckMatchesTheRecordings(t *testing.T) {
+	t.Parallel()
+	signIn := jellyfin.SignIn{Token: "tok", UserID: "00000000000000000000000000000002", DeviceID: "device-1"}
+	for recording, want := range map[string]error{"current_user": nil, "revoked_token": jellyfin.ErrSignInRejected} {
+		url, authorization := replayJellyfin(t, recording)
+
+		err := httpadapter.NewJellyfinServer("1.2.3").CheckSignIn(context.Background(), url, signIn)
+
+		const header = `MediaBrowser Client="Plex Ani Sync", Device="Server", DeviceId="device-1", Version="1.2.3", Token="tok"`
+		if !errors.Is(err, want) || len(*authorization) != 1 || (*authorization)[0] != header {
+			t.Errorf("%s: err = %v, authorization = %q", recording, err, *authorization)
+		}
+	}
+}
+
+func TestJellyfinSignInCheckOutcomesBeyondTheRecordings(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		status int
+		body   string
+		want   error
+	}{
+		"user refused":   {403, "", media.ErrNoAccess},
+		"server error":   {500, "", media.ErrUnreachable},
+		"rate limited":   {429, "", media.ErrUnreachable},
+		"HTML":           {200, "<html>", jellyfin.ErrNotJellyfin},
+		"another user":   {200, `{"Id":"2"}`, jellyfin.ErrNotJellyfin},
+		"no user at all": {200, `{}`, jellyfin.ErrNotJellyfin},
+	} {
+		err := httpadapter.NewJellyfinServer("1.2.3").CheckSignIn(context.Background(), jellyfinAnswering(t, c.status, c.body), jellyfin.SignIn{Token: "tok", UserID: "1", DeviceID: "device-1"})
+		if !errors.Is(err, c.want) {
+			t.Errorf("%s: err = %v, want %v", name, err, c.want)
+		}
+	}
+}
+
 func TestJellyfinSignOutMatchesTheRecording(t *testing.T) {
 	t.Parallel()
 	url, authorization := replayJellyfin(t, "sign_out")
@@ -431,6 +467,8 @@ func TestTheFakeJellyfinAnswersLikeTheRecordings(t *testing.T) {
 		{recording: "public_info"},
 		{recording: "sign_in_password"},
 		{recording: "sign_in_wrong_password"},
+		{recording: "current_user", token: signIn.Token},
+		{recording: "revoked_token", token: "revoked"},
 		{recording: "libraries", token: signIn.Token},
 		{recording: "shows_1", token: signIn.Token},
 		{recording: "episodes_1", token: signIn.Token},
