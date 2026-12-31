@@ -12,9 +12,9 @@ import (
 // heldBackStatuses may be wrong while a Media Source is Unavailable, as the User may have been watching there.
 var heldBackStatuses = map[string]string{listStatusPaused: "paused", listStatusDropped: "dropped"}
 
-type outage struct {
+type unavailableSource struct {
 	source      mediaSource
-	err         error
+	cause       error
 	needsSignIn bool
 }
 
@@ -28,26 +28,26 @@ type unavailableJSON struct {
 	NeedsSignIn bool `json:"needsSignIn"`
 }
 
-func toUnavailableJSON(outages []outage) []unavailableJSON {
-	out := make([]unavailableJSON, len(outages))
-	for i, o := range outages {
-		out[i] = unavailableJSON{mediaSourceJSON: o.source.toJSON(), NeedsSignIn: o.needsSignIn}
+func toUnavailableJSON(sources []unavailableSource) []unavailableJSON {
+	out := make([]unavailableJSON, len(sources))
+	for i, s := range sources {
+		out[i] = unavailableJSON{mediaSourceJSON: s.source.toJSON(), NeedsSignIn: s.needsSignIn}
 	}
 	return out
 }
 
 // findExpiredSignIns asks plex.tv because a server rejects an expired sign-in and one it isn't shared with alike.
-func (sy *syncer) findExpiredSignIns(ctx context.Context, userID int64, outages []outage) error {
-	rejected := func(o outage) bool { return errors.Is(o.err, media.ErrNoAccess) }
+func (sy *syncer) findExpiredSignIns(ctx context.Context, userID int64, unavailable []unavailableSource) error {
+	rejected := func(s unavailableSource) bool { return errors.Is(s.cause, media.ErrNoAccess) }
 	var expired bool
-	if slices.ContainsFunc(outages, rejected) {
+	if slices.ContainsFunc(unavailable, rejected) {
 		var err error
 		if expired, err = sy.plex.RecheckSignIn(ctx, userID); err != nil {
 			return err
 		}
 	}
-	for i, o := range outages {
-		outages[i].needsSignIn = lacksUsableSignIn(o.err) || (rejected(o) && expired)
+	for i, s := range unavailable {
+		unavailable[i].needsSignIn = lacksUsableSignIn(s.cause) || (rejected(s) && expired)
 	}
 	return nil
 }

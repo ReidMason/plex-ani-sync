@@ -112,44 +112,42 @@ func (sy *syncer) Anime(ctx context.Context, userID int64) (ShowList, error) {
 	if err != nil {
 		return ShowList{}, err
 	}
-	return ShowList{Shows: toShowsJSON(read.shows), Unavailable: toUnavailableJSON(read.outages)}, nil
+	return ShowList{Shows: toShowsJSON(read.shows), Unavailable: toUnavailableJSON(read.unavailable)}, nil
 }
 
-type userShows struct {
-	shows   []show
-	lookup  mediaLookup
-	outages []outage
+type mediaRead struct {
+	shows       []show
+	lookup      mediaLookup
+	unavailable []unavailableSource
 }
 
-// userShows leaves out Unavailable Media Sources, and fails with the first one's error when none can be read.
-func (sy *syncer) userShows(ctx context.Context, userID int64) (userShows, error) {
+func (sy *syncer) userShows(ctx context.Context, userID int64) (mediaRead, error) {
 	rows, err := sy.db.ListAnimeLibrariesForUser(ctx, userID)
 	if err != nil {
-		return userShows{}, err
+		return mediaRead{}, err
 	}
-	shows, outages, err := sy.readSources(ctx, userID, groupSelections(rows))
+	shows, unavailable, err := sy.readSources(ctx, userID, groupSelections(rows))
 	if err != nil {
-		return userShows{}, err
+		return mediaRead{}, err
 	}
 	if err := sy.resolveTVDBIDs(ctx, shows); err != nil {
-		return userShows{}, err
+		return mediaRead{}, err
 	}
 	shows = combineCopies(shows)
 	lookup, err := sy.attachMappings(ctx, shows)
 	if err != nil {
-		return userShows{}, err
+		return mediaRead{}, err
 	}
 	slices.SortStableFunc(shows, func(a, b show) int { return strings.Compare(strings.ToLower(a.title), strings.ToLower(b.title)) })
-	return userShows{shows: shows, lookup: lookup, outages: outages}, nil
+	return mediaRead{shows: shows, lookup: lookup, unavailable: unavailable}, nil
 }
 
-func (sy *syncer) readSources(ctx context.Context, userID int64, selections []selection) ([]show, []outage, error) {
-	perSource := make([][]media.Show, len(selections))
-	outageErrs := make([]error, len(selections))
+func (sy *syncer) readSources(ctx context.Context, userID int64, selections []selection) ([]show, []unavailableSource, error) {
+	reads := make([]sourceRead, len(selections))
 	g, gctx := errgroup.WithContext(ctx)
 	for i, sel := range selections {
 		g.Go(func() (err error) {
-			perSource[i], outageErrs[i], err = sy.readSource(gctx, userID, sel)
+			reads[i], err = sy.readSource(gctx, userID, sel)
 			return err
 		})
 	}
@@ -157,41 +155,46 @@ func (sy *syncer) readSources(ctx context.Context, userID int64, selections []se
 		return nil, nil, err
 	}
 	shows := []show{}
-	var outages []outage
-	for i, sel := range selections {
-		if outageErrs[i] != nil {
-			sy.logger.Warn("media source unavailable", "user_id", userID, "media_source_id", sel.source.id, "error", outageErrs[i])
-			outages = append(outages, outage{source: sel.source, err: outageErrs[i]})
+	var unavailable []unavailableSource
+	for i, read := range reads {
+		source := selections[i].source
+		if read.unavailableCause != nil {
+			sy.logger.Warn("media source unavailable", "user_id", userID, "media_source_id", source.id, "error", read.unavailableCause)
+			unavailable = append(unavailable, unavailableSource{source: source, cause: read.unavailableCause})
 			continue
 		}
-		for _, ms := range perSource[i] {
-			shows = append(shows, newShow(sel.source, ms))
+		for _, ms := range read.shows {
+			shows = append(shows, newShow(source, ms))
 		}
 	}
-	if err := sy.findExpiredSignIns(ctx, userID, outages); err != nil {
+	if err := sy.findExpiredSignIns(ctx, userID, unavailable); err != nil {
 		return nil, nil, err
 	}
-	if len(outages) > 0 && len(outages) == len(selections) {
-		return nil, nil, outages[0].err
+	if len(unavailable) > 0 && len(unavailable) == len(selections) {
+		return nil, nil, unavailable[0].cause
 	}
-	return shows, outages, nil
+	return shows, unavailable, nil
 }
 
-// readSource returns outageErr when the Media Source is Unavailable, and err when the run itself can't go on.
-func (sy *syncer) readSource(ctx context.Context, userID int64, sel selection) (shows []media.Show, outageErr, err error) {
+type sourceRead struct {
+	shows            []media.Show
+	unavailableCause error
+}
+
+func (sy *syncer) readSource(ctx context.Context, userID int64, sel selection) (sourceRead, error) {
 	token, err := sy.plex.AccountToken(ctx, userID)
 	if lacksUsableSignIn(err) {
-		return nil, err, nil
+		return sourceRead{unavailableCause: err}, nil
 	}
 	if err != nil {
-		return nil, nil, err
+		return sourceRead{}, err
 	}
-	shows, outageErr = sy.listShows(ctx, sel, token)
+	shows, err := sy.listShows(ctx, sel, token)
 	// Adapters report a cancelled request as unreachable.
 	if ctx.Err() != nil {
-		return nil, nil, ctx.Err()
+		return sourceRead{}, ctx.Err()
 	}
-	return shows, outageErr, nil
+	return sourceRead{shows: shows, unavailableCause: err}, nil
 }
 
 type selection struct {

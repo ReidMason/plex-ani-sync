@@ -138,11 +138,11 @@ func (sy *syncer) computeSyncPlan(ctx context.Context, run *runActivity, userID 
 	if err := sy.storePlan(ctx, userID, plan, trigger, mode); err != nil {
 		return SyncPlan{}, err
 	}
-	sy.logger.Info("sync plan computed", "user_id", userID, "trigger", trigger, "mode", mode, "shows", len(read.shows), "unavailable_media_sources", len(read.outages), "anilist_entries", len(list), "changes", len(plan.Changes), "skipped", len(plan.Skipped))
+	sy.logger.Info("sync plan computed", "user_id", userID, "trigger", trigger, "mode", mode, "shows", len(read.shows), "unavailable_media_sources", len(read.unavailable), "anilist_entries", len(list), "changes", len(plan.Changes), "skipped", len(plan.Skipped))
 	return plan, nil
 }
 
-func (sy *syncer) planFor(ctx context.Context, read userShows, list []anilist.ListEntry) SyncPlan {
+func (sy *syncer) planFor(ctx context.Context, read mediaRead, list []anilist.ListEntry) SyncPlan {
 	shows, lookup := read.shows, read.lookup
 	current := map[int64]listState{}
 	totals := map[int64]*int{}
@@ -153,7 +153,7 @@ func (sy *syncer) planFor(ctx context.Context, read userShows, list []anilist.Li
 
 	unresolved := sy.reassessMapped(ctx, shows, lookup, totals)
 
-	plan := SyncPlan{Changes: []planChange{}, Skipped: []skippedJSON{}, Unavailable: toUnavailableJSON(read.outages)}
+	plan := SyncPlan{Changes: []planChange{}, Skipped: []skippedJSON{}, Unavailable: toUnavailableJSON(read.unavailable)}
 	for _, show := range shows {
 		if show.status != statusMapped {
 			plan.Skipped = append(plan.Skipped, skippedJSON{Title: show.title, Status: show.status, Reason: show.reason})

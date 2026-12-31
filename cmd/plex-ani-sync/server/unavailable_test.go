@@ -213,7 +213,7 @@ func TestNoHistoryIsUsedFromAMediaSourceWithOneUnloadableAnimeLibrary(t *testing
 	assertUnavailable(t, plan.Unavailable, failing.URL)
 }
 
-func TestALibraryRemovedFromAHealthyMediaSourceIsNotAnOutage(t *testing.T) {
+func TestALibraryRemovedFromAHealthyMediaSourceDoesNotMakeItUnavailable(t *testing.T) {
 	t.Parallel()
 	p, b, _, healthy := readableAndFailing(t)
 	linkedToList(p, b)
