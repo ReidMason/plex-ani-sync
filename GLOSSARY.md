@@ -58,6 +58,14 @@ A single installment of a Season. It is the same Episode on whichever Media Sour
 An Episode state: the User has played it at least once on any of their Media Sources. Carries when it was last played on any of them.
 _Avoid_: Seen, viewed, completed
 
+**Mirror**:
+Marking an Episode as played on a Media Source because it is Watched on another. Only Media Sources the User has enabled for it take part: their Watched Episodes are pooled, and each is brought up to date with the pool. It never marks an Episode unwatched, and the play date it creates on a server is not a real one, so it never counts as when the Episode was last played.
+_Avoid_: Sync (that is writing to a Tracker), copy, two-way sync
+
+**Mirror Plan**:
+The Episodes a Mirror would mark as played, and on which Media Source, plus those skipped and why. The User approves which to write; one left unapproved is proposed again by the next plan.
+_Avoid_: Sync Plan
+
 **Tracker**:
 A site a User's watch progress is tracked on, such as AniList. A User links one by their public username, and may then Authorise it so syncs can change their list. Added after Media Sources.
 _Avoid_: Destination, target, sink
