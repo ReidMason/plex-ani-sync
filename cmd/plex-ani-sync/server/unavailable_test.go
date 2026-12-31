@@ -3,6 +3,7 @@ package server_test
 import (
 	"bytes"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -282,14 +283,65 @@ func TestTheNextMidnightPicksUpWhatAPartialScheduledSyncMissed(t *testing.T) {
 	}
 }
 
-func TestTheMappingsListStillFailsWhileAnyMediaSourceIsUnavailable(t *testing.T) {
+func TestTheMappingsListShowsReadableMediaSourcesAndNamesTheUnavailableOnesUntilTheyReturn(t *testing.T) {
 	t.Parallel()
-	_, b, _, failing := readableAndFailing(t)
-	failing.SetDown(true)
+	for name, c := range map[string]struct {
+		fail, restore func(*plexservertest.Server)
+		needsSignIn   bool
+	}{
+		"down": {
+			fail:    func(s *plexservertest.Server) { s.SetDown(true) },
+			restore: func(s *plexservertest.Server) { s.SetDown(false) },
+		},
+		"rejecting credentials": {
+			fail:        func(s *plexservertest.Server) { s.Forbid("tok-a") },
+			restore:     func(s *plexservertest.Server) { s.Allow("tok-a") },
+			needsSignIn: true,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, b, _, failing := readableAndFailing(t)
+			c.fail(failing)
 
-	status, _ := b.anime()
+			status, partial := b.animeList()
+			c.restore(failing)
+			_, complete := b.animeList()
 
-	if status != http.StatusBadGateway {
-		t.Errorf("status %d", status)
+			if got := titles(partial.Shows); status != http.StatusOK || !slices.Equal(got, []string{"Abandoned", "Current", "Stalled"}) {
+				t.Errorf("status %d shows %v, want only those that could be read", status, got)
+			}
+			assertUnavailable(t, partial.Unavailable, failing.URL)
+			if partial.Unavailable[0].NeedsSignIn != c.needsSignIn {
+				t.Errorf("unavailable %+v", partial.Unavailable)
+			}
+			if got := titles(complete.Shows); !slices.Equal(got, []string{"Abandoned", "Current", "Elsewhere", "Stalled"}) {
+				t.Errorf("shows %v once every source is readable", got)
+			}
+			if complete.Unavailable == nil || len(complete.Unavailable) != 0 {
+				t.Errorf("unavailable %+v, want an empty list", complete.Unavailable)
+			}
+		})
+	}
+}
+
+func titles(shows []animeShow) []string {
+	out := make([]string, len(shows))
+	for i, s := range shows {
+		out[i] = s.Title
+	}
+	return out
+}
+
+func TestTheMappingsListFailsWhenEveryMediaSourceIsUnavailable(t *testing.T) {
+	t.Parallel()
+	_, b, first, second := readableAndFailing(t)
+	first.SetDown(true)
+	second.SetDown(true)
+
+	status, list := b.animeList()
+
+	if status != http.StatusBadGateway || list.Error != "unreachable" {
+		t.Errorf("status %d list %+v", status, list)
 	}
 }

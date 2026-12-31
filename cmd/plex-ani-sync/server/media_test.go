@@ -409,13 +409,25 @@ type animeShow struct {
 	} `json:"seasons"`
 }
 
-func (b *browser) anime() (int, []animeShow) {
+type animeList struct {
+	Shows       []animeShow              `json:"shows"`
+	Unavailable []unavailableMediaSource `json:"unavailableMediaSources"`
+	Error       string                   `json:"error"`
+}
+
+func (b *browser) animeList() (int, animeList) {
 	b.t.Helper()
 	resp := b.do(http.MethodGet, b.app.URL+"/api/anime")
 	defer resp.Body.Close()
-	var out []animeShow
+	var out animeList
 	_ = json.NewDecoder(resp.Body).Decode(&out)
 	return resp.StatusCode, out
+}
+
+func (b *browser) anime() (int, []animeShow) {
+	b.t.Helper()
+	status, list := b.animeList()
+	return status, list.Shows
 }
 
 func TestAnimePullsShowsSeasonsAndWatchedEpisodesFromSelectedLibrariesOnly(t *testing.T) {

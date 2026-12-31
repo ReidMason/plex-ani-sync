@@ -1,5 +1,6 @@
 import { AppLink } from "@/components/AppLink";
 import { AutoHeight } from "@/components/AutoHeight";
+import { UnavailableWarning } from "@/components/UnavailableWarning";
 import { type AnimeShow, useAnime } from "@/api";
 import {
   Accordion,
@@ -205,7 +206,10 @@ export function Anime() {
         ) : (
           <SwapFade swapKey="ready" className="flex flex-col gap-6">
             {anime.isError && <Alert variant="destructive">{anime.error.message}</Alert>}
-            {anime.isSuccess && anime.data.length === 0 && (
+            {anime.isSuccess && (
+              <UnavailableWarning sources={anime.data.unavailableMediaSources}>Shows that are only there are not listed.</UnavailableWarning>
+            )}
+            {anime.isSuccess && anime.data.shows.length === 0 && anime.data.unavailableMediaSources.length === 0 && (
               <EmptyState
                 title="No anime yet"
                 description={
@@ -215,7 +219,7 @@ export function Anime() {
                 }
               />
             )}
-            {anime.isSuccess && anime.data.length > 0 && <StatusTabs shows={anime.data} />}
+            {anime.isSuccess && anime.data.shows.length > 0 && <StatusTabs shows={anime.data.shows} />}
           </SwapFade>
         )}
       </AutoHeight>

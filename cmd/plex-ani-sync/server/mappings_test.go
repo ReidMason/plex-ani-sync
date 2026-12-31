@@ -41,12 +41,14 @@ func (b *browser) mappedShows() map[string]mappedShow {
 	b.t.Helper()
 	resp := b.do(http.MethodGet, b.app.URL+"/api/anime")
 	defer resp.Body.Close()
-	var list []mappedShow
+	var list struct {
+		Shows []mappedShow `json:"shows"`
+	}
 	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
 		b.t.Fatal(err)
 	}
 	out := map[string]mappedShow{}
-	for _, s := range list {
+	for _, s := range list.Shows {
 		out[s.Title] = s
 	}
 	return out

@@ -1,10 +1,11 @@
 import { Link } from "@tanstack/react-router";
 
-import { type MediaSource, type Me, useAniListStatus } from "@/api";
+import { type MediaSource, type Me, useAniListStatus, useStoredSyncPlan } from "@/api";
 import { AppLink } from "@/components/AppLink";
 import { AniListSetupNotice } from "@/components/AniListSetupNotice";
 import { ReSignInBanner } from "@/components/ReSignInBanner";
 import { SyncActivity, SyncStatus } from "@/components/SyncActivity";
+import { UnavailableWarning } from "@/components/UnavailableWarning";
 import {
   Button,
   Card,
@@ -23,11 +24,15 @@ export function Overview({ me, sources }: { me: Me; sources: MediaSource[] }) {
   const needsSignIn = me.plex?.needsReSignIn;
   const plexStatus = needsSignIn ? "Needs sign-in" : "Connected";
   const aniList = useAniListStatus().data;
+  const plan = useStoredSyncPlan().data;
   return (
     <>
       <PageHeader title="Overview" description="Sync status, recent changes and connected Plex servers." />
       <ReSignInBanner me={me} />
       {aniList && !aniList.authorisationAvailable && <AniListSetupNotice />}
+      {plan && (
+        <UnavailableWarning sources={plan.unavailableMediaSources}>The latest sync plan only covers your other media sources.</UnavailableWarning>
+      )}
       <SyncStatus />
       <Card>
         <CardContent className="flex flex-col gap-3">

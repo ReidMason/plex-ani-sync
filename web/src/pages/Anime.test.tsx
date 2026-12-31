@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { renderApp } from "@/test/renderApp";
@@ -27,9 +27,13 @@ const fullyMapped = {
   seasons: [{ number: 1, episodes: [episode(1, true)] }],
 };
 
+const listOf = (shows: unknown[], unavailableMediaSources: unknown[] = []) => ({ shows, unavailableMediaSources });
+
+const attic = { id: 2, url: "http://attic:32400", kind: "plex", needsSignIn: false };
+
 describe("mappings page", () => {
   it("shows each status as a tab with its show count", async () => {
-    await renderApp({ "GET /api/anime": [partlyMapped, fullyMapped] }, "/mappings");
+    await renderApp({ "GET /api/anime": listOf([partlyMapped, fullyMapped]) }, "/mappings");
 
     expect(await screen.findByRole("tab", { name: /Needs review/ })).toHaveTextContent("1");
     expect(screen.getByRole("tab", { name: /Mapped/ })).toHaveTextContent("1");
@@ -38,7 +42,7 @@ describe("mappings page", () => {
   });
 
   it("switches tabs to show the shows with that status", async () => {
-    const { user } = await renderApp({ "GET /api/anime": [partlyMapped, fullyMapped] }, "/mappings");
+    const { user } = await renderApp({ "GET /api/anime": listOf([partlyMapped, fullyMapped]) }, "/mappings");
 
     await user.click(await screen.findByRole("tab", { name: /^Mapped/ }));
 
@@ -47,7 +51,7 @@ describe("mappings page", () => {
   });
 
   it("expands a show to reveal its mappings, unmapped gaps and watched episodes", async () => {
-    const { user } = await renderApp({ "GET /api/anime": [partlyMapped] }, "/mappings");
+    const { user } = await renderApp({ "GET /api/anime": listOf([partlyMapped]) }, "/mappings");
 
     expect(await screen.findByText("Episode 2 has no AniList entry")).toBeInTheDocument();
     expect(screen.getByText("TVDB 111")).toBeInTheDocument();
@@ -75,7 +79,7 @@ describe("mappings page", () => {
         { id: 2, url: "https://plex.example.com", kind: "plex" },
       ],
     };
-    await renderApp({ "GET /api/anime": [shared] }, "/mappings");
+    await renderApp({ "GET /api/anime": listOf([shared]) }, "/mappings");
 
     const rows = await screen.findAllByRole("button", { name: /Partly Mapped Show/ });
     expect(rows).toHaveLength(1);
@@ -84,7 +88,7 @@ describe("mappings page", () => {
   });
 
   it("names the only media source of a show", async () => {
-    await renderApp({ "GET /api/anime": [partlyMapped] }, "/mappings");
+    await renderApp({ "GET /api/anime": listOf([partlyMapped]) }, "/mappings");
 
     const row = await screen.findByRole("button", { name: /Partly Mapped Show/ });
     expect(within(row).getByText(plexSource.url)).toBeInTheDocument();
@@ -92,9 +96,46 @@ describe("mappings page", () => {
   });
 
   it("points to media sources when there is no anime", async () => {
-    await renderApp({ "GET /api/anime": [] }, "/mappings");
+    await renderApp({ "GET /api/anime": listOf([]) }, "/mappings");
 
     expect(await screen.findByText("No anime yet")).toBeInTheDocument();
     expect(within(screen.getByRole("main")).getByRole("link", { name: "Media sources" })).toBeInTheDocument();
+  });
+});
+
+describe("mappings page with an Unavailable Media Source", () => {
+  it("lists the shows it could read and names the source it could not", async () => {
+    await renderApp({ "GET /api/anime": listOf([partlyMapped], [attic]) }, "/mappings");
+
+    expect(await screen.findByText("Partly Mapped Show")).toBeInTheDocument();
+    expect(screen.getByText(/Could not read http:\/\/attic:32400/)).toHaveTextContent("Shows that are only there are not listed");
+  });
+
+  it("does not ask for libraries to be picked when the readable sources have no shows", async () => {
+    await renderApp({ "GET /api/anime": listOf([], [attic]) }, "/mappings");
+
+    expect(await screen.findByText(/Could not read http:\/\/attic:32400/)).toBeInTheDocument();
+    expect(screen.queryByText("No anime yet")).not.toBeInTheDocument();
+  });
+
+  it("drops the warning once a new read reaches every source", async () => {
+    let current = listOf([partlyMapped], [attic]);
+    const { user } = await renderApp({ "GET /api/anime": () => current }, "/mappings");
+    await screen.findByText(/Could not read/);
+    current = listOf([partlyMapped, fullyMapped]);
+
+    await user.click(screen.getByRole("link", { name: "Settings" }));
+    await screen.findByRole("heading", { level: 1, name: "Settings" });
+    await user.click(screen.getByRole("link", { name: "Mappings" }));
+
+    await screen.findByText("Partly Mapped Show");
+    await waitFor(() => expect(screen.queryByText(/Could not read/)).not.toBeInTheDocument());
+  });
+
+  it("shows an error when no source could be read", async () => {
+    await renderApp({ "GET /api/anime": { status: 502, body: { error: "unreachable" } } }, "/mappings");
+
+    expect(await screen.findByText(/Could not load anime/)).toBeInTheDocument();
+    expect(screen.queryByText(/Could not read/)).not.toBeInTheDocument();
   });
 });

@@ -221,6 +221,7 @@ func (s *Server) Allow(token string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.allowed[token] = true
+	delete(s.forbidden, token)
 }
 
 func (s *Server) Forbid(token string) {
