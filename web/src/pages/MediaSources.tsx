@@ -38,7 +38,7 @@ export function MediaSources({ me, sources }: { me: Me; sources: MediaSourceStat
             <ListItemLeading>
               {s.needsSignIn ? <StatusDot variant="warning" aria-hidden /> : <StatusDot variant="success" role="img" aria-label="Connected" />}
             </ListItemLeading>
-            <ListItemBody className="font-mono text-sm break-all">{s.url}</ListItemBody>
+            <ListItemBody className="min-w-44 font-mono text-sm break-all">{s.url}</ListItemBody>
             <ListItemTrailing>
               {s.needsSignIn && <Badge variant="warning">Needs sign-in</Badge>}
               <Button variant="outline" size="sm" disabled={remove.isPending} onClick={() => remove.mutate(s.id)}>

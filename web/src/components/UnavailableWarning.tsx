@@ -13,7 +13,7 @@ export function UnavailableWarning({ sources, children }: { sources: MediaSource
   const expired = sources.filter(stillExpired);
   const unreadable = sources.filter((s) => !stillExpired(s));
   return (
-    <Alert variant="warning">
+    <Alert variant="warning" className="wrap-anywhere">
       {unreadable.length > 0 && `Could not read ${urlsOf(unreadable)}. `}
       {expired.length > 0 && (
         <span>
