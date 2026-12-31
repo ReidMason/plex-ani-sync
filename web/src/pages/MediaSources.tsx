@@ -30,8 +30,8 @@ export function MediaSources({ me, sources }: { me: Me; sources: MediaSourceStat
   const onChanged = () => refreshAll(queryClient);
   const plex = plexInUse(me, sources);
   const [kindToAdd, setKindToAdd] = useState<MediaSource["kind"]>(plex ? "plex" : "jellyfin");
-  const [adding, setAdding] = useState(sources.length === 0);
-  const formOpen = adding || sources.length === 0;
+  const [addingAnother, setAddingAnother] = useState(false);
+  const showJellyfinForm = addingAnother || !sources.some((s) => s.kind === "jellyfin");
   const remove = useMutation({
     mutationFn: removeMediaSource,
     onSuccess: onChanged,
@@ -62,27 +62,25 @@ export function MediaSources({ me, sources }: { me: Me; sources: MediaSourceStat
         ))}
       </List>
       {remove.isError && <Alert variant="destructive">{remove.error.message}</Alert>}
-      {sources.length > 0 && (
-        <Button variant="outline" className="self-start" aria-expanded={formOpen} onClick={() => setAdding(!adding)}>
-          {formOpen ? "Close" : "Add a server"}
-        </Button>
-      )}
-      {formOpen && (
-        <Card>
-          <CardContent className="flex flex-col gap-6">
-            <MediaSourceKindPicker value={kindToAdd} onChange={setKindToAdd} />
-            {kindToAdd === "jellyfin" && (
+      <Card>
+        <CardContent className="flex flex-col gap-6">
+          <MediaSourceKindPicker value={kindToAdd} onChange={setKindToAdd} />
+          {kindToAdd === "jellyfin" &&
+            (showJellyfinForm ? (
               <AddJellyfinServer
                 onAdded={() => {
-                  setAdding(false);
+                  setAddingAnother(false);
                   onChanged();
                 }}
               />
-            )}
-            {kindToAdd === "plex" && (plex ? <AddServer onAdded={onChanged} /> : <PlexSignIn onLinked={onChanged} />)}
-          </CardContent>
-        </Card>
-      )}
+            ) : (
+              <Button variant="ghost" size="sm" className="self-start text-muted-foreground" onClick={() => setAddingAnother(true)}>
+                Add another Jellyfin server
+              </Button>
+            ))}
+          {kindToAdd === "plex" && (plex ? <AddServer onAdded={onChanged} /> : <PlexSignIn onLinked={onChanged} />)}
+        </CardContent>
+      </Card>
     </>
   );
 }
