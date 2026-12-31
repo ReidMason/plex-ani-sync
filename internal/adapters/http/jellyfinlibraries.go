@@ -287,6 +287,7 @@ func (s jellyfinShow) add(item jellyfinItem) {
 }
 
 func withJellyfinFile(e media.Episode, item jellyfinItem, number int) media.Episode {
+	e.ItemIDs = append(e.ItemIDs, item.ID)
 	e.Number = number
 	e.Title = cmp.Or(e.Title, item.Name)
 	if !*item.UserData.Played {

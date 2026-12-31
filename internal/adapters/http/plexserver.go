@@ -99,6 +99,7 @@ const (
 )
 
 type leaf struct {
+	RatingKey            string `json:"ratingKey"`
 	GrandparentRatingKey string `json:"grandparentRatingKey"`
 	GrandparentTitle     string `json:"grandparentTitle"`
 	ParentIndex          int    `json:"parentIndex"`
@@ -289,7 +290,7 @@ func groupLeaves(leaves []leaf, ids map[string]media.ExternalIDs) []media.Show {
 			showAt[l.GrandparentRatingKey] = i
 			shows = append(shows, media.Show{Title: l.GrandparentTitle, ExternalIDs: ids[l.GrandparentRatingKey]})
 		}
-		ep := media.Episode{Number: l.Index, Title: l.Title, Watched: l.ViewCount > 0}
+		ep := media.Episode{ItemIDs: []string{l.RatingKey}, Number: l.Index, Title: l.Title, Watched: l.ViewCount > 0}
 		if ep.Watched && l.LastViewedAt > 0 {
 			t := time.Unix(l.LastViewedAt, 0).UTC()
 			ep.LastWatchedAt = &t

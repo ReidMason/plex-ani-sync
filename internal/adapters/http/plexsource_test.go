@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -57,6 +58,9 @@ func TestSourceShowsGroupsEpisodesIntoSeasonsAcrossPages(t *testing.T) {
 	watched := frieren.Seasons[1].Episodes[0]
 	if !watched.Watched || watched.LastWatchedAt == nil || !watched.LastWatchedAt.Equal(time.Unix(1700000000, 0)) {
 		t.Errorf("watched episode = %+v", watched)
+	}
+	if !slices.Equal(watched.ItemIDs, []string{"2-episode-450"}) {
+		t.Errorf("item ids = %q", watched.ItemIDs)
 	}
 	if frieren.Seasons[0].Episodes[0].Watched {
 		t.Error("unwatched episode reported as watched")

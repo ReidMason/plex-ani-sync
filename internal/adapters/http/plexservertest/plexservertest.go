@@ -29,6 +29,7 @@ type Server struct {
 }
 
 type episode struct {
+	RatingKey            string `json:"ratingKey"`
 	GrandparentRatingKey string `json:"grandparentRatingKey"`
 	GrandparentTitle     string `json:"grandparentTitle"`
 	ParentIndex          int    `json:"parentIndex"`
@@ -113,7 +114,7 @@ func (s *Server) AddEpisode(libraryKey string, e Episode) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.episodes[libraryKey] = append(s.episodes[libraryKey], episode{
-		GrandparentRatingKey: "show-" + e.Show, GrandparentTitle: e.Show, ParentIndex: e.Season,
+		RatingKey: libraryKey + "-episode-" + strconv.Itoa(len(s.episodes[libraryKey])), GrandparentRatingKey: "show-" + e.Show, GrandparentTitle: e.Show, ParentIndex: e.Season,
 		Index: e.Number, Title: e.Title, ViewCount: e.ViewCount, LastViewedAt: e.LastViewedAt,
 	})
 }

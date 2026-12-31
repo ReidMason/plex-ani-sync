@@ -75,6 +75,12 @@ type MediaSource struct {
 	IncludedInMirror bool
 }
 
+type MirrorPlan struct {
+	UserID int64
+	Plan   []byte
+	MadeAt pgtype.Timestamptz
+}
+
 type PlexAccount struct {
 	UserID         int64
 	TokenEncrypted []byte

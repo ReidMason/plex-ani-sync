@@ -22,6 +22,8 @@ type Library struct {
 }
 
 type Episode struct {
+	// ItemIDs are the server's own IDs of every item holding the Episode. One item can hold several Episodes.
+	ItemIDs       []string
 	Number        int
 	Title         string
 	Watched       bool

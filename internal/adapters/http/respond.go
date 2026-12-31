@@ -45,6 +45,8 @@ const (
 	codeDatabaseUnavailable     errorCode = "database_unavailable"
 	codeAniListNotLinked        errorCode = "anilist_not_linked"
 	codeNoPlan                  errorCode = "no_plan"
+	codeMirrorPoolTooSmall      errorCode = "mirror_pool_too_small"
+	codeTooFewReachable         errorCode = "too_few_reachable"
 	codeNotFound                errorCode = "not_found"
 	codeThrottled               errorCode = "throttled"
 	codeUserNotFound            errorCode = "user_not_found"
@@ -63,7 +65,7 @@ func writeError(w http.ResponseWriter, status int, code errorCode) {
 	writeErrorBody(w, status, map[string]string{"error": string(code)})
 }
 
-func writeErrorBody(w http.ResponseWriter, status int, body map[string]string) {
+func writeErrorBody(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(body)

@@ -388,9 +388,11 @@ export function useStoredSyncPlan() {
   });
 }
 
+const runInProgress = "A sync or Mirror plan is already running";
+
 const syncErrors: Record<string, string> = {
   anilist_not_linked: "Link your AniList username in Settings first",
-  sync_in_progress: "A sync is already running",
+  sync_in_progress: runInProgress,
   user_not_found: "AniList has no user with your linked name. Check it in Settings",
   private_list: "Your AniList list is private. Make it public, then try again",
   anilist_unavailable: "Could not reach AniList. Try again shortly",
@@ -418,7 +420,7 @@ export interface ApplyResult {
 
 const applyErrors: Record<string, string> = {
   anilist_not_authorised: "Authorise AniList to sync changes",
-  sync_in_progress: "A sync is already running",
+  sync_in_progress: runInProgress,
   changes_held_back:
     "Nothing was synced. A newer plan holds back changes to paused or dropped until every media source can be read. Reload the page to see it",
   invalid_status: "That status is not valid on AniList",
@@ -432,6 +434,53 @@ export function applySync(items: ApplyItem[]): Promise<{ results: ApplyResult[];
     body: { items },
     failure: "Sync failed",
     explain: explainWith(applyErrors, "Sync failed"),
+  });
+}
+
+export interface MirrorPlan {
+  madeAt: string;
+  shows: {
+    tvdbId: number;
+    title: string;
+    mediaSources: (MediaSource & { episodes: { season: number; number: number; title: string; itemIds: string[] }[] })[];
+  }[];
+  skipped: { title: string; mediaSource: MediaSource; reason: string }[];
+  unavailableMediaSources: MediaSourceStatus[];
+  mediaSourcesWithoutAnimeLibraries: MediaSource[];
+}
+
+export function useMirrorPlan() {
+  return useQuery({
+    queryKey: ["mirror-plan"],
+    queryFn: async (): Promise<MirrorPlan | null> => {
+      const res = await fetch("/api/mirror/plan");
+      if (res.status === 404) return null;
+      if (!res.ok) throw new Error(`Could not load the Mirror plan (${res.status})`);
+      return res.json();
+    },
+  });
+}
+
+export class TooFewReachable extends Error {
+  constructor(readonly unavailable: MediaSourceStatus[]) {
+    super("Fewer than two included servers could be read, so no plan was made.");
+  }
+}
+
+const mirrorErrors: Record<string, string> = {
+  mirror_pool_too_small: "Include at least two media sources in Mirror first",
+  sync_in_progress: runInProgress,
+};
+
+export function makeMirrorPlan(): Promise<MirrorPlan> {
+  const failure = "Making the plan failed";
+  return requestJSON("/api/mirror/plan", {
+    method: "POST",
+    failure,
+    explain: async (res) => {
+      const body = await res.clone().json().catch(() => ({}));
+      return body.error === "too_few_reachable" ? new TooFewReachable(body.unavailableMediaSources) : explainWith(mirrorErrors, failure)(res);
+    },
   });
 }
 

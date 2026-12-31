@@ -86,6 +86,9 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("POST /api/sync", h.authenticated(h.syncNow))
 	mux.HandleFunc("GET /api/sync/plan", h.authenticated(h.storedPlan))
 
+	mux.HandleFunc("GET /api/mirror/plan", h.authenticated(h.storedMirrorPlan))
+	mux.HandleFunc("POST /api/mirror/plan", h.authenticated(h.makeMirrorPlan))
+
 	mux.HandleFunc("GET /api/schedule", h.authenticated(h.getSchedule))
 	mux.HandleFunc("PUT /api/schedule", h.authenticated(h.putSchedule))
 

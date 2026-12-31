@@ -65,7 +65,7 @@ var (
 	ErrNoPlan         = errors.New("no stored sync plan")
 )
 
-// SyncNow computes a fresh plan, or joins the one already being computed; it returns ErrSyncInProgress while a write is running.
+// SyncNow computes a fresh plan, or joins the one already being computed; it returns ErrSyncInProgress while a write or a Mirror run is active.
 func (sy *syncer) SyncNow(ctx context.Context, userID int64, username string) (SyncPlan, error) {
 	plan, ok, err := sy.coordinator.compute(ctx, userID, func() (SyncPlan, error) {
 		return sy.runSync(sy.runCtx, userID, username, triggerManual)

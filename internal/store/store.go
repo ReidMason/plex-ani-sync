@@ -138,6 +138,11 @@ type ManualApply struct {
 	Failed  []byte
 }
 
+type MirrorPlan struct {
+	Plan   []byte
+	MadeAt time.Time
+}
+
 type TrackerStatus struct {
 	Username   string
 	Authorised bool
@@ -204,6 +209,10 @@ type Store interface {
 	RecordSyncPlanApplied(ctx context.Context, p AppliedSyncPlan) error
 	RecordManualApply(ctx context.Context, a ManualApply) error
 	DeleteSyncPlan(ctx context.Context, userID int64) error
+
+	// SaveMirrorPlan replaces the user's earlier plan.
+	SaveMirrorPlan(ctx context.Context, userID int64, p MirrorPlan) error
+	MirrorPlan(ctx context.Context, userID int64) (MirrorPlan, error)
 
 	UpsertTracker(ctx context.Context, userID int64, kind, username string) error
 	UpsertAuthorisedTracker(ctx context.Context, userID int64, kind, username string, tokenEncrypted []byte) error

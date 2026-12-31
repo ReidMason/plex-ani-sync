@@ -15,6 +15,11 @@ const pages = [
     description: "Build a plan of what would change on AniList, then choose which changes to sync.",
   },
   {
+    path: "/mirror",
+    title: "Mirror",
+    description: "See which episodes watched on one media source are still unplayed on the others.",
+  },
+  {
     path: "/mappings",
     title: "Mappings",
     description: "Shows in your anime libraries and how they map to AniList.",

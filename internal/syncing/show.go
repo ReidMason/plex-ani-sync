@@ -1,6 +1,7 @@
 package syncing
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
@@ -158,11 +159,16 @@ func (s show) unmappedReason() string {
 	if s.status != statusUnmapped {
 		return ""
 	}
-	if s.tvdbID <= 0 && s.tmdbID > 0 {
+	return cmp.Or(s.missingTVDBReason(), "No mappings found for TVDB ID "+strconv.FormatInt(s.tvdbID, 10))
+}
+
+func (s show) missingTVDBReason() string {
+	switch {
+	case s.tvdbID > 0:
+		return ""
+	case s.tmdbID > 0:
 		return "No TVDB ID found for TMDB ID " + strconv.FormatInt(s.tmdbID, 10)
-	}
-	if s.tvdbID <= 0 {
+	default:
 		return "No TVDB ID found for this show"
 	}
-	return "No mappings found for TVDB ID " + strconv.FormatInt(s.tvdbID, 10)
 }

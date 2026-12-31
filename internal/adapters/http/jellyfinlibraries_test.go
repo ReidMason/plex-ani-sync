@@ -85,12 +85,12 @@ func TestJellyfinShowsMatchTheRecordedLibrary(t *testing.T) {
 		Title:       "Frieren: Beyond Journey's End",
 		ExternalIDs: media.ExternalIDs{TVDB: "424536", TMDB: "209867", IMDB: "tt22248376"},
 		Seasons: []media.Season{
-			{Number: 0, Episodes: []media.Episode{{Number: 1, Title: "OO Magic Episode 1: The Magic of Saying What You Are Thinking"}}},
+			{Number: 0, Episodes: []media.Episode{{ItemIDs: []string{"00000000000000000000000000000009"}, Number: 1, Title: "OO Magic Episode 1: The Magic of Saying What You Are Thinking"}}},
 			{Number: 1, Episodes: []media.Episode{
-				{Number: 1, Title: "The Journey's End", Watched: true, LastWatchedAt: &playedAt},
-				{Number: 2, Title: "It Didn't Have to Be Magic..."},
-				{Number: 5, Title: twoInOne},
-				{Number: 6, Title: twoInOne},
+				{ItemIDs: []string{"0000000000000000000000000000000c"}, Number: 1, Title: "The Journey's End", Watched: true, LastWatchedAt: &playedAt},
+				{ItemIDs: []string{"0000000000000000000000000000000e"}, Number: 2, Title: "It Didn't Have to Be Magic..."},
+				{ItemIDs: []string{"0000000000000000000000000000000f"}, Number: 5, Title: twoInOne},
+				{ItemIDs: []string{"0000000000000000000000000000000f"}, Number: 6, Title: twoInOne},
 			}},
 		},
 	}}
@@ -106,8 +106,8 @@ func TestJellyfinCopiesOfAShowThatAreNotListedStillGetTheirIDs(t *testing.T) {
 
 	ids := media.ExternalIDs{TVDB: "424536"}
 	want := []media.Show{
-		{Title: "Frieren", ExternalIDs: ids, Seasons: []media.Season{{Number: 1, Episodes: []media.Episode{{Number: 1, Title: "Frieren S01E01"}}}}},
-		{Title: "Frieren", ExternalIDs: ids, Seasons: []media.Season{{Number: 2, Episodes: []media.Episode{{Number: 1, Title: "Frieren S02E01"}}}}},
+		{Title: "Frieren", ExternalIDs: ids, Seasons: []media.Season{{Number: 1, Episodes: []media.Episode{{ItemIDs: []string{"00000000000000000000000000000031"}, Number: 1, Title: "Frieren S01E01"}}}}},
+		{Title: "Frieren", ExternalIDs: ids, Seasons: []media.Season{{Number: 2, Episodes: []media.Episode{{ItemIDs: []string{"00000000000000000000000000000032"}, Number: 1, Title: "Frieren S02E01"}}}}},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, %v, want %+v", got, err, want)
