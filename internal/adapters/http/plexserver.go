@@ -31,13 +31,13 @@ func NewPlexServer() *PlexServer {
 }
 
 func (c *PlexServer) CheckAccess(ctx context.Context, clientID, serverURL, token string) error {
-	serverURL, err := plex.NormalizeServerURL(serverURL)
+	serverURL, err := media.NormalizeServerURL(serverURL)
 	if err != nil {
 		return err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, serverURL+"/library/sections", nil)
 	if err != nil {
-		return plex.ErrInvalidURL
+		return media.ErrInvalidURL
 	}
 	setPlexHeaders(req, clientID, token)
 	resp, err := c.http.Do(req)
@@ -253,13 +253,13 @@ func externalIDsOf(guids []struct {
 }
 
 func (s *Source) getJSON(ctx context.Context, conn media.Connection, path string, header http.Header, into any) error {
-	serverURL, err := plex.NormalizeServerURL(conn.URL)
+	serverURL, err := media.NormalizeServerURL(conn.URL)
 	if err != nil {
 		return err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, serverURL+path, nil)
 	if err != nil {
-		return plex.ErrInvalidURL
+		return media.ErrInvalidURL
 	}
 	setPlexHeaders(req, s.clientID, conn.Token)
 	for k, v := range header {

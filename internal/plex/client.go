@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/url"
 	"slices"
+
+	"github.com/ReidMason/plex-ani-sync/internal/media"
 )
 
 const ProductName = "Plex Ani Sync"
@@ -46,7 +48,7 @@ func AuthURL(clientID string, pin PIN) string {
 // SavedURL returns the normalised address of the Media Source that matches one of the server's Connections.
 func (s Server) SavedURL(saved map[string]int64) *string {
 	for _, uri := range slices.Concat(s.LocalConnections, s.RemoteConnections) {
-		if normalized, err := NormalizeServerURL(uri); err == nil {
+		if normalized, err := media.NormalizeServerURL(uri); err == nil {
 			if _, ok := saved[normalized]; ok {
 				return &normalized
 			}

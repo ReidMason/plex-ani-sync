@@ -89,7 +89,7 @@ func (h *handlers) addMediaSource(w http.ResponseWriter, r *http.Request, s stor
 	}
 	src, err := h.Plex.AddMediaSource(r.Context(), s.UserID, in.URL)
 	switch {
-	case errors.Is(err, plex.ErrInvalidURL):
+	case errors.Is(err, media.ErrInvalidURL):
 		writeError(w, http.StatusBadRequest, codeInvalidURL)
 	case errors.Is(err, plex.ErrUnreachable):
 		writeError(w, http.StatusBadGateway, codeUnreachable)

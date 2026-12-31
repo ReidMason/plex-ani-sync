@@ -230,9 +230,9 @@ func (s *Service) ListMediaSources(ctx context.Context, userID int64) ([]MediaSo
 	return out, nil
 }
 
-// AddMediaSource returns plex.ErrInvalidURL, ErrNotLinked, ErrAlreadyAdded or the plex access errors when the source cannot be added.
+// AddMediaSource returns media.ErrInvalidURL, ErrNotLinked, ErrAlreadyAdded or the plex access errors when the source cannot be added.
 func (s *Service) AddMediaSource(ctx context.Context, userID int64, rawURL string) (MediaSource, error) {
-	serverURL, err := plex.NormalizeServerURL(rawURL)
+	serverURL, err := media.NormalizeServerURL(rawURL)
 	if err != nil {
 		return MediaSource{}, err
 	}
