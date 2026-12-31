@@ -244,6 +244,34 @@ func TestMatchingWithinAWholeShow(t *testing.T) {
 			},
 			proposed: []string{"b", "c"},
 		},
+		"an episode is in doubt when it disagrees with the watched one it is linked to through another server": {
+			servers: [][]media.Season{
+				{episode("a", "1x1 tvdb=1 imdb=9", watched)},
+				{episode("b", "1x1 imdb=9 tmdb=4", unwatched)},
+				{episode("c", "1x1 tvdb=2 tmdb=4", unwatched)},
+			},
+			proposed: []string{"b"},
+			skipped:  []string{"3: 1x1|" + conflicting},
+		},
+		"an episode is in doubt when it disagrees with one several links away": {
+			servers: [][]media.Season{
+				{episode("d", "1x4 tvdb=2", unwatched)},
+				{episode("c", "1x3 tmdb=4 tvdb=2", unwatched)},
+				{episode("b", "1x2 imdb=9 tmdb=4", unwatched)},
+				{episode("a", "1x1 tvdb=1 imdb=9", watched)},
+			},
+			proposed: []string{"b"},
+			skipped:  []string{"2: 1x3|" + conflicting},
+		},
+		"a watched episode that agrees is enough when another link disagrees": {
+			servers: [][]media.Season{
+				{episode("a", "1x1 tvdb=1 imdb=9", watched)},
+				{episode("b", "1x1 imdb=9 tmdb=4", unwatched)},
+				{episode("c", "1x2 tvdb=2 tmdb=4", unwatched)},
+				{episode("d", "1x2 tvdb=2", watched)},
+			},
+			proposed: []string{"b", "c"},
+		},
 		"several episodes without a number are not copies of each other": {
 			servers: [][]media.Season{
 				{episode("a1", "1x? tvdb=1", watched), episode("a2", "1x?", watched)},

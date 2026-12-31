@@ -213,6 +213,11 @@ func (m matcher) judge(e *heldEpisode) verdict {
 			return verdict{doubt: reasonConflictingIDs}
 		}
 		if m.isMatch(e, c) {
+			// One that is only proposed was itself found through others, which can be another Episode than e.
+			if !c.played && m.isLinkedToAnother(e, c) {
+				out.doubt = reasonConflictingIDs
+				continue
+			}
 			out.isWatched = true
 			continue
 		}
@@ -226,6 +231,22 @@ func (m matcher) judge(e *heldEpisode) verdict {
 		return verdict{isWatched: true}
 	}
 	return out
+}
+
+func (m matcher) isLinkedToAnother(e, c *heldEpisode) bool {
+	linked := []*heldEpisode{c}
+	for next := 0; next < len(linked); next++ {
+		for _, other := range m.candidates(linked[next]) {
+			if other == e || !other.watched || slices.Contains(linked, other) || !m.isMatch(linked[next], other) {
+				continue
+			}
+			if isDisagreement(compareIDs(e, other)) {
+				return true
+			}
+			linked = append(linked, other)
+		}
+	}
+	return false
 }
 
 func (m matcher) doubtAtSamePosition(e, c *heldEpisode) string {
