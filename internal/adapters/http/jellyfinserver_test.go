@@ -8,11 +8,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	httpadapter "github.com/ReidMason/plex-ani-sync/internal/adapters/http"
 	"github.com/ReidMason/plex-ani-sync/internal/adapters/http/jellyfinservertest"
@@ -23,9 +26,10 @@ import (
 
 type jellyfinRecording struct {
 	Request struct {
-		Method string          `json:"method"`
-		Path   string          `json:"path"`
-		Body   json.RawMessage `json:"body"`
+		Method string            `json:"method"`
+		Path   string            `json:"path"`
+		Query  map[string]string `json:"query"`
+		Body   json.RawMessage   `json:"body"`
 	} `json:"request"`
 	Status      int             `json:"status"`
 	ContentType string          `json:"contentType"`
@@ -206,9 +210,32 @@ func TestJellyfinSignOutTreatsAnAlreadyRevokedTokenAsDone(t *testing.T) {
 	}
 }
 
+func mergeFields(into map[string]any, example any) {
+	fields, _ := example.(map[string]any)
+	for name, value := range fields {
+		merged, isObject := into[name].(map[string]any)
+		if !isObject {
+			into[name] = value
+			continue
+		}
+		mergeFields(merged, value)
+	}
+}
+
 // assertKnownFields fails for any field the recorded value lacks, so the fake can't offer something Jellyfin doesn't.
 func assertKnownFields(t *testing.T, path string, fake, recorded any) {
 	t.Helper()
+	if items, isList := fake.([]any); isList {
+		examples, _ := recorded.([]any)
+		known := map[string]any{}
+		for _, example := range examples {
+			mergeFields(known, example)
+		}
+		for i, item := range items {
+			assertKnownFields(t, path+"["+strconv.Itoa(i)+"]", item, known)
+		}
+		return
+	}
 	fields, isObject := fake.(map[string]any)
 	if !isObject {
 		if reflect.TypeOf(fake) != reflect.TypeOf(recorded) {
@@ -226,10 +253,25 @@ func assertKnownFields(t *testing.T, path string, fake, recorded any) {
 	}
 }
 
+func itemCount(body any) int {
+	fields, _ := body.(map[string]any)
+	items, _ := fields["Items"].([]any)
+	return len(items)
+}
+
 func TestTheFakeJellyfinAnswersLikeTheRecordings(t *testing.T) {
 	t.Parallel()
 	fake := jellyfinservertest.New(t)
 	fake.AddUser("test-user", "fake-password")
+	fake.AddLibrary(recordedLibrary, "tvshows", "Library 1")
+	fake.AddLibrary("2", "movies", "Library 2")
+	playedAt := map[string]time.Time{"test-user": time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
+	fake.AddEpisode(recordedLibrary, jellyfinservertest.Episode{Show: "Frieren", Season: 0, Number: 1, Title: "a"})
+	fake.AddEpisode(recordedLibrary, jellyfinservertest.Episode{Show: "Frieren", Season: 0, Number: 2, Title: "b", Virtual: true})
+	fake.AddEpisode(recordedLibrary, jellyfinservertest.Episode{Show: "Frieren", Season: 1, Number: 1, Title: "c", PlayedBy: playedAt})
+	fake.AddEpisode(recordedLibrary, jellyfinservertest.Episode{Show: "Frieren", Season: 1, Number: 2, Title: "d"})
+	fake.AddEpisode(recordedLibrary, jellyfinservertest.Episode{Show: "Frieren", Season: 1, Number: 5, NumberEnd: 6, Title: "e"})
+	fake.SetProviderIDs(recordedLibrary, "Frieren", map[string]string{"Tvdb": "424536", "Tmdb": "209867", "Imdb": "tt22248376"})
 	signIn, err := httpadapter.NewJellyfinServer("1.2.3").SignInWithPassword(context.Background(), fake.URL, "device-1", "test-user", "fake-password")
 	if err != nil {
 		t.Fatal(err)
@@ -238,10 +280,21 @@ func TestTheFakeJellyfinAnswersLikeTheRecordings(t *testing.T) {
 		{recording: "public_info"},
 		{recording: "sign_in_password"},
 		{recording: "sign_in_wrong_password"},
+		{recording: "libraries", token: signIn.Token},
+		{recording: "shows_1", token: signIn.Token},
+		{recording: "episodes_1", token: signIn.Token},
+		{recording: "revoked_token_libraries", token: "revoked"},
 		{recording: "sign_out", token: signIn.Token},
 	} {
 		rec := jellyfinRecordingOf(t, step.recording)
-		req, _ := http.NewRequest(rec.Request.Method, fake.URL+rec.Request.Path, bytes.NewReader(rec.Request.Body))
+		query := url.Values{}
+		for name, value := range rec.Request.Query {
+			query.Set(name, value)
+		}
+		if query.Has("userId") {
+			query.Set("userId", signIn.UserID)
+		}
+		req, _ := http.NewRequest(rec.Request.Method, fake.URL+rec.Request.Path+"?"+query.Encode(), bytes.NewReader(rec.Request.Body))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", `MediaBrowser Client="Test", Device="Test", DeviceId="device-2", Version="1", Token="`+step.token+`"`)
 		resp, err := http.DefaultClient.Do(req)
@@ -258,6 +311,9 @@ func TestTheFakeJellyfinAnswersLikeTheRecordings(t *testing.T) {
 			_ = json.Unmarshal(body, &got)
 			_ = json.Unmarshal(rec.Body, &want)
 			assertKnownFields(t, step.recording, got, want)
+			if a, b := itemCount(got), itemCount(want); a != b {
+				t.Errorf("%s: %d items, recorded %d", step.recording, a, b)
+			}
 		}
 	}
 }

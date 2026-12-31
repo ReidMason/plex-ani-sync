@@ -1,0 +1,221 @@
+package jellyfinservertest
+
+import (
+	"cmp"
+	"net/http"
+	"slices"
+	"strconv"
+	"time"
+)
+
+type library struct {
+	key, collectionType, name string
+	hidden, failing           bool
+	episodes                  []Episode
+	providerIDs               map[string]map[string]string
+}
+
+// Episode describes one episode of a show in a library. PlayedBy and StartedBy hold when each user last played it, by username; a zero time leaves the date out.
+type Episode struct {
+	Show                string
+	Season              int
+	Number              int
+	NumberEnd           int
+	WithoutSeason       bool
+	WithoutNumber       bool
+	Virtual             bool
+	Title               string
+	PlayedBy, StartedBy map[string]time.Time
+}
+
+// AddLibrary adds a library of the given Jellyfin collection type, such as "tvshows" or "movies". An empty type is left out, as for mixed content.
+func (s *Server) AddLibrary(key, collectionType, name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.libraries = append(s.libraries, &library{key: key, collectionType: collectionType, name: name, providerIDs: map[string]map[string]string{}})
+}
+
+func (s *Server) RemoveLibrary(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.libraries = slices.DeleteFunc(s.libraries, func(l *library) bool { return l.key == key })
+}
+
+// HideLibrary leaves a library off the home screen, so it is only listed on request.
+func (s *Server) HideLibrary(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.library(key).hidden = true
+}
+
+// FailLibrary answers 500 for one library's items while the server's other endpoints keep working.
+func (s *Server) FailLibrary(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.library(key).failing = true
+}
+
+func (s *Server) AddEpisode(libraryKey string, e Episode) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	l := s.library(libraryKey)
+	l.episodes = append(l.episodes, e)
+}
+
+// SetProviderIDs takes IDs by Jellyfin's provider names, such as "Tvdb".
+func (s *Server) SetProviderIDs(libraryKey, show string, ids map[string]string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.library(libraryKey).providerIDs[show] = ids
+}
+
+// RevokeTokens ends every sign-in, as removing the devices in Jellyfin does.
+func (s *Server) RevokeTokens() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	clear(s.sessions)
+}
+
+// Garble answers every request with 200 and JSON that isn't Jellyfin's, as a proxy in front of a broken server can.
+func (s *Server) Garble() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.garbled = true
+}
+
+// LoseEpisodes reports every episode in the totals but leaves the last one out.
+func (s *Server) LoseEpisodes() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.losing = true
+}
+
+func (s *Server) library(key string) *library {
+	for _, l := range s.libraries {
+		if l.key == key {
+			return l
+		}
+	}
+	return nil
+}
+
+func (s *Server) asUser(next func(w http.ResponseWriter, r *http.Request, username string)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		session, ok := s.sessions[authorizationOf(r)["Token"]]
+		if !ok {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if r.URL.Query().Get("userId") != session.UserID {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		for name, u := range s.users {
+			if u.id == session.UserID {
+				next(w, r, name)
+				return
+			}
+		}
+	}
+}
+
+func writeItems(w http.ResponseWriter, items []map[string]any, total, start int) {
+	writeJSON(w, map[string]any{"Items": items, "TotalRecordCount": total, "StartIndex": start})
+}
+
+func (s *Server) userViews(w http.ResponseWriter, r *http.Request, _ string) {
+	items := []map[string]any{}
+	for _, l := range s.libraries {
+		if l.hidden && r.URL.Query().Get("includeHidden") != "true" {
+			continue
+		}
+		item := map[string]any{"Id": l.key, "Name": l.name, "Type": "CollectionFolder", "IsFolder": true, "LocationType": "FileSystem"}
+		if l.collectionType != "" {
+			item["CollectionType"] = l.collectionType
+		}
+		items = append(items, item)
+	}
+	writeItems(w, items, len(items), 0)
+}
+
+func (s *Server) items(w http.ResponseWriter, r *http.Request, username string) {
+	q := r.URL.Query()
+	l := s.library(q.Get("parentId"))
+	switch {
+	case l == nil:
+		http.Error(w, "Error processing request.", http.StatusBadRequest)
+		return
+	case l.failing:
+		http.Error(w, "Error processing request.", http.StatusInternalServerError)
+		return
+	}
+	var items []map[string]any
+	switch q.Get("includeItemTypes") {
+	case "Series":
+		items = l.seriesItems()
+	case "Episode":
+		items = l.episodeItems(username, q.Get("isMissing") == "false")
+	}
+	start, _ := strconv.Atoi(q.Get("startIndex"))
+	limit, err := strconv.Atoi(q.Get("limit"))
+	if err != nil {
+		limit = len(items)
+	}
+	total := len(items)
+	if s.losing && total > 0 {
+		items = items[:total-1]
+	}
+	start = min(start, len(items))
+	writeItems(w, append([]map[string]any{}, items[start:min(start+limit, len(items))]...), total, start)
+}
+
+func (l *library) seriesItems() []map[string]any {
+	var items []map[string]any
+	seen := map[string]bool{}
+	for _, e := range l.episodes {
+		if seen[e.Show] {
+			continue
+		}
+		seen[e.Show] = true
+		ids := map[string]string{}
+		for name, id := range l.providerIDs[e.Show] {
+			ids[name] = id
+		}
+		items = append(items, map[string]any{"Id": "series-" + e.Show, "Name": e.Show, "Type": "Series", "ProviderIds": ids, "LocationType": "FileSystem"})
+	}
+	return items
+}
+
+func (l *library) episodeItems(username string, withoutVirtual bool) []map[string]any {
+	var items []map[string]any
+	for i, e := range l.episodes {
+		if e.Virtual && withoutVirtual {
+			continue
+		}
+		playedAt, played := e.PlayedBy[username]
+		userData := map[string]any{"Played": played}
+		if at := cmp.Or(playedAt, e.StartedBy[username]); !at.IsZero() {
+			userData["LastPlayedDate"] = at.UTC().Format("2006-01-02T15:04:05.0000000Z")
+		}
+		item := map[string]any{
+			"Id": l.key + "-episode-" + strconv.Itoa(i), "Name": e.Title, "Type": "Episode", "UserData": userData,
+			"SeriesId": "series-" + e.Show, "SeriesName": e.Show, "LocationType": "FileSystem",
+		}
+		if e.Virtual {
+			item["LocationType"] = "Virtual"
+		}
+		if !e.WithoutSeason {
+			item["ParentIndexNumber"] = e.Season
+		}
+		if !e.WithoutNumber {
+			item["IndexNumber"] = e.Number
+		}
+		if e.NumberEnd != 0 {
+			item["IndexNumberEnd"] = e.NumberEnd
+		}
+		items = append(items, item)
+	}
+	return items
+}

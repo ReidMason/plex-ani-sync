@@ -25,6 +25,9 @@ type Server struct {
 	sessions        map[string]Session
 	issued          []string
 	requests        []Request
+	garbled         bool
+	losing          bool
+	libraries       []*library
 }
 
 type user struct{ id, password string }
@@ -54,6 +57,8 @@ func NewAt(t *testing.T, subPath string) *Server {
 	mux.HandleFunc("GET /System/Info/Public", s.publicInfo)
 	mux.HandleFunc("POST /Users/AuthenticateByName", s.signIn)
 	mux.HandleFunc("POST /Sessions/Logout", s.signOut)
+	mux.HandleFunc("GET /UserViews", s.asUser(s.userViews))
+	mux.HandleFunc("GET /Items", s.asUser(s.items))
 	srv := httptest.NewServer(s.record(http.StripPrefix(subPath, mux)))
 	t.Cleanup(srv.Close)
 	s.URL = srv.URL + subPath
@@ -116,10 +121,14 @@ func (s *Server) record(next http.Handler) http.Handler {
 		r.Body = io.NopCloser(bytes.NewReader(body))
 		s.mu.Lock()
 		s.requests = append(s.requests, Request{Method: r.Method, URL: r.URL.String(), Header: r.Header.Clone(), Body: string(body)})
-		down := s.down
+		down, garbled := s.down, s.garbled
 		s.mu.Unlock()
 		if down {
 			panic(http.ErrAbortHandler)
+		}
+		if garbled {
+			writeJSON(w, map[string]any{})
+			return
 		}
 		next.ServeHTTP(w, r)
 	})

@@ -4,6 +4,9 @@ package jellyfin
 import (
 	"context"
 	"errors"
+	"fmt"
+
+	"github.com/ReidMason/plex-ani-sync/internal/media"
 )
 
 var (
@@ -11,6 +14,8 @@ var (
 	ErrSetupUnfinished    = errors.New("jellyfin server setup is unfinished")
 	ErrUnsupportedVersion = errors.New("jellyfin server is older than 12.0")
 	ErrWrongCredentials   = errors.New("jellyfin rejected the username or password")
+	// ErrSignInRejected is a media.ErrNoAccess that only signing in again can fix.
+	ErrSignInRejected = fmt.Errorf("jellyfin rejected the sign-in: %w", media.ErrNoAccess)
 )
 
 // SignIn is a Jellyfin user's access to one server, tied to the device ID it was made with.
@@ -28,4 +33,8 @@ type Client interface {
 	SignInWithPassword(ctx context.Context, serverURL, deviceID, username, password string) (SignIn, error)
 	// SignOut revokes the sign-in's token, and succeeds when the server has already revoked it.
 	SignOut(ctx context.Context, serverURL string, s SignIn) error
+	// Libraries returns only libraries of TV shows. It returns ErrSignInRejected when the sign-in no longer works, or media.ErrNoAccess when the server refuses the user.
+	Libraries(ctx context.Context, serverURL string, s SignIn) ([]media.Library, error)
+	// Shows returns every Episode that has a file, with the signed-in user's watched state. It includes specials, and fails like Libraries.
+	Shows(ctx context.Context, serverURL string, s SignIn, libraryKey string) ([]media.Show, error)
 }
