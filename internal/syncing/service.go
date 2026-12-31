@@ -11,14 +11,14 @@ import (
 	"github.com/ReidMason/plex-ani-sync/internal/anilist"
 	"github.com/ReidMason/plex-ani-sync/internal/cache"
 	"github.com/ReidMason/plex-ani-sync/internal/mappings"
-	"github.com/ReidMason/plex-ani-sync/internal/plexaccount"
+	"github.com/ReidMason/plex-ani-sync/internal/mediasource"
 	"github.com/ReidMason/plex-ani-sync/internal/store"
 	"github.com/ReidMason/plex-ani-sync/internal/trackers"
 )
 
 type Options struct {
 	Store          store.Store
-	Plex           *plexaccount.Service
+	MediaSources   *mediasource.Service
 	Trackers       *trackers.Service
 	AniListClient  *anilist.Client
 	Datasets       mappings.DatasetSource
@@ -99,7 +99,7 @@ func New(ctx context.Context, o Options) (*Service, error) {
 	coordinator := newRunCoordinator()
 	activity := newActivityPublisher(o.Clock.Now)
 	runCtx, stopRuns := context.WithCancel(ctx)
-	sy := &syncer{plex: o.Plex, trackers: o.Trackers, aniListMetadata: metadata, aniListClient: o.AniListClient, lists: lists, shows: shows, store: shared, datasets: datasets, coordinator: coordinator, activity: activity, runCtx: runCtx, db: o.Store, logger: o.Logger, now: o.Clock.Now}
+	sy := &syncer{mediaSources: o.MediaSources, trackers: o.Trackers, aniListMetadata: metadata, aniListClient: o.AniListClient, lists: lists, shows: shows, store: shared, datasets: datasets, coordinator: coordinator, activity: activity, runCtx: runCtx, db: o.Store, logger: o.Logger, now: o.Clock.Now}
 	sc := &schedule{sync: sy, trackers: o.Trackers, scheduler: &scheduler{loc: o.ScheduleLocation}, coordinator: coordinator, activity: activity, lists: lists, db: o.Store, logger: o.Logger, now: o.Clock.Now}
 
 	stops.add(sc.scheduler.runs.Wait)

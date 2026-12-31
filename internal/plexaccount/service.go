@@ -1,4 +1,4 @@
-// Package plexaccount links a user's Plex Account and manages their Media Sources, Libraries and server discovery.
+// Package plexaccount links a User's Plex Account and discovers the Plex servers it can access.
 package plexaccount
 
 import (
@@ -7,13 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 
-	"github.com/ReidMason/plex-ani-sync/internal/media"
 	"github.com/ReidMason/plex-ani-sync/internal/plex"
 	"github.com/ReidMason/plex-ani-sync/internal/secretbox"
 	"github.com/ReidMason/plex-ani-sync/internal/store"
@@ -24,14 +22,8 @@ const (
 	probeTimeout            = 2 * time.Second
 )
 
-type Kind string
-
-const KindPlex Kind = "plex"
-
 var (
 	ErrNotLinked      = errors.New("plex account not linked")
-	ErrAlreadyAdded   = errors.New("media source already added")
-	ErrUnknownLibrary = errors.New("unknown library")
 	ErrUnusableSignIn = errors.New("stored plex sign-in unusable")
 )
 
@@ -44,7 +36,6 @@ type Options struct {
 	Version     string
 	Client      plex.Client
 	Server      plex.ServerClient
-	Sources     map[Kind]media.Source
 	ClientID    string
 	Box         *secretbox.Box
 	Store       store.Store
@@ -58,7 +49,6 @@ type Service struct {
 	usernames *usernameCache
 	client    plex.Client
 	server    plex.ServerClient
-	sources   map[Kind]media.Source
 	clientID  string
 	box       *secretbox.Box
 	db        store.Store
@@ -71,7 +61,6 @@ func New(o Options) *Service {
 		usernames: newUsernameCache(o.Now, cmp.Or(o.UsernameTTL, DefaultUsernameTTL)),
 		client:    o.Client,
 		server:    o.Server,
-		sources:   o.Sources,
 		clientID:  o.ClientID,
 		box:       o.Box,
 		db:        o.Store,
@@ -182,6 +171,11 @@ func (s *Service) lookUpUsername(ctx context.Context, userID int64, tokenEncrypt
 	return username, false
 }
 
+// NeedsSignIn reports whether the user has to sign in to Plex again, trusting a recent answer from plex.tv.
+func (s *Service) NeedsSignIn(ctx context.Context, userID int64) (bool, error) {
+	return s.needsSignIn(ctx, userID, s.refreshUsername)
+}
+
 // RecheckSignIn asks plex.tv whether the user has to sign in to Plex again. An unanswered check reports false.
 func (s *Service) RecheckSignIn(ctx context.Context, userID int64) (needsSignIn bool, err error) {
 	return s.needsSignIn(ctx, userID, s.lookUpUsername)
@@ -197,60 +191,6 @@ func (s *Service) needsSignIn(ctx context.Context, userID int64, lookUp func(con
 	}
 	_, needsSignIn := lookUp(ctx, userID, tokenEncrypted)
 	return needsSignIn, nil
-}
-
-type MediaSource struct {
-	ID          int64  `json:"id"`
-	URL         string `json:"url"`
-	Kind        Kind   `json:"kind"`
-	NeedsSignIn bool   `json:"needsSignIn"`
-}
-
-func (s *Service) RemoveMediaSource(ctx context.Context, id, userID int64) (deleted bool, err error) {
-	return s.db.DeleteMediaSource(ctx, id, userID)
-}
-
-func (s *Service) ListMediaSources(ctx context.Context, userID int64) ([]MediaSource, error) {
-	rows, err := s.db.ListMediaSources(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]MediaSource, 0, len(rows))
-	if len(rows) == 0 {
-		return out, nil
-	}
-	plexNeedsSignIn, err := s.needsSignIn(ctx, userID, s.refreshUsername)
-	if err != nil {
-		return nil, err
-	}
-	for _, row := range rows {
-		kind := Kind(row.Kind)
-		out = append(out, MediaSource{ID: row.ID, URL: row.URL, Kind: kind, NeedsSignIn: kind == KindPlex && plexNeedsSignIn})
-	}
-	return out, nil
-}
-
-// AddMediaSource returns plex.ErrInvalidURL, ErrNotLinked, ErrAlreadyAdded or the plex access errors when the source cannot be added.
-func (s *Service) AddMediaSource(ctx context.Context, userID int64, rawURL string) (MediaSource, error) {
-	serverURL, err := plex.NormalizeServerURL(rawURL)
-	if err != nil {
-		return MediaSource{}, err
-	}
-	token, err := s.AccountToken(ctx, userID)
-	if err != nil {
-		return MediaSource{}, err
-	}
-	if err := s.server.CheckAccess(ctx, s.clientID, serverURL, token); err != nil {
-		return MediaSource{}, err
-	}
-	row, err := s.db.InsertMediaSource(ctx, userID, serverURL, string(KindPlex))
-	if errors.Is(err, store.ErrNotFound) {
-		return MediaSource{}, ErrAlreadyAdded
-	}
-	if err != nil {
-		return MediaSource{}, err
-	}
-	return MediaSource{ID: row.ID, URL: row.URL, Kind: Kind(row.Kind)}, nil
 }
 
 // AccountToken returns ErrNotLinked without a Plex Account and ErrUnusableSignIn when its stored credential can't be opened.
@@ -269,74 +209,13 @@ func (s *Service) AccountToken(ctx context.Context, userID int64) (string, error
 	return string(token), nil
 }
 
-type Library struct {
-	Key      string `json:"key"`
-	Title    string `json:"title"`
-	Selected bool   `json:"selected"`
-}
-
-// ListLibraries returns store.ErrNotFound when the Media Source is not the user's.
-func (s *Service) ListLibraries(ctx context.Context, userID, sourceID int64) ([]Library, error) {
-	src, libs, err := s.loadLibraries(ctx, userID, sourceID)
-	if err != nil {
-		return nil, err
-	}
-	keys, err := s.db.ListAnimeLibraryKeys(ctx, src.ID)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]Library, 0, len(libs))
-	for _, l := range libs {
-		out = append(out, Library{Key: l.Key, Title: l.Title, Selected: slices.Contains(keys, l.Key)})
-	}
-	return out, nil
-}
-
-// SelectAnimeLibraries returns store.ErrNotFound when the Media Source is not the user's and ErrUnknownLibrary for a key the server lacks.
-func (s *Service) SelectAnimeLibraries(ctx context.Context, userID, sourceID int64, keys []string) error {
-	src, libs, err := s.loadLibraries(ctx, userID, sourceID)
+// CheckServerAccess returns the AccountToken errors, or the plex access errors when the user's Plex Account can't use the server.
+func (s *Service) CheckServerAccess(ctx context.Context, userID int64, serverURL string) error {
+	token, err := s.AccountToken(ctx, userID)
 	if err != nil {
 		return err
 	}
-	for _, k := range keys {
-		if !slices.ContainsFunc(libs, func(l media.Library) bool { return l.Key == k }) {
-			return ErrUnknownLibrary
-		}
-	}
-	return s.db.InTx(ctx, func(tx store.Store) error {
-		if err := tx.ClearAnimeLibraries(ctx, src.ID); err != nil {
-			return err
-		}
-		return tx.AddAnimeLibraries(ctx, src.ID, slices.Compact(slices.Sorted(slices.Values(keys))))
-	})
-}
-
-func (s *Service) loadLibraries(ctx context.Context, userID, sourceID int64) (store.MediaSource, []media.Library, error) {
-	src, err := s.db.MediaSource(ctx, sourceID, userID)
-	if err != nil {
-		return src, nil, err
-	}
-	token, err := s.AccountToken(ctx, userID)
-	if err != nil {
-		return src, nil, err
-	}
-	libs, err := s.LibrariesOf(ctx, src.Kind, media.Connection{URL: src.URL, Token: token})
-	if err != nil {
-		return src, nil, err
-	}
-	return src, libs, nil
-}
-
-func (s *Service) LibrariesOf(ctx context.Context, kind string, c media.Connection) ([]media.Library, error) {
-	source, ok := s.sources[Kind(kind)]
-	if !ok {
-		return nil, fmt.Errorf("no media source for kind %q", kind)
-	}
-	return source.Libraries(ctx, c)
-}
-
-func (s *Service) Shows(ctx context.Context, kind string, c media.Connection, libraryKey string) ([]media.Show, error) {
-	return s.sources[Kind(kind)].Shows(ctx, c, libraryKey)
+	return s.server.CheckAccess(ctx, s.clientID, serverURL, token)
 }
 
 type Connection struct {

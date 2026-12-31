@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ReidMason/plex-ani-sync/internal/auth"
+	"github.com/ReidMason/plex-ani-sync/internal/mediasource"
 	"github.com/ReidMason/plex-ani-sync/internal/plexaccount"
 	"github.com/ReidMason/plex-ani-sync/internal/store"
 	"github.com/ReidMason/plex-ani-sync/internal/syncing"
@@ -25,13 +26,14 @@ type Pinger interface {
 }
 
 type Deps struct {
-	Auth     *auth.Service
-	Plex     *plexaccount.Service
-	Trackers *trackers.Service
-	Sync     *syncing.Service
-	Database Pinger
-	Assets   fs.FS
-	Logger   *slog.Logger
+	Auth         *auth.Service
+	Plex         *plexaccount.Service
+	MediaSources *mediasource.Service
+	Trackers     *trackers.Service
+	Sync         *syncing.Service
+	Database     Pinger
+	Assets       fs.FS
+	Logger       *slog.Logger
 }
 
 type handlers struct {

@@ -20,6 +20,7 @@ import (
 	"github.com/ReidMason/plex-ani-sync/internal/config"
 	"github.com/ReidMason/plex-ani-sync/internal/mappings"
 	"github.com/ReidMason/plex-ani-sync/internal/media"
+	"github.com/ReidMason/plex-ani-sync/internal/mediasource"
 	"github.com/ReidMason/plex-ani-sync/internal/plexaccount"
 	"github.com/ReidMason/plex-ani-sync/internal/secretbox"
 	"github.com/ReidMason/plex-ani-sync/internal/syncing"
@@ -124,13 +125,17 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 		Version:     cfg.Version,
 		Client:      httpadapter.NewPlexTV(cfg.ExternalURLs.PlexTV),
 		Server:      plexServer,
-		Sources:     map[plexaccount.Kind]media.Source{plexaccount.KindPlex: plexServer.Source(clientID)},
 		ClientID:    clientID,
 		Box:         box,
 		Store:       db,
 		Logger:      cfg.Logger,
 		Now:         cfg.Clock.Now,
 		UsernameTTL: cfg.UsernameTTL,
+	})
+	mediaSourceService := mediasource.New(mediasource.Options{
+		PlexAccount: plexService,
+		Readers:     map[mediasource.Kind]media.Source{mediasource.KindPlex: plexServer.Source(clientID)},
+		Store:       db,
 	})
 	trackerOptions := trackers.Options{Client: aniListClient, Box: box, Store: db, Logger: cfg.Logger, Now: cfg.Clock.Now}
 	if cfg.Env.AniListAuthorisationAvailable() {
@@ -141,7 +146,7 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 
 	syncService, err := syncing.New(ctx, syncing.Options{
 		Store:                  db,
-		Plex:                   plexService,
+		MediaSources:           mediaSourceService,
 		Trackers:               trackerService,
 		AniListClient:          aniListClient,
 		Datasets:               httpadapter.NewDatasets(cfg.ExternalURLs.Fribb, cfg.ExternalURLs.AnimeLists),
@@ -159,13 +164,14 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 		return nil, nil, err
 	}
 	handler := httpadapter.NewHandler(httpadapter.Deps{
-		Auth:     auth.New(provider, db, cfg.Clock.Now, cfg.Logger),
-		Plex:     plexService,
-		Trackers: trackerService,
-		Sync:     syncService,
-		Database: db,
-		Assets:   cfg.Assets,
-		Logger:   cfg.Logger,
+		Auth:         auth.New(provider, db, cfg.Clock.Now, cfg.Logger),
+		Plex:         plexService,
+		MediaSources: mediaSourceService,
+		Trackers:     trackerService,
+		Sync:         syncService,
+		Database:     db,
+		Assets:       cfg.Assets,
+		Logger:       cfg.Logger,
 	})
 	opened = true
 	return handler, func() {

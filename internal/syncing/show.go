@@ -8,6 +8,7 @@ import (
 
 	"github.com/ReidMason/plex-ani-sync/internal/anilist"
 	"github.com/ReidMason/plex-ani-sync/internal/media"
+	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
 
 type mappingStatus string
@@ -36,14 +37,8 @@ type uncovered struct {
 	episodes []int
 }
 
-type mediaSource struct {
-	id   int64
-	url  string
-	kind string
-}
-
 type show struct {
-	sources     []mediaSource
+	sources     []store.MediaSource
 	title       string
 	status      mappingStatus
 	reason      string
@@ -55,8 +50,8 @@ type show struct {
 	uncovered   []uncovered
 }
 
-func newShow(source mediaSource, m media.Show) show {
-	out := show{sources: []mediaSource{source}, title: m.Title, status: statusUnmapped, externalIDs: m.ExternalIDs}
+func newShow(source store.MediaSource, m media.Show) show {
+	out := show{sources: []store.MediaSource{source}, title: m.Title, status: statusUnmapped, externalIDs: m.ExternalIDs}
 	out.tvdbID, _ = strconv.ParseInt(m.ExternalIDs.TVDB, 10, 64)
 	out.tmdbID, _ = strconv.ParseInt(m.ExternalIDs.TMDB, 10, 64)
 	for _, season := range m.Seasons {

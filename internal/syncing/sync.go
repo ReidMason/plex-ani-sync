@@ -10,7 +10,7 @@ import (
 
 	"github.com/ReidMason/plex-ani-sync/internal/anilist"
 	"github.com/ReidMason/plex-ani-sync/internal/cache"
-	"github.com/ReidMason/plex-ani-sync/internal/plexaccount"
+	"github.com/ReidMason/plex-ani-sync/internal/mediasource"
 	"github.com/ReidMason/plex-ani-sync/internal/store"
 	"github.com/ReidMason/plex-ani-sync/internal/trackers"
 )
@@ -44,7 +44,7 @@ type MediaError struct{ error }
 func (e MediaError) Unwrap() error { return e.error }
 
 type syncer struct {
-	plex            *plexaccount.Service
+	mediaSources    *mediasource.Service
 	trackers        *trackers.Service
 	aniListMetadata *aniListCache
 	aniListClient   *anilist.Client

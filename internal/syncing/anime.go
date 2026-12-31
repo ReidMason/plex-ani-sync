@@ -9,6 +9,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/ReidMason/plex-ani-sync/internal/media"
+	"github.com/ReidMason/plex-ani-sync/internal/mediasource"
 	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
 
@@ -46,8 +47,8 @@ type mediaSourceJSON struct {
 	Kind string `json:"kind"`
 }
 
-func (m mediaSource) toJSON() mediaSourceJSON {
-	return mediaSourceJSON{ID: m.id, URL: m.url, Kind: m.kind}
+func toMediaSourceJSON(m store.MediaSource) mediaSourceJSON {
+	return mediaSourceJSON{ID: m.ID, URL: m.URL, Kind: m.Kind}
 }
 
 type ShowView struct {
@@ -80,7 +81,7 @@ func (s show) toJSON() ShowView {
 		ExternalIDs: map[string]string{}, Mappings: []mappingJSON{}, Seasons: []seasonJSON{}, Uncovered: []uncoveredJSON{},
 	}
 	for _, source := range s.sources {
-		out.MediaSources = append(out.MediaSources, source.toJSON())
+		out.MediaSources = append(out.MediaSources, toMediaSourceJSON(source))
 	}
 	for key, id := range map[string]string{"tvdb": s.externalIDs.TVDB, "tmdb": s.externalIDs.TMDB, "imdb": s.externalIDs.IMDB} {
 		if id != "" {
@@ -159,7 +160,7 @@ func (sy *syncer) readSources(ctx context.Context, userID int64, selections []se
 	for i, read := range reads {
 		source := selections[i].source
 		if read.unavailableCause != nil {
-			sy.logger.Warn("media source unavailable", "user_id", userID, "media_source_id", source.id, "error", read.unavailableCause)
+			sy.logger.Warn("media source unavailable", "user_id", userID, "media_source_id", source.ID, "error", read.unavailableCause)
 			unavailable = append(unavailable, unavailableSource{source: source, cause: read.unavailableCause})
 			continue
 		}
@@ -182,14 +183,14 @@ type sourceRead struct {
 }
 
 func (sy *syncer) readSource(ctx context.Context, userID int64, sel selection) (sourceRead, error) {
-	token, err := sy.plex.AccountToken(ctx, userID)
-	if lacksUsableSignIn(err) {
+	opened, err := sy.mediaSources.Open(ctx, userID, sel.source)
+	if lacksUsableSignIn(err) || isUnknownKind(err) {
 		return sourceRead{unavailableCause: err}, nil
 	}
 	if err != nil {
 		return sourceRead{}, err
 	}
-	shows, err := sy.listShows(ctx, sel, token)
+	shows, err := sy.listShows(ctx, sel, opened)
 	// Adapters report a cancelled request as unreachable.
 	if ctx.Err() != nil {
 		return sourceRead{}, ctx.Err()
@@ -198,15 +199,15 @@ func (sy *syncer) readSource(ctx context.Context, userID int64, sel selection) (
 }
 
 type selection struct {
-	source mediaSource
+	source store.MediaSource
 	keys   []string
 }
 
 func groupSelections(rows []store.AnimeLibrary) []selection {
 	var out []selection
 	for _, row := range rows {
-		if n := len(out); n == 0 || out[n-1].source.id != row.MediaSourceID {
-			out = append(out, selection{source: mediaSource{id: row.MediaSourceID, url: row.URL, kind: row.Kind}})
+		if n := len(out); n == 0 || out[n-1].source.ID != row.MediaSourceID {
+			out = append(out, selection{source: store.MediaSource{ID: row.MediaSourceID, URL: row.URL, Kind: row.Kind}})
 		}
 		last := &out[len(out)-1]
 		last.keys = append(last.keys, row.LibraryKey)
@@ -215,9 +216,8 @@ func groupSelections(rows []store.AnimeLibrary) []selection {
 }
 
 // Selected libraries that no longer exist on the server are skipped.
-func (sy *syncer) listShows(ctx context.Context, sel selection, token string) ([]media.Show, error) {
-	conn := media.Connection{URL: sel.source.url, Token: token}
-	existing, err := sy.plex.LibrariesOf(ctx, sel.source.kind, conn)
+func (sy *syncer) listShows(ctx context.Context, sel selection, opened mediasource.OpenSource) ([]media.Show, error) {
+	existing, err := opened.Libraries(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -228,8 +228,8 @@ func (sy *syncer) listShows(ctx context.Context, sel selection, token string) ([
 	g, gctx := errgroup.WithContext(ctx)
 	for i, key := range keys {
 		g.Go(func() (err error) {
-			perLibrary[i], err = sy.shows.get(gctx, showsKey(sel.source.id, key), func() ([]media.Show, error) {
-				return sy.plex.Shows(gctx, sel.source.kind, conn, key)
+			perLibrary[i], err = sy.shows.get(gctx, showsKey(sel.source.ID, key), func() ([]media.Show, error) {
+				return opened.Shows(gctx, key)
 			})
 			return err
 		})
