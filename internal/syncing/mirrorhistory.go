@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/ReidMason/plex-ani-sync/internal/mirror"
+	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
 
 type mirroredOnJSON struct {
@@ -14,13 +15,13 @@ type mirroredOnJSON struct {
 
 // MirrorRecord has a Failure unless its Outcome is succeeded. Its Media Source may have been removed since.
 type MirrorRecord struct {
-	ID          int64             `json:"id"`
-	AttemptedAt time.Time         `json:"attemptedAt"`
-	ShowTitle   string            `json:"showTitle"`
-	Episode     mirror.EpisodeRef `json:"episode"`
-	MediaSource mirroredOnJSON    `json:"mediaSource"`
-	Outcome     string            `json:"outcome"`
-	Failure     string            `json:"failure,omitempty"`
+	ID          int64               `json:"id"`
+	AttemptedAt time.Time           `json:"attemptedAt"`
+	ShowTitle   string              `json:"showTitle"`
+	Episode     mirror.EpisodeRef   `json:"episode"`
+	MediaSource mirroredOnJSON      `json:"mediaSource"`
+	Outcome     store.MirrorOutcome `json:"outcome"`
+	Failure     string              `json:"failure,omitempty"`
 }
 
 // MirrorRecords returns the newest first.

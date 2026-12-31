@@ -172,8 +172,17 @@ type MirroredEpisode struct {
 	IMDBID     string
 }
 
+type MirrorOutcome string
+
+const (
+	MirrorSucceeded MirrorOutcome = "succeeded"
+	MirrorFailed    MirrorOutcome = "failed"
+	// MirrorUnconfirmed means the item may or may not have been marked.
+	MirrorUnconfirmed MirrorOutcome = "unconfirmed"
+)
+
 type MirrorResult struct {
-	Outcome string
+	Outcome MirrorOutcome
 	// Failure is empty when the item was marked.
 	Failure string
 	// ShownPlayedAt is the play date the server gave afterwards.

@@ -22,10 +22,6 @@ const (
 	// Each unanswered write can take several seconds, and a plan can hold thousands.
 	maxUnansweredMarks = 3
 
-	mirrorSucceeded   = "succeeded"
-	mirrorFailed      = "failed"
-	mirrorUnconfirmed = "unconfirmed"
-
 	failureUnreadable    = "Not tried, because this server could not be read"
 	failureUnchecked     = "Not tried, because a server it may have been watched on could not be read"
 	failureStopped       = "Not tried, because the server stopped answering"
@@ -392,10 +388,10 @@ func (w *serverWrites) record(ctx context.Context, copies []*approvedCopy) ([]in
 
 func (w *serverWrites) markOnce(ctx context.Context, recordID int64, c *approvedCopy, mayBeMarked bool) error {
 	shownAt, err := w.markUnlessMarked(ctx, c, mayBeMarked)
-	result := store.MirrorResult{Outcome: mirrorSucceeded, ShownPlayedAt: shownAt}
+	result := store.MirrorResult{Outcome: store.MirrorSucceeded, ShownPlayedAt: shownAt}
 	if err != nil {
 		w.logger.Warn("mirror write failed", "user_id", w.userID, "media_source_id", w.source.ID, "item_id", c.itemID, "error", err)
-		result.Outcome, result.Failure = describeMarkFailure(err)
+		result = resultOfFailedMark(err)
 	}
 	c.failure = result.Failure
 	if err == nil {
@@ -485,22 +481,23 @@ func (w *serverWrites) recordOf(c *approvedCopy) store.MirrorRecord {
 		Episode: store.MirroredEpisode{
 			ShowTVDBID: c.item.TVDBID, Season: c.item.Season, Number: c.item.Number, LastNumber: c.item.LastNumber, TVDBID: ids.TVDB, TMDBID: ids.TMDB, IMDBID: ids.IMDB,
 		},
-		Result: store.MirrorResult{Outcome: mirrorUnconfirmed, Failure: failureUnconfirmed},
+		Result: store.MirrorResult{Outcome: store.MirrorUnconfirmed, Failure: failureUnconfirmed},
 	}
 }
 
-func describeMarkFailure(err error) (outcome, failure string) {
+func resultOfFailedMark(err error) store.MirrorResult {
+	failure := failureServerError
 	switch {
 	case errors.Is(err, media.ErrUnconfirmed):
-		return mirrorUnconfirmed, failureUnconfirmed
+		return store.MirrorResult{Outcome: store.MirrorUnconfirmed, Failure: failureUnconfirmed}
 	case lacksUsableSignIn(err):
-		return mirrorFailed, failureSignIn
+		failure = failureSignIn
 	case errors.Is(err, media.ErrNoAccess):
-		return mirrorFailed, failureNoAccess
+		failure = failureNoAccess
 	case errors.Is(err, media.ErrItemGone):
-		return mirrorFailed, failureItemGone
+		failure = failureItemGone
 	}
-	return mirrorFailed, failureServerError
+	return store.MirrorResult{Outcome: store.MirrorFailed, Failure: failure}
 }
 
 func (sy *syncer) settle(ctx context.Context, userID int64, plan MirrorPlan, approved []*approvedChange, unavailable []unavailableSource) (MirrorApplied, error) {

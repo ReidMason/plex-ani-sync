@@ -423,13 +423,13 @@ func (s *Store) InsertMirrorRecord(ctx context.Context, r store.MirrorRecord) (i
 		UserID: r.UserID, AttemptedAt: ts(r.AttemptedAt), MediaSourceUrl: r.MediaSourceURL, MediaSourceKind: r.MediaSourceKind, ItemID: r.ItemID,
 		ShowTvdbID: e.ShowTVDBID, ShowTitle: r.ShowTitle, Season: int32(e.Season), EpisodeNumber: int4(e.Number), LastEpisodeNumber: int4(e.LastNumber),
 		EpisodeTitle: r.EpisodeTitle, EpisodeTvdbID: e.TVDBID, EpisodeTmdbID: e.TMDBID, EpisodeImdbID: e.IMDBID,
-		RealPlayedAt: tsOrNull(r.RealPlayedAt), Outcome: r.Result.Outcome, Failure: r.Result.Failure, MediaSourceIdentity: r.MediaSourceIdentity,
+		RealPlayedAt: tsOrNull(r.RealPlayedAt), Outcome: string(r.Result.Outcome), Failure: r.Result.Failure, MediaSourceIdentity: r.MediaSourceIdentity,
 	})
 }
 
 func (s *Store) FinishMirrorRecord(ctx context.Context, id int64, result store.MirrorResult) error {
 	return s.q.FinishMirrorRecord(ctx, dbgen.FinishMirrorRecordParams{
-		ID: id, Outcome: result.Outcome, Failure: result.Failure, ShownPlayedAt: tsOrNull(result.ShownPlayedAt),
+		ID: id, Outcome: string(result.Outcome), Failure: result.Failure, ShownPlayedAt: tsOrNull(result.ShownPlayedAt),
 	})
 }
 
@@ -444,7 +444,7 @@ func (s *Store) ListMirrorRecords(ctx context.Context, userID int64) ([]store.Mi
 			ID: r.ID, UserID: userID, AttemptedAt: r.AttemptedAt.Time, MediaSourceURL: r.MediaSourceUrl, MediaSourceKind: r.MediaSourceKind,
 			ShowTitle: r.ShowTitle, EpisodeTitle: r.EpisodeTitle,
 			Episode: store.MirroredEpisode{Season: int(r.Season), Number: intPtr(r.EpisodeNumber), LastNumber: intPtr(r.LastEpisodeNumber)},
-			Result:  store.MirrorResult{Outcome: r.Outcome, Failure: r.Failure},
+			Result:  store.MirrorResult{Outcome: store.MirrorOutcome(r.Outcome), Failure: r.Failure},
 		}
 	}
 	return out, nil
