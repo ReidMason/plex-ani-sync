@@ -187,3 +187,24 @@ describe("overview media sources", () => {
     expect(screen.queryByRole("img", { name: "Connected" })).not.toBeInTheDocument();
   });
 });
+
+describe("overview with a Plex Account that needs sign-in", () => {
+  const attic = { id: 1, url: "http://attic:32400", kind: "plex", needsSignIn: true };
+  const den = { id: 2, url: "http://den:8096", kind: "jellyfin", needsSignIn: false };
+  const expired = { ...baseRoutes, "GET /api/me": fakeMe(true), "GET /api/sync/plan": { status: 404 } };
+
+  it("says nothing about it when every Media Source is Jellyfin", async () => {
+    await renderApp({ ...expired, "GET /api/media-sources": [den] });
+
+    await screen.findByText(den.url);
+    expect(screen.queryByText(/Plex rejected/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: "Needs sign-in" })).not.toBeInTheDocument();
+  });
+
+  it("still warns when a Plex server sits beside a Jellyfin one", async () => {
+    await renderApp({ ...expired, "GET /api/media-sources": [attic, den] });
+
+    expect(await screen.findByText(/Plex rejected your sign-in/)).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Needs sign-in" })).toBeInTheDocument();
+  });
+});

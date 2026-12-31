@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 
-import { type MediaSource, type Me, useAniListStatus, useDiscoveredServers, useMediaSources } from "@/api";
+import { type MediaSource, type Me, plexInUse, useAniListStatus, useDiscoveredServers, useMediaSources } from "@/api";
 import { AddJellyfinServer } from "@/components/AddJellyfinServer";
 import { AddServer } from "@/components/AddServer";
 import { AniListLink } from "@/components/AniListLink";
@@ -145,7 +145,7 @@ export function SetupAnimeLibraries({ me, sources }: { me: Me; sources: MediaSou
         </>
       }
     >
-      <ReSignInBanner me={me} />
+      <ReSignInBanner plex={plexInUse(me, sources)} />
       <List>
         {sources
           .filter((s) => s.kind === "jellyfin")

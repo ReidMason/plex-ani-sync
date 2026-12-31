@@ -272,6 +272,12 @@ export function plexIsLinked(me: Me): boolean {
   return !!me.plex && !me.plex.needsReSignIn;
 }
 
+/** The User's Plex Account, unless it needs sign-in and only Jellyfin is in use, when signing in again would change nothing. */
+export function plexInUse(me: Me, sources: MediaSource[]): Me["plex"] {
+  const onlyJellyfin = sources.length > 0 && sources.every((s) => s.kind === "jellyfin");
+  return me.plex?.needsReSignIn && onlyJellyfin ? undefined : me.plex;
+}
+
 function fetchLibraries(mediaSourceId: number): Promise<Library[]> {
   return requestJSON(`/api/media-sources/${mediaSourceId}/libraries`, { failure: "Could not load libraries" });
 }
