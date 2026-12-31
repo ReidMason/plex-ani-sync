@@ -59,7 +59,7 @@ func (s *Service) List(ctx context.Context, userID int64) ([]MediaSource, error)
 	if err != nil {
 		return nil, err
 	}
-	needed, err := needSignIn(ctx, userID, rows, s.plexAccount.NeedsSignIn)
+	needed, err := signInNeededBySource(ctx, userID, rows, s.plexAccount.NeedsSignIn)
 	if err != nil {
 		return nil, err
 	}
@@ -140,11 +140,11 @@ func (s *Service) loadLibraries(ctx context.Context, userID, sourceID int64) (st
 	if err != nil {
 		return src, nil, err
 	}
-	open, err := s.Open(ctx, userID, src)
+	opened, err := s.Open(ctx, userID, src)
 	if err != nil {
 		return src, nil, err
 	}
-	libs, err := open.Libraries(ctx)
+	libs, err := opened.Libraries(ctx)
 	return src, libs, err
 }
 
@@ -191,10 +191,10 @@ func (o OpenSource) Shows(ctx context.Context, libraryKey string) ([]media.Show,
 
 // RecheckSignIns reports, by Media Source ID, which of the sources that rejected their credentials need the User to sign in again.
 func (s *Service) RecheckSignIns(ctx context.Context, userID int64, rejected []store.MediaSource) (map[int64]bool, error) {
-	return needSignIn(ctx, userID, rejected, s.plexAccount.RecheckSignIn)
+	return signInNeededBySource(ctx, userID, rejected, s.plexAccount.RecheckSignIn)
 }
 
-func needSignIn(ctx context.Context, userID int64, sources []store.MediaSource, checkPlex func(context.Context, int64) (bool, error)) (map[int64]bool, error) {
+func signInNeededBySource(ctx context.Context, userID int64, sources []store.MediaSource, checkPlex func(context.Context, int64) (bool, error)) (map[int64]bool, error) {
 	needed := map[int64]bool{}
 	usesPlexAccount := func(src store.MediaSource) bool { return Kind(src.Kind) == KindPlex }
 	if !slices.ContainsFunc(sources, usesPlexAccount) {

@@ -183,14 +183,14 @@ type sourceRead struct {
 }
 
 func (sy *syncer) readSource(ctx context.Context, userID int64, sel selection) (sourceRead, error) {
-	open, err := sy.mediaSources.Open(ctx, userID, sel.source)
+	opened, err := sy.mediaSources.Open(ctx, userID, sel.source)
 	if lacksUsableSignIn(err) || isUnknownKind(err) {
 		return sourceRead{unavailableCause: err}, nil
 	}
 	if err != nil {
 		return sourceRead{}, err
 	}
-	shows, err := sy.listShows(ctx, sel, open)
+	shows, err := sy.listShows(ctx, sel, opened)
 	// Adapters report a cancelled request as unreachable.
 	if ctx.Err() != nil {
 		return sourceRead{}, ctx.Err()
@@ -216,8 +216,8 @@ func groupSelections(rows []store.AnimeLibrary) []selection {
 }
 
 // Selected libraries that no longer exist on the server are skipped.
-func (sy *syncer) listShows(ctx context.Context, sel selection, open mediasource.OpenSource) ([]media.Show, error) {
-	existing, err := open.Libraries(ctx)
+func (sy *syncer) listShows(ctx context.Context, sel selection, opened mediasource.OpenSource) ([]media.Show, error) {
+	existing, err := opened.Libraries(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -229,7 +229,7 @@ func (sy *syncer) listShows(ctx context.Context, sel selection, open mediasource
 	for i, key := range keys {
 		g.Go(func() (err error) {
 			perLibrary[i], err = sy.shows.get(gctx, showsKey(sel.source.ID, key), func() ([]media.Show, error) {
-				return open.Shows(gctx, key)
+				return opened.Shows(gctx, key)
 			})
 			return err
 		})
