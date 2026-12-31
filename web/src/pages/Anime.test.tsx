@@ -65,6 +65,30 @@ describe("mappings page", () => {
     expect(screen.getByText("2. Episode 2").parentElement).toContainElement(screen.getByLabelText("Not watched"));
   });
 
+  it("names both media sources on the one row of a show they share", async () => {
+    const shared = {
+      ...partlyMapped,
+      mediaSources: [
+        { id: 1, url: "http://plex.local:32400", kind: "plex" },
+        { id: 2, url: "https://plex.example.com", kind: "plex" },
+      ],
+    };
+    await renderApp({ "GET /api/anime": [shared] }, "/mappings");
+
+    const rows = await screen.findAllByRole("button", { name: /Partly Mapped Show/ });
+    expect(rows).toHaveLength(1);
+    expect(within(rows[0]).getByText("http://plex.local:32400")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("https://plex.example.com")).toBeInTheDocument();
+  });
+
+  it("names the only media source of a show", async () => {
+    await renderApp({ "GET /api/anime": [partlyMapped] }, "/mappings");
+
+    const row = await screen.findByRole("button", { name: /Partly Mapped Show/ });
+    expect(within(row).getByText("http://plex.local:32400")).toBeInTheDocument();
+    expect(within(row).getAllByText(/^https?:/)).toHaveLength(1);
+  });
+
   it("points to media sources when there is no anime", async () => {
     await renderApp({ "GET /api/anime": [] }, "/mappings");
 

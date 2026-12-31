@@ -60,11 +60,23 @@ function uncoveredRanges(season: Season, mappings: Mapping[]): [number, number][
 
 function IdBadges({ ids }: { ids: AnimeShow["externalIds"] }) {
   return (
-    <span className="flex shrink-0 gap-1.5">
+    <span className="flex flex-wrap gap-1.5">
       {Object.entries({ TVDB: ids.tvdb, TMDB: ids.tmdb }).map(([name, id]) => (
         <Badge key={name} size="sm">
           {name} {id ?? "none"}
         </Badge>
+      ))}
+    </span>
+  );
+}
+
+function SourceLabels({ sources }: { sources: AnimeShow["mediaSources"] }) {
+  return (
+    <span className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-xs text-muted-foreground">
+      {sources.map((source) => (
+        <span key={source.id} className="break-all">
+          {source.url}
+        </span>
       ))}
     </span>
   );
@@ -149,10 +161,20 @@ function ShowList({ shows }: { shows: AnimeShow[] }) {
     <Accordion type="multiple">
       {shows.map((show, i) => (
         <AccordionItem key={i} value={`${i}`}>
-          <AccordionTrigger summary={show.status !== "mapped" && show.reason ? <Text as="span" tone="destructive">{show.reason}</Text> : undefined}>
-            <span className="flex items-baseline justify-between gap-4">
-              <span>{show.title}</span>
-              <IdBadges ids={show.externalIds} />
+          <AccordionTrigger>
+            <span className="flex flex-col gap-1 whitespace-normal sm:flex-row sm:items-center sm:gap-3">
+              <span className="flex min-w-0 flex-1 flex-col gap-1">
+                <span className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                  <span>{show.title}</span>
+                  <IdBadges ids={show.externalIds} />
+                </span>
+                <SourceLabels sources={show.mediaSources} />
+              </span>
+              {show.status !== "mapped" && show.reason && (
+                <Text as="span" tone="destructive" className="font-normal sm:max-w-[45%]">
+                  {show.reason}
+                </Text>
+              )}
             </span>
           </AccordionTrigger>
           <AccordionContent>
