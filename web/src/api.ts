@@ -459,25 +459,45 @@ export interface MirrorEpisode {
 
 export interface MirrorPlanEpisode extends MirrorEpisode {
   itemIds: string[];
-  /** The same for a show's episodes on one server that share a file, which can only be approved together. */
+  /** The same for a show's episodes on one server that share a file, which are marked together. */
   sharedFile?: number;
-  /** Why it was approved but not marked as played. */
-  failure?: string;
 }
 
-export interface MirrorPlan {
+/** Episodes that aren't marked and why, or a whole show when it has none. */
+export interface MirrorLeft {
+  title: string;
+  mediaSource: MediaSource;
+  reason: string;
+  episodes: MirrorEpisode[];
+}
+
+/** What was different about the servers a plan or a run read. */
+export interface MirrorServers {
+  unavailableMediaSources: MediaSourceStatus[];
+  mediaSourcesWithoutLibraries?: MediaSource[];
+  /** Left out because another included media source reaches the same server and account. */
+  sameServers?: (MediaSource & { sameAs: MediaSource })[];
+}
+
+export interface MirrorPlan extends MirrorServers {
   madeAt: string;
   shows: {
     tvdbId: number;
     title: string;
     mediaSources: (MediaSource & { episodes: MirrorPlanEpisode[] })[];
   }[];
-  /** A skipped item without episodes is a whole show. */
-  skipped: { title: string; mediaSource: MediaSource; reason: string; episodes: MirrorEpisode[] }[];
-  unavailableMediaSources: MediaSourceStatus[];
-  mediaSourcesWithoutLibraries?: MediaSource[];
-  /** Left out because another included media source reaches the same server and account. */
-  sameServers?: (MediaSource & { sameAs: MediaSource })[];
+  skipped: MirrorLeft[];
+}
+
+/** The last time Mirror ran, or tried to. Counts are of episodes. */
+export interface MirrorRun extends MirrorServers {
+  ranAt: string;
+  /** An error code for why it couldn't happen, or "interrupted". */
+  failure?: string;
+  marked: number;
+  notNeeded: number;
+  failed: MirrorLeft[];
+  skipped: MirrorLeft[];
 }
 
 export function useMirrorPlan() {
@@ -492,66 +512,62 @@ export function useMirrorPlan() {
   });
 }
 
-export interface MirrorRun {
-  kind: "plan" | "apply";
+export function useLastMirrorRun() {
+  return useQuery({
+    queryKey: ["mirror-last-run"],
+    queryFn: (): Promise<MirrorRun | null> => requestJSON("/api/mirror/last-run", { failure: "Could not load the last run" }),
+  });
+}
+
+interface ActiveMirror {
+  kind: "plan" | "mirror";
   startedAt: string;
 }
 
 const runPollMs = 2000;
 
-/** The Mirror plan being made or applied, wherever that was started from, or null. */
-export function useMirrorRun() {
+/** The Mirror plan being made, or the Mirror running, wherever that was started from, or null. */
+export function useActiveMirror() {
   return useQuery({
     queryKey: ["mirror-run"],
-    queryFn: (): Promise<MirrorRun | null> => requestJSON("/api/mirror/run", { failure: "Could not check whether Mirror is running" }),
+    queryFn: (): Promise<ActiveMirror | null> => requestJSON("/api/mirror/run", { failure: "Could not check whether Mirror is running" }),
     refetchInterval: ({ state }) => (state.data ? runPollMs : false),
   });
-}
-
-export class TooFewReachable extends Error {
-  constructor(readonly unavailable: MediaSourceStatus[]) {
-    super("Fewer than two included servers could be read, so no plan was made.");
-  }
 }
 
 const mirrorErrors: Record<string, string> = {
   mirror_pool_too_small: "Include at least two media sources in Mirror first",
   mirror_same_server: "The included media sources are all the same server and account, so they count as one. Include another server",
+  too_few_reachable: "Fewer than two included servers could be read, so nothing could be compared",
   sync_in_progress: runInProgress,
-  no_plan: "There is no plan to apply. Make a new one",
-  changes_not_in_plan: "The plan has changed since you opened it, so nothing was marked. Check the plan and try again",
-  shared_file_split: "Nothing was marked, because episodes sharing a file can only be marked together",
+  interrupted: "It was cut short because the app was stopping",
+  internal_error: "Something went wrong. The app's log says what",
 };
+
+export const mirrorFailure = (code: string) => mirrorErrors[code] ?? mirrorErrors.internal_error;
+
+export class TooFewReachable extends Error {
+  constructor(readonly unavailable: MediaSourceStatus[]) {
+    super(mirrorErrors.too_few_reachable);
+  }
+}
+
+function explainMirror(failure: string) {
+  return async (res: Response) => {
+    const body = await res.clone().json().catch(() => ({}));
+    return body.error === "too_few_reachable" ? new TooFewReachable(body.unavailableMediaSources) : explainWith(mirrorErrors, failure)(res);
+  };
+}
 
 export function makeMirrorPlan(): Promise<MirrorPlan> {
   const failure = "Making the plan failed";
-  return requestJSON("/api/mirror/plan", {
-    method: "POST",
-    failure,
-    explain: async (res) => {
-      const body = await res.clone().json().catch(() => ({}));
-      return body.error === "too_few_reachable" ? new TooFewReachable(body.unavailableMediaSources) : explainWith(mirrorErrors, failure)(res);
-    },
-  });
+  return requestJSON("/api/mirror/plan", { method: "POST", failure, explain: explainMirror(failure) });
 }
 
-export interface MirrorChange {
-  mediaSourceId: number;
-  itemIds: string[];
-}
-
-/** Counts are of episodes. Failed ones are still in the plan. */
-export interface MirrorApplied {
-  plan: MirrorPlan;
-  written: number;
-  notNeeded: number;
-  failed: number;
-  unavailableMediaSources: MediaSourceStatus[];
-}
-
-export function applyMirrorPlan(changes: MirrorChange[]): Promise<MirrorApplied> {
-  const failure = "Marking episodes as played failed";
-  return requestJSON("/api/mirror/plan/apply", { method: "POST", body: { changes }, failure, explain: explainWith(mirrorErrors, failure) });
+/** Changes the servers without asking. */
+export function mirrorNow(): Promise<MirrorRun> {
+  const failure = "Mirroring failed";
+  return requestJSON("/api/mirror/run", { method: "POST", failure, explain: explainMirror(failure) });
 }
 
 /** One attempt by Mirror or a restore to mark a file on a server. The server may have been removed since. */

@@ -20,6 +20,7 @@ const defaultRoutes: FakeRoutes = {
   "GET /api/me": fakeMe(),
   "GET /api/media-sources": [fakeMediaSource],
   "GET /api/mirror/run": null,
+  "GET /api/mirror/last-run": null,
   "GET /api/backups": [],
   "GET /api/restore/plan": { status: 404, body: { error: "no_plan" } },
   "GET /api/restore/run": null,

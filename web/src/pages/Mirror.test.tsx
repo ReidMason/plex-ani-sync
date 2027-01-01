@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import type { FakeApi, FakeRoutes } from "@/test/fakeApi";
+import type { FakeRoutes } from "@/test/fakeApi";
 import { renderApp } from "@/test/renderApp";
 
 const plex = { id: 1, url: "http://plex.local:32400", kind: "plex" };
@@ -34,6 +34,15 @@ const plan = {
 };
 
 const agreed = { ...plan, shows: [] };
+const lastRun = {
+  ranAt: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(),
+  trigger: "manual",
+  marked: 4,
+  notNeeded: 0,
+  failed: [],
+  skipped: [],
+  unavailableMediaSources: [],
+};
 const noPlan = { status: 404, body: { error: "no_plan" } };
 
 const openMirror = (routes: FakeRoutes = {}) =>
@@ -48,6 +57,14 @@ describe("Mirror page", () => {
     await user.click(await screen.findByRole("link", { name: "Mirror" }));
 
     expect(await screen.findByRole("heading", { level: 1, name: "Mirror" })).toBeVisible();
+  });
+
+  it("has nothing to tick or apply", async () => {
+    await openMirror();
+    await screen.findByRole("heading", { name: "Frieren" });
+
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Mark / })).not.toBeInTheDocument();
   });
 
   it("groups episodes by show, then server, and lists them once expanded", async () => {
@@ -221,12 +238,21 @@ describe("Mirror page", () => {
     expect(screen.getByRole("heading", { name: "Frieren" })).toBeVisible();
   });
 
-  it("shows episodes already being marked when opened, and lets nothing else start", async () => {
-    await openMirror({ "GET /api/mirror/run": { kind: "apply", startedAt } });
+  it("shows a run already going when opened, then its result", async () => {
+    let ended = false;
+    await openMirror({
+      "GET /api/mirror/run": () => (ended ? null : { kind: "mirror", startedAt }),
+      "GET /api/mirror/last-run": () => (ended ? lastRun : null),
+    });
 
-    expect(await screen.findByText(/Marking episodes as played/)).toBeVisible();
+    expect(await screen.findByText(/^Mirroring\./)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Mirror now" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Make a new plan" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: /^Mark 4 episodes/ })).toBeDisabled();
+    ended = true;
+
+    expect(await screen.findByText(/^Last ran/, {}, { timeout: 4000 })).toHaveTextContent("4 episodes marked as played");
+    expect(screen.queryByText(/ended without making a plan/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Mirror now" })).toBeEnabled();
   });
 
   it("explains when a sync is running", async () => {
@@ -270,7 +296,6 @@ describe("Mirror page", () => {
     await waitFor(() => expect(screen.queryByText(/Every included server already agrees/)).not.toBeInTheDocument());
   });
 
-  const applied = { plan: agreed, written: 0, notNeeded: 0, failed: 0, unavailableMediaSources: [] };
   const bothOnJellyfin = {
     ...plan,
     shows: [
@@ -278,87 +303,14 @@ describe("Mirror page", () => {
       { tvdbId: 78, title: "Bleach", mediaSources: [{ ...jellyfin, episodes: [episode(1, 5, "Enemy")] }] },
     ],
   };
-  const sentTo = async (api: FakeApi) => (await api.requestsTo("POST", "/api/mirror/plan/apply")[0].json()).changes;
 
-  it("starts with everything ticked and marks it once approved", async () => {
-    const { user, api } = await openMirror({ "GET /api/mirror/plan": bothOnJellyfin, "POST /api/mirror/plan/apply": { ...applied, written: 3 } });
-    const frieren = await serversOf("Frieren");
-    await user.click(frieren.getByRole("button", { name: /Jellyfin/ }));
-    for (const box of screen.getAllByRole("checkbox")) expect(box).toBeChecked();
-
-    await user.click(screen.getByRole("button", { name: "Mark 3 episodes as played" }));
-
-    expect(await screen.findByText("Marked 3 episodes as played")).toBeVisible();
-    expect(await screen.findByText(/Every included server already agrees/)).toBeVisible();
-    expect(await sentTo(api)).toEqual([
-      { mediaSourceId: 2, itemIds: ["1-2-Magic"] },
-      { mediaSourceId: 2, itemIds: ["2-1-Shall We Go"] },
-      { mediaSourceId: 2, itemIds: ["1-5-Enemy"] },
-    ]);
-  });
-
-  it("leaves out an unticked episode, server or show", async () => {
-    const { user, api } = await openMirror({ "GET /api/mirror/plan": bothOnJellyfin, "POST /api/mirror/plan/apply": applied });
-    const frieren = await serversOf("Frieren");
-    const show = frieren.getByRole("checkbox", { name: "Frieren" });
-    const server = frieren.getByRole("checkbox", { name: "Frieren on http://jellyfin.local:8096" });
-    await user.click(frieren.getByRole("button", { name: /Jellyfin/ }));
-
-    await user.click(frieren.getByRole("checkbox", { name: /Magic/ }));
-    expect(show).toBePartiallyChecked();
-    expect(server).toBePartiallyChecked();
-    await user.click(screen.getByRole("checkbox", { name: "Bleach" }));
-    await user.click(screen.getByRole("button", { name: "Mark 1 episode as played" }));
-    await waitFor(() => expect(api.requestsTo("POST", "/api/mirror/plan/apply")).toHaveLength(1));
-    expect(await sentTo(api)).toEqual([{ mediaSourceId: 2, itemIds: ["2-1-Shall We Go"] }]);
-  });
-
-  it("ticks a whole server again, and has nothing to approve once all is unticked", async () => {
+  it("limits what is listed to shows matching the search", async () => {
     const { user } = await openMirror({ "GET /api/mirror/plan": bothOnJellyfin });
-    const frieren = await serversOf("Frieren");
-    const server = frieren.getByRole("checkbox", { name: "Frieren on http://jellyfin.local:8096" });
-    await user.click(server);
-    expect(frieren.getByRole("checkbox", { name: "Frieren" })).not.toBeChecked();
-    expect(screen.getByRole("button", { name: "Mark 1 episode as played" })).toBeEnabled();
-
-    await user.click(screen.getByRole("checkbox", { name: "Bleach" }));
-    expect(screen.getByRole("button", { name: "Mark 0 episodes as played" })).toBeDisabled();
-
-    await user.click(server);
-    expect(screen.getByRole("button", { name: "Mark 2 episodes as played" })).toBeEnabled();
-  });
-
-  it("ticks and unticks every show at once", async () => {
-    const { api, user } = await openMirror({ "GET /api/mirror/plan": bothOnJellyfin, "POST /api/mirror/plan/apply": applied });
-    const all = await screen.findByRole("checkbox", { name: "Select all" });
-    expect(all).toBeChecked();
-
-    await user.click(all);
-
-    expect(screen.getByRole("checkbox", { name: "Frieren" })).not.toBeChecked();
-    expect(screen.getByRole("button", { name: /^Mark 0 episodes/ })).toBeDisabled();
-
-    await user.click(screen.getByRole("checkbox", { name: "Bleach" }));
-    expect(all).toBePartiallyChecked();
-    await user.click(all);
-
-    expect(all).toBeChecked();
-    await user.click(screen.getByRole("button", { name: /^Mark 3 episodes/ }));
-    await waitFor(async () => expect(await sentTo(api)).toHaveLength(3));
-  });
-
-  it("limits what is listed, selected and marked to shows matching the search", async () => {
-    const { api, user } = await openMirror({ "GET /api/mirror/plan": bothOnJellyfin, "POST /api/mirror/plan/apply": applied });
 
     await user.type(await screen.findByRole("searchbox", { name: "Search shows" }), "blea");
 
     expect(screen.queryByRole("heading", { name: "Frieren" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("checkbox", { name: "Select all" }));
-    expect(screen.getByRole("button", { name: /^Mark 0 episodes/ })).toBeDisabled();
-    await user.click(screen.getByRole("checkbox", { name: "Select all" }));
-    await user.click(screen.getByRole("button", { name: /^Mark 1 episode / }));
-
-    await waitFor(async () => expect(await sentTo(api)).toEqual([{ mediaSourceId: 2, itemIds: ["1-5-Enemy"] }]));
+    expect(screen.getByRole("heading", { name: "Bleach" })).toBeVisible();
   });
 
   it("opens the skipped episodes a search finds", async () => {
@@ -375,12 +327,12 @@ describe("Mirror page", () => {
     expect(screen.queryByText("Baki")).not.toBeInTheDocument();
   });
 
-  it("limits what is listed, selected and marked to the chosen server", async () => {
+  it("limits what is listed to the chosen server, until all are chosen again", async () => {
     const skipped = [
       { title: "Baki", mediaSource: plex, reason: "On Plex", episodes: [episode(1, 1, "Synchronicity")] },
       { title: "Berserk", mediaSource: jellyfin, reason: "On Jellyfin", episodes: [episode(1, 1, "The Black Swordsman")] },
     ];
-    const { api, user } = await openMirror({ "GET /api/mirror/plan": { ...plan, skipped }, "POST /api/mirror/plan/apply": applied });
+    const { user } = await openMirror({ "GET /api/mirror/plan": { ...plan, skipped } });
 
     await user.click(await screen.findByRole("button", { name: "Jellyfin" }));
 
@@ -389,31 +341,9 @@ describe("Mirror page", () => {
     expect(screen.queryByText(/Plex will show these episodes/)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Skipped (1)" }));
     expect(await screen.findByText("Berserk")).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Mark 2 episodes as played" }));
-
-    await waitFor(async () => expect((await sentTo(api)).map((c: { mediaSourceId: number }) => c.mediaSourceId)).toEqual([2, 2]));
-  });
-
-  it("shows every server again, with what was unticked still unticked", async () => {
-    const { user } = await openMirror();
-    await user.click(await screen.findByRole("button", { name: "Jellyfin" }));
-    await user.click(screen.getByRole("checkbox", { name: "Select all" }));
 
     await user.click(screen.getByRole("button", { name: "All" }));
-
     expect(screen.getByRole("heading", { name: "Bleach" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Mark 2 episodes as played" })).toBeEnabled();
-  });
-
-  it("stays on the chosen server once nothing is left to change there", async () => {
-    const onlyPlexLeft = { ...plan, shows: plan.shows.map((show) => ({ ...show, mediaSources: show.mediaSources.filter((s) => s.id === plex.id) })) };
-    const { user } = await openMirror({ "POST /api/mirror/plan/apply": { ...applied, plan: onlyPlexLeft, written: 2 } });
-    await user.click(await screen.findByRole("button", { name: "Jellyfin" }));
-
-    await user.click(screen.getByRole("button", { name: "Mark 2 episodes as played" }));
-
-    expect(await screen.findByText("No shows to change match your search or filter.")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Jellyfin" })).toBeVisible();
   });
 
   it("tells servers of the same kind apart by address", async () => {
@@ -432,76 +362,123 @@ describe("Mirror page", () => {
     expect(screen.queryByRole("group", { name: "Server to change" })).not.toBeInTheDocument();
   });
 
-  it("marks a single show from its own button", async () => {
-    const { api, user } = await openMirror({ "GET /api/mirror/plan": bothOnJellyfin, "POST /api/mirror/plan/apply": applied });
+  it("stays on the chosen server once a new plan changes nothing there", async () => {
+    const onlyPlexLeft = { ...plan, madeAt: new Date().toISOString(), shows: [plan.shows[1]] };
+    const { user } = await openMirror({ "POST /api/mirror/plan": onlyPlexLeft });
+    await user.click(await screen.findByRole("button", { name: "Jellyfin" }));
 
-    await user.click(await screen.findByRole("button", { name: "Mark Bleach as played" }));
+    await user.click(screen.getByRole("button", { name: "Make a new plan" }));
 
-    await waitFor(async () => expect(await sentTo(api)).toEqual([{ mediaSourceId: 2, itemIds: ["1-5-Enemy"] }]));
+    expect(await screen.findByText("No shows to change match your search or filter.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Jellyfin" })).toBeVisible();
   });
 
-  it("marks episodes on Plex too, and says which date Plex will show", async () => {
-    const { user, api } = await openMirror({ "POST /api/mirror/plan/apply": applied });
-    expect(await screen.findByText(/Plex will show these episodes as watched today/)).toBeVisible();
+  it("says which date Plex will show", async () => {
+    await openMirror();
 
-    await user.click(screen.getByRole("button", { name: "Mark 4 episodes as played" }));
-
-    await waitFor(() => expect(api.requestsTo("POST", "/api/mirror/plan/apply")).toHaveLength(1));
-    expect((await sentTo(api)).map((c: { mediaSourceId: number }) => c.mediaSourceId)).toEqual([1, 2, 2, 1]);
+    expect(await screen.findByText(/Plex will show these episodes as watched on the day they are mirrored/)).toBeVisible();
   });
 
-  it("ticks and unticks episodes sharing a file together", async () => {
-    const inFile = (sharedFile: number, number: number, title: string) => ({ ...episode(1, number, title), sharedFile });
-    const episodes = [inFile(1, 1, "One"), inFile(1, 2, "Two"), inFile(2, 3, "Three"), inFile(2, 4, "Four"), episode(1, 5, "Five")];
+  it("says which episodes share a file", async () => {
+    const episodes = [{ ...episode(1, 1, "One"), sharedFile: 1 }, { ...episode(1, 2, "Two"), sharedFile: 1 }, episode(1, 3, "Three")];
     const { user } = await openMirror({ "GET /api/mirror/plan": { ...plan, shows: [{ tvdbId: 77, title: "Frieren", mediaSources: [{ ...plex, episodes }] }] } });
-    const frieren = await serversOf("Frieren");
-    await user.click(frieren.getByRole("button", { name: /Plex/ }));
-    const box = (name: RegExp) => frieren.getByRole("checkbox", { name });
-    expect(frieren.getAllByText("In one file with 1 other episode, so they are ticked together")).toHaveLength(4);
 
-    await user.click(box(/Two/));
-    expect(box(/One/)).not.toBeChecked();
-    expect(box(/Three/)).toBeChecked();
-    expect(screen.getByRole("button", { name: "Mark 3 episodes as played" })).toBeEnabled();
+    await user.click((await serversOf("Frieren")).getByRole("button", { name: /Plex/ }));
 
-    await user.click(box(/One/));
-    expect(box(/Two/)).toBeChecked();
-    await user.click(box(/Five/));
-    expect(box(/Four/)).toBeChecked();
+    expect(await screen.findAllByText("In one file with 1 other episode, so they are marked together")).toHaveLength(2);
   });
 
-  it("keeps failures in the plan with their reason, and unticked changes unticked", async () => {
-    const failed = { ...episode(2, 1, "Shall We Go"), failure: "The server answered with an error" };
-    const left = { ...bothOnJellyfin, shows: [{ ...bothOnJellyfin.shows[0], mediaSources: [{ ...jellyfin, episodes: [failed] }] }, bothOnJellyfin.shows[1]] };
-    const { user } = await openMirror({
-      "GET /api/mirror/plan": bothOnJellyfin,
-      "POST /api/mirror/plan/apply": { ...applied, plan: left, notNeeded: 1, failed: 1, unavailableMediaSources: [{ ...plex, needsSignIn: false }] },
-    });
-    await user.click(await screen.findByRole("checkbox", { name: "Bleach" }));
+  describe("Mirror now", () => {
+    const mirrorNow = async (user: Awaited<ReturnType<typeof openMirror>>["user"]) => user.click(await screen.findByRole("button", { name: "Mirror now" }));
 
-    await user.click(screen.getByRole("button", { name: "Mark 2 episodes as played" }));
+    it("says it marks everything without asking, and suggests a plan first", async () => {
+      await openMirror({ "GET /api/mirror/plan": noPlan });
 
-    expect(await (await serversOf("Frieren")).findByText("1 episode not marked: The server answered with an error")).toBeVisible();
-    expect(screen.getByText("1 episode no longer needed marking")).toBeVisible();
-    expect(screen.getByText("1 episode could not be marked")).toBeVisible();
-    expect(screen.getByText(/Could not read http:\/\/plex\.local:32400/)).toBeVisible();
-    expect(screen.getByRole("checkbox", { name: "Bleach" })).not.toBeChecked();
-    expect(screen.getByRole("button", { name: "Mark 1 episode as played" })).toBeEnabled();
-  });
-
-  it("explains a plan replaced elsewhere and shows the new one", async () => {
-    let current: object = bothOnJellyfin;
-    const { user } = await openMirror({
-      "GET /api/mirror/plan": () => current,
-      "POST /api/mirror/plan/apply": () => {
-        current = { ...agreed, madeAt: new Date().toISOString() };
-        return { status: 409, body: { error: "changes_not_in_plan" } };
-      },
+      expect(await screen.findByText(/marks everything it finds as played, without asking\. Make a plan first/)).toBeVisible();
+      expect(await screen.findByText("Mirror hasn't run yet.")).toBeVisible();
     });
 
-    await user.click(await screen.findByRole("button", { name: "Mark 3 episodes as played" }));
+    it("mirrors without a plan and shows the result apart from the plan", async () => {
+      let ran = false;
+      const { user, api } = await openMirror({
+        "GET /api/mirror/last-run": () => (ran ? { ...lastRun, ranAt: new Date().toISOString(), marked: 3, notNeeded: 1 } : null),
+        "POST /api/mirror/run": () => {
+          ran = true;
+          return lastRun;
+        },
+      });
 
-    expect(await screen.findByText(/The plan has changed since you opened it, so nothing was marked/)).toBeVisible();
-    expect(await screen.findByText(/Every included server already agrees/)).toBeVisible();
+      await mirrorNow(user);
+
+      const section = within(await screen.findByRole("region", { name: "Last run" }));
+      expect(await section.findByText(/^Last ran/)).toHaveTextContent("3 episodes marked as played, 0 failed, 1 played in the meantime, 0 shows skipped");
+      expect(screen.getByText(/^Made/)).toHaveTextContent("Made 2 hours ago");
+      expect(screen.getByRole("heading", { name: "Frieren" })).toBeVisible();
+      expect(api.requestsTo("POST", "/api/mirror/run")).toHaveLength(1);
+      expect(api.requestsTo("POST", "/api/mirror/plan")).toHaveLength(0);
+    });
+
+    it("shows what the last run left and why", async () => {
+      const failed = [{ title: "Naruto", mediaSource: jellyfin, reason: "The server refused to mark it", episodes: [episode(1, 2, "Konohamaru")] }];
+      const skipped = [{ title: "Baki", mediaSource: plex, reason: "The IDs disagree", episodes: [episode(1, 1, "Synchronicity")] }];
+      const { user } = await openMirror({
+        "GET /api/mirror/last-run": { ...lastRun, failed, skipped, unavailableMediaSources: [{ ...plex, id: 3, url: "http://attic:32400", needsSignIn: false }] },
+      });
+
+      const section = within(await screen.findByRole("region", { name: "Last run" }));
+      expect(await section.findByText(/^Last ran/)).toHaveTextContent("Last ran 3 hours ago · 4 episodes marked as played, 1 failed, 0 shows and 1 episode skipped");
+      const row = section.getByText("Naruto").closest("li");
+      expect(row).toHaveTextContent("http://jellyfin.local:8096");
+      expect(row).toHaveTextContent("The server refused to mark it");
+      expect(row).toHaveTextContent("Season 1, episode 2: Konohamaru");
+      expect(section.getByText(/Could not read http:\/\/attic:32400/)).toBeVisible();
+      await user.click(section.getByRole("button", { name: "Skipped (1)" }));
+      expect(await section.findByText("The IDs disagree")).toBeVisible();
+    });
+
+    it("says once why it couldn't happen, and keeps the plan", async () => {
+      let ran = false;
+      const unavailableMediaSources = [{ ...jellyfin, needsSignIn: false }];
+      const { user } = await openMirror({
+        "GET /api/mirror/last-run": () => (ran ? { ...lastRun, failure: "too_few_reachable", marked: 0, unavailableMediaSources } : lastRun),
+        "POST /api/mirror/run": () => {
+          ran = true;
+          return { status: 502, body: { error: "too_few_reachable", unavailableMediaSources } };
+        },
+      });
+
+      await mirrorNow(user);
+
+      expect(await screen.findByText(/^Tried/)).toHaveTextContent("nothing was marked");
+      expect(screen.getAllByText(/Fewer than two included servers could be read/)).toHaveLength(1);
+      expect(screen.getAllByText(/Could not read http:\/\/jellyfin\.local:8096/)).toHaveLength(1);
+      expect(screen.getByRole("heading", { name: "Frieren" })).toBeVisible();
+    });
+
+    it("says when something else is running, and keeps the last run", async () => {
+      const { user } = await openMirror({
+        "GET /api/mirror/last-run": lastRun,
+        "POST /api/mirror/run": { status: 409, body: { error: "sync_in_progress" } },
+      });
+
+      await mirrorNow(user);
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("A sync, Mirror, backup or restore is already running");
+      expect(screen.getByText(/^Last ran/)).toHaveTextContent("4 episodes marked as played");
+    });
+
+    it("says what was marked before the app stopped", async () => {
+      await openMirror({ "GET /api/mirror/last-run": { ...lastRun, failure: "interrupted", marked: 1 } });
+
+      expect(await screen.findByText(/cut short because the app was stopping/)).toBeVisible();
+      expect(screen.getByText(/^Last ran/)).toHaveTextContent("1 episode marked as played");
+    });
+
+    it("can't start with fewer than two servers included", async () => {
+      await openMirror({ "GET /api/media-sources": [listed(plex), listed(jellyfin, false)] });
+
+      expect(await screen.findByText(/at least two media sources/)).toBeVisible();
+      expect(screen.getByRole("button", { name: "Mirror now" })).toBeDisabled();
+    });
   });
 });

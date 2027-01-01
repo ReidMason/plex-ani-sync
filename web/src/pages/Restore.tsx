@@ -23,9 +23,10 @@ import { AppLink } from "@/components/AppLink";
 import { MediaSourceKind, kindNames } from "@/components/MediaSourceKind";
 import { Time } from "@/components/Time";
 import { countOf } from "@/format";
-import { Failures, Place, episodeCount, tickOf } from "@/pages/Mirror";
+import { Place, episodeCount } from "@/pages/Mirror";
 import { AniListPlan, NotAuthorised, aniListPlanSummary } from "@/pages/RestoreAniList";
 import { refreshSignIn } from "@/refresh";
+import { tickOf } from "@/ticks";
 import { useRunFromElsewhere } from "@/useRunFromElsewhere";
 import {
   Accordion,
@@ -73,6 +74,15 @@ function useTicks({ additions, removals, account }: ServerRestorePlan["mediaSour
       setUnticked((prev) => (ticked ? new Set([...prev].filter((id) => !changed.has(id))) : new Set([...prev, ...changed])));
     },
   };
+}
+
+function Failures({ episodes }: { episodes: RestoreEpisode[] }) {
+  const reasons = [...new Set(episodes.flatMap((e) => e.failure ?? []))];
+  return reasons.map((reason) => (
+    <Text key={reason} size="sm" className="pb-2 text-destructive">
+      {countOf(episodeCount(episodes.filter((e) => e.failure === reason)), "episode")} not marked: {reason}
+    </Text>
+  ));
 }
 
 function Show({ show, value, ticks, disabled }: { show: RestoreShow; value: string; ticks: Ticks; disabled: boolean }) {
