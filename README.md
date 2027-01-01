@@ -116,6 +116,10 @@ A Backup can be downloaded as a file and uploaded again later, including to a fr
 
 From a Backup, a User can make a Restore Plan: what would bring the same server back to it, or bring another of their Media Sources to it, such as a rebuilt server or a Jellyfin one after moving from Plex. Making one only reads the server. The original server is recognised by its own ID at any address, and its items by theirs. Elsewhere, Episodes are matched in the same way as by Mirror, and those that can't be are listed with the reason. The User then chooses which Episodes to mark as watched again, and which ones that are unwatched in the Backup to mark as unwatched; the latter are never chosen for them. Marking an Episode as unwatched also clears its play date, play count and resume position on the server, and a Restore can't put the last two back. The server is backed up just before anything is written, and nothing is written if that fails. Jellyfin gets the original play dates back. Plex can only show the time of the Restore, but AniList syncs and later Backups use the original dates.
 
+A Backup of AniList is restored to the account linked now, which must be authorised. Each Entry is one change with its current and restored values, and only those that lose nothing are chosen to start with. Entries added since the Backup can be deleted, but only from a complete Backup of the same account. Everything saved on an Entry is restored, except that a custom list missing from the account is reported rather than made. AniList is backed up first, each Entry is checked again just before it is written, and what AniList saved is compared with what was asked for. Every change is kept on the Audit Log page.
+
+AniList may post restored Entries to the User's activity feed. To avoid that, turn off list activity in AniList's settings before restoring; the app never changes those settings.
+
 ## AniList setup
 
 Optional. Without it Users can still link an AniList username and read their Sync Plan, but cannot authorise the app to change their list.

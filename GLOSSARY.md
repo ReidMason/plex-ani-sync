@@ -129,7 +129,7 @@ A Scheduled Sync mode that also Syncs every change in the plan.
 _Avoid_: Full sync
 
 **Audit Record**:
-A permanent note of one change written, or attempted, on a Tracker: which User and Entry, whether a Scheduled Sync or a manual Sync made it, the Entry's state before and after, and whether it succeeded. A state before of "not on list" means the Entry was added. Kept so changes can be reviewed and later reverted.
+A permanent note of one change written, or attempted, on a Tracker: which User and Entry, whether a Scheduled Sync, a manual Sync or a Restore made it, the Entry's state before and after, and whether it succeeded, which a Restore can't always confirm. A state before of "not on list" means the Entry was added, and one after means a Restore deleted it. Kept so changes can be reviewed and later reverted.
 _Avoid_: History, log line
 
 **Backup**:
@@ -145,5 +145,5 @@ Bringing a Media Source or Tracker back towards a Backup by writing chosen chang
 _Avoid_: Import, rollback, revert
 
 **Restore Plan**:
-The changes that would bring a Media Source or Tracker back to a Backup, split into those that add history back and those that remove history gained since. The User approves which to write; removals are never chosen for them. Nothing is chosen for them when the Backup is of another Jellyfin user on the same server, or when both are Plex servers and it isn't known to be of the Plex Account linked now, as it can be another person's history. Servers without accounts in common, such as Plex and Jellyfin, can't be compared, so there the plan only names both.
+The changes that would bring a Media Source or Tracker back to a Backup, split into those that add history back and those that remove history gained since. The User approves which to write; removals are never chosen for them. Nothing is chosen for them when the Backup is of another Jellyfin user on the same server, or when both are Plex servers and it isn't known to be of the Plex Account linked now, as it can be another person's history. The same goes for a Backup of another AniList account, and then the plan never proposes deleting Entries. Servers without accounts in common, such as Plex and Jellyfin, can't be compared, so there the plan only names both.
 _Avoid_: Sync Plan, Mirror Plan
