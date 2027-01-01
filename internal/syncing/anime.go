@@ -202,11 +202,13 @@ func (sy *syncer) readSource(ctx context.Context, userID int64, sel selection, r
 	if err != nil || unavailableCause != nil {
 		return sourceRead{selection: sel, unavailableCause: unavailableCause}, err
 	}
+	started := time.Now()
 	shows, err := listShows(ctx, sel, opened, read)
 	// Adapters report a cancelled request as unreachable.
 	if ctx.Err() != nil {
 		return sourceRead{}, ctx.Err()
 	}
+	sy.logger.Info("media source read", "user_id", userID, "media_source_id", sel.source.ID, "shows", len(shows), "duration", time.Since(started).Round(time.Millisecond))
 	if err == nil && sel.identity == "" {
 		sel.identity = sy.identityIfKnown(ctx, userID, sel.source.ID, opened)
 	}

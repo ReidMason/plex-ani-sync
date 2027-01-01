@@ -20,7 +20,8 @@ import (
 )
 
 const (
-	jellyfinPageSize     = 200
+	// Jellyfin takes about as long to find 1000 items as 200, but far longer for 5000.
+	jellyfinPageSize     = 1000
 	jellyfinReadAttempts = 3
 	maxJellyfinItems     = 1_000_000
 	// Jellyfin takes the end of a range from the file name, where a year or resolution can look like one.

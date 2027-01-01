@@ -319,13 +319,13 @@ func jellyfinPages(total int) func(start, limit int) string {
 func TestJellyfinReadsEveryPageOfALargeLibrary(t *testing.T) {
 	t.Parallel()
 	for name, answer := range map[string]func(start, limit int) string{
-		"in pages":            jellyfinPages(450),
-		"with paging ignored": func(int, int) string { return jellyfinItems(450, jellyfinEpisodes(1, 450)...) },
+		"in pages":            jellyfinPages(2250),
+		"with paging ignored": func(int, int) string { return jellyfinItems(2250, jellyfinEpisodes(1, 2250)...) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			got, err := jellyfinEpisodesRead(t, jellyfinWithEpisodes(t, answer))
-			if err != nil || len(got) != 450 {
+			if err != nil || len(got) != 2250 {
 				t.Errorf("got %d episodes, %v", len(got), err)
 			}
 		})
@@ -335,8 +335,8 @@ func TestJellyfinReadsEveryPageOfALargeLibrary(t *testing.T) {
 func TestJellyfinStartsAgainWhenALibraryChangesWhileItIsRead(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct{ before, after int }{
-		"episodes added":   {before: 390, after: 410},
-		"episodes removed": {before: 450, after: 401},
+		"episodes added":   {before: 1990, after: 2010},
+		"episodes removed": {before: 2250, after: 2001},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -358,13 +358,13 @@ func TestJellyfinReportsAnIncompleteHistoryAsUnreadable(t *testing.T) {
 	t.Parallel()
 	var total atomic.Int64
 	for name, answer := range map[string]func(start, limit int) string{
-		"a short first page": func(int, int) string { return jellyfinItems(450, jellyfinEpisodes(1, 150)...) },
+		"a short first page": func(int, int) string { return jellyfinItems(2250, jellyfinEpisodes(1, 750)...) },
 		"a short last page": func(start, limit int) string {
-			return jellyfinItems(450, jellyfinEpisodes(start+1, min(start+limit, 449))...)
+			return jellyfinItems(2250, jellyfinEpisodes(start+1, min(start+limit, 2249))...)
 		},
-		"the same page repeated": func(int, int) string { return jellyfinItems(400, jellyfinEpisodes(1, 200)...) },
+		"the same page repeated": func(int, int) string { return jellyfinItems(2000, jellyfinEpisodes(1, 1000)...) },
 		"a total that never settles": func(start, limit int) string {
-			return jellyfinPages(1000+int(total.Add(1)))(start, limit)
+			return jellyfinPages(5000+int(total.Add(1)))(start, limit)
 		},
 		"an absurd total": func(start, limit int) string {
 			return jellyfinItems(9223372036854775807, jellyfinEpisodes(start+1, start+limit)...)
