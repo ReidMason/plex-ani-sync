@@ -139,9 +139,9 @@ func (j jellyfinConnector) open(ctx context.Context, _ int64, src store.MediaSou
 	return j.connect(ctx, src)
 }
 
-func (j jellyfinConnector) openToRestore(ctx context.Context, _ int64, src store.MediaSource) (RestorableSource, error) {
+func (j jellyfinConnector) openToUnwatch(ctx context.Context, _ int64, src store.MediaSource) (UnwatchingSource, error) {
 	opened, err := j.connect(ctx, src)
-	return restorableJellyfin{opened}, err
+	return unwatchingJellyfin{opened}, err
 }
 
 func (j jellyfinConnector) connect(ctx context.Context, src store.MediaSource) (openJellyfin, error) {
@@ -271,9 +271,9 @@ func (o openJellyfin) MarkPlayed(ctx context.Context, itemID string, playedAt *t
 	return shownAt, o.recordAndConvertError(ctx, err)
 }
 
-type restorableJellyfin struct{ openJellyfin }
+type unwatchingJellyfin struct{ openJellyfin }
 
-func (r restorableJellyfin) MarkUnplayed(ctx context.Context, itemID string) error {
+func (r unwatchingJellyfin) MarkUnplayed(ctx context.Context, itemID string) error {
 	err := r.connector.client.MarkUnplayed(ctx, r.source.URL, r.signIn, itemID)
 	return r.recordAndConvertError(ctx, err)
 }

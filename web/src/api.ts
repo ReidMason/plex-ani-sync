@@ -525,10 +525,15 @@ export interface MirrorRun extends MirrorServers {
   /** An error code for why it couldn't happen, or "interrupted". */
   failure?: string;
   marked: number;
+  unwatched: number;
+  /** Played by someone between being read and being marked. */
   notNeeded: number;
-  /** Left alone, as Mirror doesn't mark episodes unwatched yet. */
-  unwatchesWaiting?: number;
-  failed: MirrorLeft[];
+  /** Likewise, but marked as unwatched. */
+  alreadyUnwatched: number;
+  /** To be marked unwatched, but left alone because of a later play. */
+  playedSince: number;
+  /** Runs from before Mirror marked any episode unwatched don't say which way. */
+  failed: (MirrorLeft & { markAs?: MirrorPlanEpisode["markAs"] | "" })[];
   skipped: MirrorLeft[];
 }
 
@@ -742,7 +747,7 @@ export async function runMaintenance(action: MaintenanceAction): Promise<void> {
 export interface Backup {
   id: number;
   madeAt: string;
-  trigger: "manual" | "daily" | "before_restore" | "uploaded";
+  trigger: "manual" | "daily" | "before_restore" | "before_mirror" | "uploaded";
   origin: { kind: MediaSource["kind"] | "anilist"; address: string };
   items: number;
   /** Absent for a whole one. */

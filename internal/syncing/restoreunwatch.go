@@ -46,26 +46,26 @@ func isSameDate(a, b *time.Time) bool {
 	return a == nil && b == nil || a != nil && b != nil && a.Equal(*b)
 }
 
-// unwatchAll marks whole items, so every Episode one holds. It takes the source apart from the one it reads, which a Mirror has too.
-func (w *serverWrites) unwatchAll(ctx context.Context, opened mediasource.RestorableSource, approved []*approvedEpisode) {
-	if len(approved) == 0 {
-		return
-	}
+// unwatchAll marks whole items, so every Episode one holds. The items given together are copies of one Episode, and all are left alone once any was played again.
+func (w *serverWrites) unwatchAll(ctx context.Context, opened mediasource.UnwatchingSource, episodes [][]*copyToMark) {
 	var g errgroup.Group
 	g.SetLimit(maxConcurrentMarks)
-	for _, a := range approved {
+	for _, copies := range episodes {
 		g.Go(func() error {
-			w.unwatch(ctx, opened, a)
+			for _, c := range w.playedAsBackedUp(ctx, opened, copies) {
+				w.unwatch(ctx, opened, c)
+			}
 			return nil
 		})
 	}
 	_ = g.Wait()
-	w.log(ctx).Info("episodes marked as unwatched on media source", "user_id", w.userID, "media_source_id", w.source.ID, "approved", len(approved), "written", countWritten(writesOf(approved)))
 }
 
-func (w *serverWrites) unwatch(ctx context.Context, opened mediasource.RestorableSource, a *approvedEpisode) {
-	c := a.write
-	if c.failure = w.whyNotTried(ctx); c.failure != "" || !w.isPlayedAsBackedUp(ctx, a) {
+func (w *serverWrites) unwatch(ctx context.Context, opened mediasource.UnwatchingSource, c *copyToMark) {
+	if c.failure = w.whyNotTried(ctx); c.failure != "" {
+		return
+	}
+	if c.failure = w.stopUnlessAllowed(ctx); c.failure != "" {
 		return
 	}
 	ids, err := w.record(ctx, []*copyToMark{c}, store.MarkedAsUnwatched)
@@ -96,19 +96,35 @@ func (w *serverWrites) whyNotTried(ctx context.Context) string {
 	return w.whyStopped()
 }
 
-// isPlayedAsBackedUp settles an item that is unplayed, as marking it would clear its resume position, or whose last play the Backup doesn't have.
-func (w *serverWrites) isPlayedAsBackedUp(ctx context.Context, a *approvedEpisode) bool {
-	state, err := w.opened.PlayState(ctx, a.write.itemID)
-	switch {
-	case err != nil:
-		w.log(ctx).Warn("could not check an item before unwatching it", "user_id", w.userID, "media_source_id", w.source.ID, "item_id", a.write.itemID, "error", err)
-		a.write.failure = w.noteUnreadable(ctx, err)
-	case !state.Played:
-		a.write.outcome = copyNotNeeded
-	case !isSameDate(state.LastPlayedAt, a.shownPlayedAt):
-		a.write.failure = failurePlayedSinceBackup
-	default:
-		return true
+// playedAsBackedUp settles the items that are unplayed, as marking one would clear its resume position, and all of them when the Backup lacks the last play
+// of any.
+func (w *serverWrites) playedAsBackedUp(ctx context.Context, opened mediasource.UnwatchingSource, copies []*copyToMark) []*copyToMark {
+	var played []*copyToMark
+	for _, c := range copies {
+		if failure := w.whyNotTried(ctx); failure != "" {
+			failAll(copies, failure)
+			return nil
+		}
+		state, err := opened.PlayState(ctx, c.itemID)
+		switch {
+		case err != nil:
+			w.log(ctx).Warn("could not check an item before unwatching it", "user_id", w.userID, "media_source_id", w.source.ID, "item_id", c.itemID, "error", err)
+			failAll(copies, w.noteUnreadable(ctx, err))
+			return nil
+		case !state.Played:
+			c.outcome = copyNotNeeded
+		case !isSameDate(state.LastPlayedAt, c.backedUpPlayedAt):
+			leavePlayed(copies)
+			return nil
+		default:
+			played = append(played, c)
+		}
 	}
-	return false
+	return played
+}
+
+func leavePlayed(copies []*copyToMark) {
+	for _, c := range copies {
+		c.outcome, c.failure = copyPlayedSince, failurePlayedSinceBackup
+	}
 }

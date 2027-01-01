@@ -27,3 +27,14 @@ LEFT JOIN LATERAL (
 ) unwatched ON true
 WHERE p.user_id = $1 AND p.marked_as = 'watched' AND p.outcome <> 'failed' AND (p.shown_played_at IS NULL OR p.shown_played_at IS DISTINCT FROM p.real_played_at)
 ORDER BY p.id;
+
+-- name: ListRestoredPlays :many
+SELECT p.media_source_identity, p.item_id, p.attempted_at, p.show_tvdb_id, p.season, p.episode_number, p.last_episode_number, p.episode_tvdb_id, p.episode_tmdb_id, p.episode_imdb_id
+FROM mirror_records p
+WHERE p.user_id = $1 AND p.written_by = 'restore' AND p.marked_as = 'watched' AND p.outcome <> 'failed'
+    AND NOT EXISTS (
+        SELECT 1 FROM mirror_records u
+        WHERE u.user_id = p.user_id AND u.marked_as = 'unwatched' AND u.outcome = 'succeeded' AND u.media_source_identity = p.media_source_identity
+            AND u.item_id = p.item_id AND u.id > p.id
+    )
+ORDER BY p.id;

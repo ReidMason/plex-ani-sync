@@ -17,7 +17,7 @@ const pages = [
   {
     path: "/mirror",
     title: "Mirror",
-    description: "Mark episodes watched on one media source as played on the others.",
+    description: "Mark episodes watched or unwatched on one media source the same on the others.",
   },
   {
     path: "/backups",

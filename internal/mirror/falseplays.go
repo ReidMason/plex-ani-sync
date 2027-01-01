@@ -59,7 +59,7 @@ func (f FalsePlays) Correct(serverIdentity string, tvdbID int64, seasons []media
 			corrected := false
 			for n := range e.Copies {
 				if realPlayedAt, found := f.find(readCopy{serverIdentity: serverIdentity, tvdbID: tvdbID, season: season.Number, episode: *e, Copy: e.Copies[n]}); found {
-					e.Copies[n].LastWatchedAt, e.Copies[n].Mirrored, corrected = realPlayedAt, true, true
+					e.Copies[n].FalseWatchedAt, e.Copies[n].LastWatchedAt, e.Copies[n].Mirrored, corrected = e.Copies[n].LastWatchedAt, realPlayedAt, true, true
 				}
 			}
 			if !corrected {

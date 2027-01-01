@@ -22,6 +22,19 @@ func (p mirrorPlan) assertToUnwatch(t *testing.T, sourceURL string, want ...stri
 	}
 }
 
+type failingMarks interface{ FailMarks(itemIDs ...string) }
+
+// mirrorLeavingWaiting runs Mirror while the server fails to unwatch the item, and so leaves that waiting.
+func (b *browser) mirrorLeavingWaiting(target failingMarks, itemID string) {
+	b.t.Helper()
+	target.FailMarks(itemID)
+	run := b.mustMirror()
+	target.FailMarks()
+	if len(run.Failed) != 1 || run.Failed[0].MarkAs != "unwatched" || len(run.Failed.lines()) != 1 {
+		b.t.Fatalf("run %+v, want one failed unwatch", run)
+	}
+}
+
 // startAgainInMirror leaves a Media Source out and includes it again.
 func (b *browser) startAgainInMirror(url string) {
 	b.t.Helper()
@@ -39,6 +52,14 @@ func mirroredToJellyfin(t *testing.T, opts ...appOption) (*app, *browser, *plexs
 	return p, b, plex, jellyfin
 }
 
+// assertUnwatched counts only what was to be unwatched.
+func (r mirrorRun) assertUnwatched(t *testing.T, unwatched, alreadyUnwatched, playedSince int) {
+	t.Helper()
+	if r.Unwatched != unwatched || r.AlreadyUnwatched != alreadyUnwatched || r.PlayedSince != playedSince {
+		t.Errorf("unwatched %d, already unwatched %d, played since %d; want %d, %d, %d", r.Unwatched, r.AlreadyUnwatched, r.PlayedSince, unwatched, alreadyUnwatched, playedSince)
+	}
+}
+
 func assertNothingUnwatched(t *testing.T, plex *plexservertest.Server, jellyfins ...*jellyfinservertest.Server) {
 	t.Helper()
 	sent := plex.Unmarks()
@@ -50,32 +71,39 @@ func assertNothingUnwatched(t *testing.T, plex *plexservertest.Server, jellyfins
 	}
 }
 
-func TestAnUnwatchWaitsInEveryPlanAndRunWithoutChangingAServer(t *testing.T) {
+func TestAnUnwatchThatFailsIsTriedAgainByEveryRunUntilItWorks(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
 		unwatch func(*plexservertest.Server, *jellyfinservertest.Server)
-		target  func(*plexservertest.Server, *jellyfinservertest.Server) string
+		target  func(*plexservertest.Server, *jellyfinservertest.Server) (url, itemID string)
 	}{
 		"from plex to jellyfin": {
 			unwatch: func(plex *plexservertest.Server, _ *jellyfinservertest.Server) { plex.Unwatch(plexItem(1)) },
-			target:  func(_ *plexservertest.Server, jellyfin *jellyfinservertest.Server) string { return jellyfin.URL },
+			target: func(_ *plexservertest.Server, jellyfin *jellyfinservertest.Server) (string, string) {
+				return jellyfin.URL, jellyfinItem(1)
+			},
 		},
 		"from jellyfin, where mirror made the play, to plex": {
 			unwatch: func(_ *plexservertest.Server, jellyfin *jellyfinservertest.Server) {
 				jellyfin.Unwatch(jellyfinItem(1), "alice")
 			},
-			target: func(plex *plexservertest.Server, _ *jellyfinservertest.Server) string { return plex.URL },
+			target: func(plex *plexservertest.Server, _ *jellyfinservertest.Server) (string, string) {
+				return plex.URL, plexItem(1)
+			},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			p, b, plex, jellyfin := mirroredToJellyfin(t)
 			c.unwatch(plex, jellyfin)
+			url, itemID := c.target(plex, jellyfin)
+			plex.FailMarks(itemID)
+			jellyfin.FailMarks(itemID)
 			plexMarks, jellyfinMarks := len(plex.Marks()), len(jellyfin.Marks())
 			assertWaiting := func() {
 				t.Helper()
 				plan := b.mustMakeMirrorPlan()
-				plan.assertToUnwatch(t, c.target(plex, jellyfin), "Frieren 1x2")
+				plan.assertToUnwatch(t, url, "Frieren 1x2")
 				plan.assertProposed(t, plex.URL)
 				plan.assertProposed(t, jellyfin.URL)
 				plan.assertSkipped(t)
@@ -85,9 +113,10 @@ func TestAnUnwatchWaitsInEveryPlanAndRunWithoutChangingAServer(t *testing.T) {
 			assertWaiting()
 			for range 3 {
 				run := b.mustMirror()
-				run.assertCounts(t, 0, 0, 0)
-				if run.Waiting != 1 {
-					t.Errorf("%d unwatches waiting, want 1", run.Waiting)
+				run.assertCounts(t, 0, 0, 1)
+				run.assertFailed(t, "Frieren 1x2 on "+url+": The server gave no clear answer, so it may or may not have been marked")
+				if run.Failed[0].MarkAs != "unwatched" || run.Unwatched != 0 {
+					t.Errorf("run %+v, want a failed unwatch", run)
 				}
 				p.clock.Advance(time.Hour)
 				assertWaiting()
@@ -96,7 +125,13 @@ func TestAnUnwatchWaitsInEveryPlanAndRunWithoutChangingAServer(t *testing.T) {
 			b = startApp(t, restartOf(p)).signedIn("sub-alice", "Alice")
 			assertWaiting()
 
-			assertNothingUnwatched(t, plex, jellyfin)
+			plex.FailMarks()
+			jellyfin.FailMarks()
+			b.mustMirror().assertUnwatched(t, 1, 0, 0)
+			plan := b.mustMakeMirrorPlan()
+			plan.assertToUnwatch(t, url)
+			plan.assertProposed(t, plex.URL)
+			plan.assertProposed(t, jellyfin.URL)
 			if len(plex.Marks()) != plexMarks || len(jellyfin.Marks()) != jellyfinMarks {
 				t.Errorf("marked %q on plex and %q on jellyfin while waiting", plex.Marks(), jellyfin.Marks())
 			}
@@ -110,7 +145,8 @@ func TestPlayingAnEpisodeAgainCancelsItsUnwatch(t *testing.T) {
 		t.Parallel()
 		p, b, plex, jellyfin := mirroredToJellyfin(t)
 		plex.Unwatch(plexItem(1))
-		b.mustMirror().assertCounts(t, 0, 0, 0)
+		b.mirrorLeavingWaiting(jellyfin, jellyfinItem(1))
+		unmarks := len(jellyfin.Unmarks())
 		p.clock.Advance(time.Hour)
 
 		jellyfin.PlayAt(jellyfinItem(1), "alice", p.clock.Now())
@@ -119,22 +155,23 @@ func TestPlayingAnEpisodeAgainCancelsItsUnwatch(t *testing.T) {
 		plan := b.mustMakeMirrorPlan()
 		plan.assertToUnwatch(t, plex.URL)
 		plan.assertToUnwatch(t, jellyfin.URL)
-		assertNothingUnwatched(t, plex, jellyfin)
+		assertNothingUnwatched(t, plex)
+		if got := jellyfin.Unmarks(); len(got) != unmarks {
+			t.Errorf("unwatched %q after it was played again", got[unmarks:])
+		}
 	})
 	t.Run("where it was unwatched", func(t *testing.T) {
 		t.Parallel()
 		p, b, plex, jellyfin := mirroredToJellyfin(t)
 		plex.Unwatch(plexItem(1))
-		b.mustMirror()
+		b.mirrorLeavingWaiting(jellyfin, jellyfinItem(1))
 		p.clock.Advance(time.Hour)
 
 		plex.PlayAt(plexItem(1), p.clock.Now())
 
 		run := b.mustMirror()
 		run.assertCounts(t, 0, 0, 0)
-		if run.Waiting != 0 {
-			t.Errorf("%d unwatches waiting, want none", run.Waiting)
-		}
+		run.assertUnwatched(t, 0, 0, 0)
 		b.mustMakeMirrorPlan().assertToUnwatch(t, jellyfin.URL)
 	})
 }
@@ -176,9 +213,7 @@ func TestAnUnwatchOnlyADryRunSawIsStillFoundByTheNextRun(t *testing.T) {
 	b.mustMakeMirrorPlan().assertToUnwatch(t, jellyfin.URL)
 	plex.Unwatch(plexItem(0))
 
-	if run := b.mustMirror(); run.Waiting != 1 {
-		t.Errorf("%d unwatches waiting, want 1", run.Waiting)
-	}
+	b.mustMirror().assertUnwatched(t, 1, 0, 0)
 }
 
 func TestAnUnplayedEpisodeWithANewStartingPointIsPlayedAgainRatherThanUnwatched(t *testing.T) {
@@ -282,7 +317,7 @@ func TestAnEpisodeIsNotPlayedWhileItsUnwatchWaitsOnAnUnavailableServer(t *testin
 	t.Parallel()
 	p, b, plex, jellyfin := mirroredToJellyfin(t)
 	plex.Unwatch(plexItem(0))
-	b.mustMirror()
+	b.mirrorLeavingWaiting(jellyfin, jellyfinItem(0))
 	third := withThirdServer(t, b)
 	plex.SetDown(true)
 
@@ -306,7 +341,7 @@ func TestAnUnwatchOutlivesItsItemGoingMissing(t *testing.T) {
 	t.Parallel()
 	_, b, plex, jellyfin := mirroredToJellyfin(t)
 	plex.Unwatch(plexItem(0))
-	b.mustMirror()
+	b.mirrorLeavingWaiting(jellyfin, jellyfinItem(0))
 	plex.SetMissing(plexItem(0), true)
 
 	b.mustMakeMirrorPlan().assertToUnwatch(t, jellyfin.URL)
@@ -353,9 +388,9 @@ func TestUnwatchesAreCountedInTheLogAndListedAtDebugLevel(t *testing.T) {
 		return line
 	}
 
-	first := linesOf(t, logs, func() { b.mustMirror() })
+	first := linesOf(t, logs, func() { b.mirrorLeavingWaiting(jellyfin, jellyfinItem(0)) })
 	p.clock.Advance(time.Hour)
-	second := linesOf(t, logs, func() { b.mustMirror() })
+	second := linesOf(t, logs, func() { b.mirrorLeavingWaiting(jellyfin, jellyfinItem(0)) })
 	jellyfin.PlayAt(jellyfinItem(0), "alice", p.clock.Now())
 	third := linesOf(t, logs, func() { b.mustMirror() })
 
@@ -364,8 +399,8 @@ func TestUnwatchesAreCountedInTheLogAndListedAtDebugLevel(t *testing.T) {
 		logLine{"level": "INFO", "msg": "unwatches compared", "found": 1.0, "waiting": 1.0, "cancelled": 0.0},
 		with(episode("episode unwatched", "1"), "reason", "It was watched when last read, and isn't now"),
 		with(episode("episode has a new starting point", "2"), "reason", "Its added date changed"),
-		logLine{"level": "INFO", "msg": "mirror finished", "unwatches_waiting": 1.0},
-		logLine{"level": "DEBUG", "msg": "mirror change", "episode": "1x1", "media_source_id": jellyfinID, "marked_as": "unwatched", "outcome": "waiting"},
+		logLine{"level": "INFO", "msg": "mirror finished", "unwatched": 0.0, "failed": 1.0},
+		logLine{"level": "DEBUG", "msg": "mirror change", "episode": "1x1", "media_source_id": jellyfinID, "marked_as": "unwatched", "outcome": "failed"},
 	)
 	assertLogged(t, second, logLine{"msg": "unwatches compared", "found": 0.0, "waiting": 1.0, "cancelled": 0.0})
 	assertLogged(t, third, logLine{"msg": "unwatches compared", "found": 0.0, "waiting": 0.0, "cancelled": 1.0},
@@ -396,7 +431,7 @@ func TestALibraryOnlyReachedThroughAnUnreadableAddressKeepsWhatWasRemembered(t *
 
 	setIdentities("")
 	b.mustMakeMirrorPlan().assertToUnwatch(t, jellyfin.URL, "Frieren 1x1")
-	b.mustMirror().assertCounts(t, 0, 0, 0)
+	b.mirrorLeavingWaiting(jellyfin, jellyfinItem(0))
 	setIdentities("machine-1")
 
 	b.mustMakeMirrorPlan().assertToUnwatch(t, jellyfin.URL, "Frieren 1x1", "Frieren 1x4")
@@ -480,8 +515,6 @@ func TestAnUnwatchIsFoundWhenAnyAddressOfTheServerCanBeCopiedFrom(t *testing.T) 
 	plex.Unwatch(plexItem(0))
 
 	b.mustMakeMirrorPlan().assertToUnwatch(t, jellyfin.URL, "Frieren 1x1")
-	if run := b.mustMirror(); run.Waiting != 1 {
-		t.Errorf("%d unwatches waiting, want 1", run.Waiting)
-	}
+	b.mirrorLeavingWaiting(jellyfin, jellyfinItem(0))
 	b.mustMakeMirrorPlan().assertToUnwatch(t, jellyfin.URL, "Frieren 1x1")
 }

@@ -307,7 +307,7 @@ function Plan({ plan, applying, onApprove }: PlanProps) {
       />
       <Changes
         title="Mark as unwatched"
-        description={`${sameServer ? "Watched since the backup." : "Watched on this server, but not in the backup of the other one, so it may be this server's own history."} Marking these as unwatched also clears their play dates, play counts and resume positions on the server.`}
+        description={`${sameServer ? "Watched since the backup." : "Watched on this server, but not in the backup of the other one, so it may be this server's own history."} Marking these as unwatched also clears their play dates, play counts and resume positions on the server. If Mirror copies from this server, its next run also marks them as unwatched on the others.`}
         shows={removals}
         matches={matches}
         ticks={ticks}

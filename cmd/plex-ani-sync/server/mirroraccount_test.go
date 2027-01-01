@@ -30,9 +30,7 @@ func withUnwatchWaiting(t *testing.T, opts ...appOption) (p *app, b *browser, pl
 	t.Helper()
 	p, b, plex, jellyfin = mirroredToJellyfin(t, opts...)
 	plex.Unwatch(plexItem(1))
-	if run := b.mustMirror(); run.Waiting != 1 {
-		t.Fatalf("%d unwatches waiting, want 1", run.Waiting)
-	}
+	b.mirrorLeavingWaiting(jellyfin, jellyfinItem(1))
 	third = newJellyfinWithAnime(t)
 	addJellyfinEpisodes(third, "Frieren", "77", 1, 2, nil)
 	b.includeInMirror(b.addJellyfinAnimeAs(third.URL, "alice", jellyfinPassword), jellyfinAnime)
@@ -42,6 +40,7 @@ func withUnwatchWaiting(t *testing.T, opts ...appOption) (p *app, b *browser, pl
 func TestAnotherPlexAccountIsANewStartingPoint(t *testing.T) {
 	t.Parallel()
 	p, b, plex, jellyfin, third := withUnwatchWaiting(t)
+	before := len(jellyfin.Unmarks())
 
 	b.linkBea(p, plex)
 
@@ -55,7 +54,10 @@ func TestAnotherPlexAccountIsANewStartingPoint(t *testing.T) {
 		t.Errorf("bea has %d plays, want 1", got)
 	}
 	b.mustMakeMirrorPlan().assertToUnwatch(t, jellyfin.URL)
-	assertNothingUnwatched(t, plex, jellyfin, third)
+	assertNothingUnwatched(t, plex, third)
+	if got := jellyfin.Unmarks()[before:]; len(got) > 0 {
+		t.Errorf("unwatched %q for the account linked before", got)
+	}
 }
 
 func TestAnUnwatchOfAnotherPlexAccountHoldsNothingBackWhileTheServerIsUnavailable(t *testing.T) {
@@ -93,9 +95,10 @@ func TestLinkingAnotherPlexAccountDuringARunNeverMixesTheirWatchedState(t *testi
 		b.linkBea(p, plex)
 		release()
 
-		if run := <-done; run.Waiting != 0 || run.Marked != 3 {
-			t.Errorf("run %+v, want 3 marked and nothing waiting", run)
+		if run := <-done; run.Unwatched != 0 || len(run.Failed) != 0 || run.Marked != 3 {
+			t.Errorf("run %+v, want 3 marked and nothing to unwatch", run)
 		}
+		assertNothingUnwatched(t, plex, jellyfin)
 		b.mustMakeMirrorPlan().assertToUnwatch(t, jellyfin.URL)
 	})
 	t.Run("once the libraries are read", func(t *testing.T) {
@@ -112,12 +115,10 @@ func TestLinkingAnotherPlexAccountDuringARunNeverMixesTheirWatchedState(t *testi
 		b.linkBea(p, plex)
 		release()
 
-		if run := <-done; run.Waiting != 1 {
-			t.Errorf("%d unwatches waiting, want the one of the account that was read", run.Waiting)
-		}
+		(<-done).assertUnwatched(t, 1, 0, 0)
 		plan := b.mustMakeMirrorPlan()
 		plan.assertToUnwatch(t, jellyfin.URL)
-		plan.assertProposed(t, plex.URL, everyFrieren...)
+		plan.assertProposed(t, plex.URL, "Frieren 1x2", "Frieren 1x3")
 	})
 }
 
@@ -226,11 +227,11 @@ func TestAnotherJellyfinUserIsANewStartingPoint(t *testing.T) {
 	})
 	t.Run("while it is Unavailable", func(t *testing.T) {
 		t.Parallel()
-		_, b, _, jellyfin, third := withUnwatchWaiting(t)
+		_, b, plex, jellyfin, third := withUnwatchWaiting(t)
 		jellyfin.AddUser("bob", bobsPassword)
 		third.Unwatch(jellyfinItem(0), "alice")
 		jellyfin.Unwatch(jellyfinItem(0), "alice")
-		b.mustMirror()
+		b.mirrorLeavingWaiting(plex, plexItem(0))
 		signInAsBob(b, jellyfin)
 		jellyfin.SetDown(true)
 
@@ -248,9 +249,8 @@ func TestAnotherJellyfinUserIsANewStartingPoint(t *testing.T) {
 		signInAsBob(b, jellyfin)
 		release()
 
-		if run := <-done; run.Waiting != 0 {
-			t.Errorf("%d unwatches waiting, want none", run.Waiting)
-		}
+		(<-done).assertUnwatched(t, 0, 0, 0)
+		assertNothingUnwatched(t, plex, jellyfin)
 		b.mustMakeMirrorPlan().assertToUnwatch(t, plex.URL)
 	})
 }
@@ -261,7 +261,7 @@ func TestAnUnwatchIsOnlySettledForAnUnconfirmedAccountWhenALaterRunCouldNotSeeWh
 		t.Parallel()
 		p, b, plex, jellyfin := mirroredToJellyfin(t)
 		plex.Unwatch(plexItem(1))
-		b.mustMirror()
+		b.mirrorLeavingWaiting(jellyfin, jellyfinItem(1))
 		p.tv.SetDown(true)
 		p.clock.Advance(time.Hour)
 		jellyfin.PlayAt(jellyfinItem(1), "alice", p.clock.Now())
@@ -276,7 +276,7 @@ func TestAnUnwatchIsOnlySettledForAnUnconfirmedAccountWhenALaterRunCouldNotSeeWh
 	t.Run("a play without a date can't", func(t *testing.T) {
 		t.Parallel()
 		p, b, plex, jellyfin, third := withUnwatchWaiting(t)
-		b.mustMirror().assertCounts(t, 1, 0, 0)
+		b.mirrorLeavingWaiting(jellyfin, jellyfinItem(1))
 		p.tv.SetDown(true)
 		third.PlayAt(jellyfinItem(1), "alice", time.Time{})
 		plex.FailMarks(plexItem(1))

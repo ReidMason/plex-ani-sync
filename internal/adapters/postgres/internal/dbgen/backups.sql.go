@@ -30,7 +30,7 @@ func (q *Queries) DeleteBackup(ctx context.Context, arg DeleteBackupParams) (int
 
 const deleteExpiredBackups = `-- name: DeleteExpiredBackups :many
 DELETE FROM backups b
-WHERE b.trigger IN ('daily', 'before_restore')
+WHERE b.trigger IN ('daily', 'before_restore', 'before_mirror')
     AND b.made_at < $1
     AND EXISTS (
         SELECT 1 FROM backups newer

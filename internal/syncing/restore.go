@@ -195,7 +195,7 @@ func (sy *syncer) saveRestorePlan(ctx context.Context, userID int64, plan stored
 // restoreTarget has what was read through opened, which keeps the sign-in it was read with.
 type restoreTarget struct {
 	source  store.MediaSource
-	opened  mediasource.RestorableSource
+	opened  mediasource.UnwatchingSource
 	current backup.Document
 	// sameKind has every Media Source that could be the same server.
 	sameKind []store.MediaSource
@@ -240,7 +240,7 @@ func (sy *syncer) restoreTargetUnavailable(ctx context.Context, userID int64, un
 
 // readIfIdentifiedAs returns nil for another server than the one wanted, if any.
 func (sy *syncer) readIfIdentifiedAs(ctx context.Context, userID int64, source store.MediaSource, wanted string) (target *restoreTarget, unavailableCause, err error) {
-	opened, openErr := sy.mediaSources.OpenToRestore(ctx, userID, source)
+	opened, openErr := sy.mediaSources.OpenToUnwatch(ctx, userID, source)
 	unavailableCause, err = splitOpenError(openErr)
 	if err != nil || unavailableCause != nil {
 		return nil, unavailableCause, err

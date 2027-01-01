@@ -20,16 +20,18 @@ import (
 
 // mirrorRun is the last one kept, or what the server answered to Mirror now.
 type mirrorRun struct {
-	RanAt       time.Time                `json:"ranAt"`
-	Trigger     string                   `json:"trigger"`
-	Failure     string                   `json:"failure"`
-	Marked      int                      `json:"marked"`
-	NotNeeded   int                      `json:"notNeeded"`
-	Waiting     int                      `json:"unwatchesWaiting"`
-	Failed      mirrorLeft               `json:"failed"`
-	Skipped     mirrorLeft               `json:"skipped"`
-	Unavailable []unavailableMediaSource `json:"unavailableMediaSources"`
-	Error       string                   `json:"error"`
+	RanAt            time.Time                `json:"ranAt"`
+	Trigger          string                   `json:"trigger"`
+	Failure          string                   `json:"failure"`
+	Marked           int                      `json:"marked"`
+	NotNeeded        int                      `json:"notNeeded"`
+	Unwatched        int                      `json:"unwatched"`
+	AlreadyUnwatched int                      `json:"alreadyUnwatched"`
+	PlayedSince      int                      `json:"playedSince"`
+	Failed           mirrorLeft               `json:"failed"`
+	Skipped          mirrorLeft               `json:"skipped"`
+	Unavailable      []unavailableMediaSource `json:"unavailableMediaSources"`
+	Error            string                   `json:"error"`
 }
 
 func (b *browser) mirrorNow() (int, mirrorRun) {
@@ -658,7 +660,7 @@ func TestAnotherUserCannotStartARunOrSeeItsResult(t *testing.T) {
 	}
 }
 
-func TestMirrorNeverAsksAServerToMarkAnEpisodeUnwatched(t *testing.T) {
+func TestARunWithoutUnwatchesNeverAsksAServerToMarkAnEpisodeUnwatched(t *testing.T) {
 	t.Parallel()
 	_, b, _, jellyfin := plexToJellyfin(t)
 

@@ -208,6 +208,7 @@ func (m mirrorMemory) addTo(sources []mirror.Source) ([]mirror.Source, error) {
 			continue
 		}
 		waiting := mirror.WaitingOn(mirror.MediaSource(toMediaSourceJSON(server.source)), remembered)
+		waiting.ServerIdentity = server.owner.ServerIdentity
 		waiting.CanCopyFrom = server.direction.CanCopyFrom()
 		out = append(out, waiting)
 	}
@@ -231,17 +232,11 @@ type sourceItem struct {
 }
 
 // remember keeps what a run read and marked. Anything it didn't read stays as it was, apart from unwatches that are settled.
-func (sy *syncer) remember(ctx context.Context, pool mirrorPoolRead, memory mirrorMemory, unwatches []mirror.Unwatch, changes []*mirrorChange) error {
-	marked := map[sourceItem]bool{}
-	for _, c := range changes {
-		for _, each := range c.copies {
-			if each.outcome != copyKept {
-				marked[sourceItem{c.mediaSource.ID, each.itemID}] = true
-			}
-		}
-	}
+func (sy *syncer) remember(ctx context.Context, work mirrorWork, changes []*mirrorChange) error {
+	pool, memory := work.pool, work.memory
+	marked := markedByRun(changes)
 	found := map[sourceItem]mirror.Unwatch{}
-	for _, u := range unwatches {
+	for _, u := range work.unwatchesAfter(marked) {
 		found[sourceItem{u.MediaSourceID, u.ItemID}] = u
 	}
 	states := make([][]store.MirrorItemState, len(memory.servers))
@@ -271,10 +266,44 @@ func (sy *syncer) remember(ctx context.Context, pool mirrorPoolRead, memory mirr
 	})
 }
 
+// markedByRun has what each item certainly is since, whether or not the run had to mark it.
+func markedByRun(changes []*mirrorChange) map[sourceItem]mirror.MarkAs {
+	out := map[sourceItem]mirror.MarkAs{}
+	for _, c := range changes {
+		for _, each := range c.copies {
+			if each.outcome == copyWritten || each.outcome == copyNotNeeded {
+				out[sourceItem{c.mediaSource.ID, each.itemID}] = c.MarkAs
+			}
+		}
+	}
+	return out
+}
+
+// unwatchesAfter finds those of the User again, as one is finished once it has been carried out everywhere.
+func (w mirrorWork) unwatchesAfter(marked map[sourceItem]mirror.MarkAs) []mirror.Unwatch {
+	sources := slices.Clone(w.sources)
+	isAnyUnwatched := false
+	for item, as := range marked {
+		if as != mirror.MarkAsUnwatched {
+			continue
+		}
+		isAnyUnwatched = true
+		at := slices.IndexFunc(sources, func(s mirror.Source) bool { return s.MediaSource.ID == item.sourceID && !s.Unavailable })
+		if sources[at].Unwatched == nil {
+			sources[at].Unwatched = map[string]bool{}
+		}
+		sources[at].Unwatched[item.itemID] = true
+	}
+	if !isAnyUnwatched {
+		return w.plan.Unwatches
+	}
+	return mirror.NewPlan(sources, w.restored...).Unwatches
+}
+
 // listing is an item as listed in one Library.
 type listing struct{ libraryKey, itemID string }
 
-func statesRead(read sourceRead, marked map[sourceItem]bool, unwatches map[sourceItem]mirror.Unwatch) ([]store.MirrorItemState, error) {
+func statesRead(read sourceRead, marked map[sourceItem]mirror.MarkAs, unwatches map[sourceItem]mirror.Unwatch) ([]store.MirrorItemState, error) {
 	seen := map[listing]bool{}
 	var out []store.MirrorItemState
 	for _, show := range read.shows {
@@ -287,7 +316,7 @@ func statesRead(read sourceRead, marked map[sourceItem]bool, unwatches map[sourc
 					}
 					seen[at] = true
 					item := sourceItem{read.source.ID, c.ItemID}
-					state := store.MirrorItemState{LibraryKey: show.LibraryKey, ItemID: c.ItemID, Watched: c.Watched || marked[item], CopiedFrom: read.direction.CanCopyFrom(), AddedAt: c.AddedAt, ReadAt: read.readAt}
+					state := store.MirrorItemState{LibraryKey: show.LibraryKey, ItemID: c.ItemID, Watched: marked[item] == mirror.MarkAsWatched || c.Watched && marked[item] == "", CopiedFrom: read.direction.CanCopyFrom(), AddedAt: c.AddedAt, ReadAt: read.readAt}
 					if u, isUnwatched := unwatches[item]; isUnwatched && !state.Watched && u.Outcome == mirror.UnwatchWaiting {
 						episodes, err := json.Marshal(u.Episodes)
 						if err != nil {
