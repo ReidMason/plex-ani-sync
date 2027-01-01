@@ -8,6 +8,7 @@ Plex stamps a marked Episode with the current time and ignores any date sent wit
 
 - An Episode unwatched on one server is proposed again until it is unwatched on every server in the pool.
 - Records of mirrored plays must outlive the Media Source, or its false dates would count once the server is added again.
+- A Restore marks Episodes in the same way, so its plays are recorded with Mirror's and their dates ignored alike. Its real dates come from the Backup.
 - Plex shows the time of the Mirror as when the Episode was watched.
 - Marking an Episode that is already played raises its play count on Plex, so each Episode is read once more just before it is marked. Nothing else is checked again when a Mirror Plan is applied: reading whole Libraries took over a minute, and the User has approved the changes by then.
 - A false date is only replaced by the real one while the Episode is certainly the same: by its own IDs, or by its place in the Show on the same server. If the item has been identified as another Episode since, its date is dropped instead, so an Entry with no other date is treated as being watched.

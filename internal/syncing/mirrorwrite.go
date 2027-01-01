@@ -39,17 +39,20 @@ func (sy *syncer) writeToServer(ctx context.Context, userID int64, target select
 		return
 	}
 	defer sy.dropCachedShows(context.WithoutCancel(ctx), target, opened.SignInID())
-	server := &serverWrites{syncer: sy, userID: userID, source: target.source, identity: target.identity, opened: opened}
+	sy.newServerWrites(userID, target.source, target.identity, opened, store.WrittenByMirror).writeAll(ctx, copies)
+}
+
+func (w *serverWrites) writeAll(ctx context.Context, copies []*approvedCopy) {
 	var g errgroup.Group
 	g.SetLimit(maxConcurrentMarks)
 	for _, file := range groupByFile(copies) {
 		g.Go(func() error {
-			server.writeFile(ctx, file)
+			w.writeFile(ctx, file)
 			return nil
 		})
 	}
 	_ = g.Wait()
-	sy.logger.Info("mirror wrote to media source", "user_id", userID, "media_source_id", target.source.ID, "approved", len(copies), "written", countWritten(copies))
+	w.logger.Info("episodes marked on media source", "user_id", w.userID, "media_source_id", w.source.ID, "written_by", w.writtenBy, "approved", len(copies), "written", countWritten(copies))
 }
 
 func groupByFile(copies []*approvedCopy) [][]*approvedCopy {
@@ -84,10 +87,16 @@ type serverWrites struct {
 	source   store.MediaSource
 	identity string
 	opened   mediasource.OpenSource
+	// writtenBy is kept in each record.
+	writtenBy store.MirrorWriter
 
 	mu         sync.Mutex
 	unanswered int
 	stopped    string
+}
+
+func (sy *syncer) newServerWrites(userID int64, source store.MediaSource, identity string, opened mediasource.OpenSource, writtenBy store.MirrorWriter) *serverWrites {
+	return &serverWrites{syncer: sy, userID: userID, source: source, identity: identity, opened: opened, writtenBy: writtenBy}
 }
 
 // writeFile marks the copies in one file, in turn. Whether Plex marks the others along with the first is unknown, so all are recorded before any is sent.
@@ -245,7 +254,7 @@ func (w *serverWrites) whyRefused(ctx context.Context) string {
 func (w *serverWrites) recordOf(c *approvedCopy) store.MirrorRecord {
 	ids := c.ExternalIDs
 	return store.MirrorRecord{
-		UserID: w.userID, AttemptedAt: w.now(), MediaSourceURL: w.source.URL, MediaSourceKind: w.source.Kind, MediaSourceIdentity: w.identity, ItemID: c.itemID,
+		UserID: w.userID, WrittenBy: w.writtenBy, AttemptedAt: w.now(), MediaSourceURL: w.source.URL, MediaSourceKind: w.source.Kind, MediaSourceIdentity: w.identity, ItemID: c.itemID,
 		ShowTitle: c.showTitle, EpisodeTitle: c.Title, RealPlayedAt: c.LastPlayedAt,
 		Episode: store.MirroredEpisode{
 			ShowTVDBID: c.tvdbID, Season: c.Season, Number: c.Number, LastNumber: c.LastNumber, TVDBID: ids.TVDB, TMDBID: ids.TMDB, IMDBID: ids.IMDB,

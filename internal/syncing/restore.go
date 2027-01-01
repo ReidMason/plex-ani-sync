@@ -31,6 +31,9 @@ func (e RestoreTargetUnavailableError) Error() string {
 	return "the media source to restore to could not be read"
 }
 
+// storedTimePrecision is the database's, so that a plan just made can be told from another by its date.
+const storedTimePrecision = time.Microsecond
+
 type restoreAccount string
 
 const (
@@ -72,24 +75,28 @@ type RestorePlan struct {
 
 // RestorePlan returns ErrNoPlan when the User has never made one, or it was encrypted with another key.
 func (sy *syncer) RestorePlan(ctx context.Context, userID int64) (RestorePlan, error) {
+	stored, madeAt, err := sy.openRestorePlan(ctx, userID)
+	return RestorePlan{restorePlanContent: stored.restorePlanContent, MadeAt: madeAt}, err
+}
+
+func (sy *syncer) openRestorePlan(ctx context.Context, userID int64) (stored storedRestorePlan, madeAt time.Time, err error) {
 	row, err := sy.db.RestorePlan(ctx, userID)
 	if errors.Is(err, store.ErrNotFound) {
-		return RestorePlan{}, ErrNoPlan
+		return stored, madeAt, ErrNoPlan
 	}
 	if err != nil {
-		return RestorePlan{}, err
+		return stored, madeAt, err
 	}
 	raw, err := sy.box.Open(row.PlanEncrypted)
 	if err != nil {
 		sy.logger.Warn("open restore plan failed", "user_id", userID, "error", err)
-		return RestorePlan{}, ErrNoPlan
+		return stored, madeAt, ErrNoPlan
 	}
-	var stored storedRestorePlan
 	err = json.Unmarshal(raw, &stored)
-	return RestorePlan{restorePlanContent: stored.restorePlanContent, MadeAt: row.MadeAt.UTC()}, err
+	return stored, row.MadeAt.UTC(), err
 }
 
-// RestoreRun returns nil when no Restore Plan is being made for the User.
+// RestoreRun returns nil when no Restore Plan is being made or applied for the User.
 func (sy *syncer) RestoreRun(userID int64) *RestoreRun {
 	return sy.coordinator.reported(userID).restore
 }
@@ -112,23 +119,23 @@ func (sy *syncer) MakeRestorePlan(userID, backupID int64) (RestorePlan, error) {
 	if saved.MediaSource == nil {
 		return RestorePlan{}, ErrBackupNotRestorable
 	}
-	target, current, err := sy.readRestoreTarget(ctx, userID, saved.Origin)
+	target, err := sy.readRestoreTarget(ctx, userID, saved.Origin)
 	if err != nil {
 		return RestorePlan{}, err
 	}
 	content := restorePlanContent{
 		Backup: restoredBackupJSON{ID: backupID, MadeAt: saved.MadeAt, Origin: backupOriginJSON{Kind: saved.Origin.Kind, Address: saved.Origin.Address}},
 		MediaSource: &mediaSourceRestoreJSON{
-			Target: toMediaSourceJSON(target), Account: compareAccounts(saved.Origin, current.Origin),
-			MediaSourceChanges: restore.CompareMediaSources(*saved.MediaSource, *current.MediaSource),
+			Target: toMediaSourceJSON(target.source), Account: compareAccounts(saved.Origin, target.current.Origin),
+			MediaSourceChanges: restore.CompareMediaSources(*saved.MediaSource, *target.current.MediaSource),
 		},
 	}
-	plan := RestorePlan{restorePlanContent: content, MadeAt: sy.now().UTC()}
-	stored := storedRestorePlan{restorePlanContent: content, TargetIdentity: current.Origin.Identity, TargetAccountID: current.Origin.AccountID}
+	plan := RestorePlan{restorePlanContent: content, MadeAt: sy.now().UTC().Truncate(storedTimePrecision)}
+	stored := storedRestorePlan{restorePlanContent: content, TargetIdentity: target.current.Origin.Identity, TargetAccountID: target.current.Origin.AccountID}
 	if err := sy.saveRestorePlan(ctx, userID, stored, plan.MadeAt); err != nil {
 		return RestorePlan{}, err
 	}
-	sy.logger.Info("restore plan made", "user_id", userID, "backup_id", backupID, "media_source_id", target.ID, "account", plan.MediaSource.Account,
+	sy.logger.Info("restore plan made", "user_id", userID, "backup_id", backupID, "media_source_id", target.source.ID, "account", plan.MediaSource.Account,
 		"shows_to_add", len(plan.MediaSource.Additions), "shows_to_remove", len(plan.MediaSource.Removals), "skipped", len(plan.MediaSource.Skipped))
 	return plan, nil
 }
@@ -161,11 +168,20 @@ func (sy *syncer) saveRestorePlan(ctx context.Context, userID int64, plan stored
 	return sy.db.SaveRestorePlan(ctx, userID, store.RestorePlan{PlanEncrypted: sealed, MadeAt: madeAt})
 }
 
+// restoreTarget has what was read through opened, which keeps the sign-in it was read with.
+type restoreTarget struct {
+	source  store.MediaSource
+	opened  mediasource.OpenSource
+	current backup.Document
+	// sameKind has every Media Source that could be the same server.
+	sameKind []store.MediaSource
+}
+
 // readRestoreTarget finds the server by its own ID, as its address can have changed or now be another server's.
-func (sy *syncer) readRestoreTarget(ctx context.Context, userID int64, origin backup.Origin) (store.MediaSource, backup.Document, error) {
+func (sy *syncer) readRestoreTarget(ctx context.Context, userID int64, origin backup.Origin) (restoreTarget, error) {
 	sources, err := sy.db.ListMediaSources(ctx, userID)
 	if err != nil {
-		return store.MediaSource{}, backup.Document{}, err
+		return restoreTarget{}, err
 	}
 	sources = slices.DeleteFunc(sources, func(s store.MediaSource) bool { return s.Kind != origin.Kind })
 	slices.SortStableFunc(sources, func(a, b store.MediaSource) int {
@@ -173,34 +189,50 @@ func (sy *syncer) readRestoreTarget(ctx context.Context, userID int64, origin ba
 	})
 	var unavailable []unavailableSource
 	for _, source := range sources {
-		identity, unavailableCause, err := sy.identify(ctx, userID, source)
-		if err != nil {
-			return store.MediaSource{}, backup.Document{}, err
-		}
-		if unavailableCause == nil && identity != origin.Identity {
-			continue
-		}
-		var current backup.Document
-		if unavailableCause == nil {
-			if current, unavailableCause, err = sy.readDocument(ctx, userID, source, sy.now()); err != nil {
-				return store.MediaSource{}, backup.Document{}, err
-			}
-		}
-		if unavailableCause == nil && current.Origin.Identity == origin.Identity {
-			return source, current, nil
-		}
-		if unavailableCause != nil {
+		target, unavailableCause, err := sy.readIfIdentifiedAs(ctx, userID, source, origin.Identity)
+		switch {
+		case err != nil:
+			return restoreTarget{}, err
+		case unavailableCause != nil:
 			sy.logger.Warn("media source could not be read to restore to", "user_id", userID, "media_source_id", source.ID, "error", unavailableCause)
 			unavailable = append(unavailable, unavailableSource{source: source, cause: unavailableCause})
+		case target != nil:
+			target.sameKind = sources
+			return *target, nil
 		}
 	}
 	if len(unavailable) == 0 {
-		return store.MediaSource{}, backup.Document{}, ErrRestoreTargetMissing
+		return restoreTarget{}, ErrRestoreTargetMissing
 	}
+	return restoreTarget{}, sy.restoreTargetUnavailable(ctx, userID, unavailable)
+}
+
+func (sy *syncer) restoreTargetUnavailable(ctx context.Context, userID int64, unavailable []unavailableSource) error {
 	if err := sy.findExpiredSignIns(ctx, userID, unavailable); err != nil {
-		return store.MediaSource{}, backup.Document{}, err
+		return err
 	}
-	return store.MediaSource{}, backup.Document{}, RestoreTargetUnavailableError{whyNotRestorable(unavailable)}
+	return RestoreTargetUnavailableError{whyNotRestorable(unavailable)}
+}
+
+// readIfIdentifiedAs returns nil for another server.
+func (sy *syncer) readIfIdentifiedAs(ctx context.Context, userID int64, source store.MediaSource, wanted string) (target *restoreTarget, unavailableCause, err error) {
+	opened, unavailableCause, err := sy.openSource(ctx, userID, source)
+	if err != nil || unavailableCause != nil {
+		return nil, unavailableCause, err
+	}
+	identity, unavailableCause := opened.Identity(ctx)
+	// Adapters report a cancelled request as unreachable.
+	if ctx.Err() != nil {
+		return nil, nil, ctx.Err()
+	}
+	if unavailableCause != nil || identity != wanted {
+		return nil, unavailableCause, nil
+	}
+	current, unavailableCause, err := sy.readDocument(ctx, userID, source, opened, sy.now())
+	if err != nil || unavailableCause != nil || current.Origin.Identity != wanted {
+		return nil, unavailableCause, err
+	}
+	return &restoreTarget{source: source, opened: opened, current: current}, nil, nil
 }
 
 func rankOf(source store.MediaSource, origin backup.Origin) int {
@@ -210,24 +242,15 @@ func rankOf(source store.MediaSource, origin backup.Origin) int {
 	return 1
 }
 
-func (sy *syncer) identify(ctx context.Context, userID int64, source store.MediaSource) (identity string, unavailableCause, err error) {
-	opened, unavailableCause, err := sy.openSource(ctx, userID, source)
-	if err != nil || unavailableCause != nil {
-		return "", unavailableCause, err
-	}
-	identity, unavailableCause = opened.Identity(ctx)
-	// Adapters report a cancelled request as unreachable.
-	return identity, unavailableCause, ctx.Err()
-}
-
 func whyNotRestorable(unavailable []unavailableSource) []failedBackupJSON {
 	described := toUnavailableJSON(unavailable)
 	out := make([]failedBackupJSON, len(unavailable))
 	for i, u := range unavailable {
-		out[i] = failedBackupJSON{unavailableJSON: described[i], Reason: whyNotBackedUp(u)}
-		if errors.Is(u.cause, errNothingToBackUp) {
-			out[i].Reason = "It has no episodes, so its libraries may be missing"
+		failure := sourceFailure(u)
+		if failure == failedEmpty {
+			failure = failedLibrariesMissing
 		}
+		out[i] = failedBackupJSON{unavailableJSON: described[i], Reason: failure.reason(), failure: failure}
 	}
 	return out
 }

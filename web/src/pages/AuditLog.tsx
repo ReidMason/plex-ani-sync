@@ -91,7 +91,7 @@ export function AuditLog() {
       <Tabs defaultValue="anilist">
         <TabsList>
           <TabsTrigger value="anilist">AniList</TabsTrigger>
-          <TabsTrigger value="mirror">Mirror</TabsTrigger>
+          <TabsTrigger value="mirror">Media servers</TabsTrigger>
         </TabsList>
         <TabsContent value="anilist">
           <AuditRecords />

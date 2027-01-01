@@ -107,7 +107,7 @@ function GroupCheckbox({ servers, label, rejections, className }: { servers: Ser
   );
 }
 
-function Failures({ episodes }: { episodes: MirrorPlanEpisode[] }) {
+export function Failures({ episodes }: { episodes: (MirrorEpisode & { failure?: string })[] }) {
   const reasons = [...new Set(episodes.flatMap((e) => e.failure ?? []))];
   return reasons.map((reason) => (
     <Text key={reason} size="sm" className="pb-2 text-destructive">

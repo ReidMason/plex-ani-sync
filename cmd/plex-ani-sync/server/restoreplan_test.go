@@ -23,6 +23,7 @@ type restoreShow struct {
 		ItemID       string     `json:"itemId"`
 		LastPlayedAt *time.Time `json:"lastPlayedAt"`
 		Watched      bool       `json:"watched"`
+		Failure      string     `json:"failure"`
 	} `json:"episodes"`
 }
 

@@ -132,8 +132,13 @@ func itemOf(season int, e media.Episode, c media.Copy, madeAt time.Time) Item {
 	if c.Mirrored {
 		out.LastPlayedAt = c.LastWatchedAt
 	}
-	if out.LastPlayedAt != nil && !canBePlayDate(*out.LastPlayedAt, madeAt) {
+	switch at := out.LastPlayedAt; {
+	case at == nil:
+	case !canBePlayDate(*at, madeAt):
 		out.LastPlayedAt = nil
+	default:
+		utc := at.UTC()
+		out.LastPlayedAt = &utc
 	}
 	if !e.Unnumbered && season >= 0 && e.Number >= 0 {
 		out.Number = &e.Number

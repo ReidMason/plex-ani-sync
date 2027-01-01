@@ -25,7 +25,7 @@ type BackupRun struct {
 	BackupTarget
 }
 
-// RestoreRun is a Restore Plan being made.
+// RestoreRun is a Restore Plan being made or applied.
 type RestoreRun struct {
 	Kind      RestoreRunKind `json:"kind"`
 	StartedAt time.Time      `json:"startedAt"`
@@ -33,7 +33,10 @@ type RestoreRun struct {
 
 type RestoreRunKind string
 
-const RestoreRunPlan RestoreRunKind = "plan"
+const (
+	RestoreRunPlan  RestoreRunKind = "plan"
+	RestoreRunApply RestoreRunKind = "apply"
+)
 
 // reportedRun is what a page shows of an exclusive run. It is empty for a sync.
 type reportedRun struct {

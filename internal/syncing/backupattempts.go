@@ -24,6 +24,8 @@ const (
 	failedUnknownKind backupFailure = "unknown_kind"
 	failedUnreadable  backupFailure = "unreadable"
 	failedTooSlow     backupFailure = "too_slow"
+	// failedLibrariesMissing is failedEmpty for a server that something is to be restored to, which had Episodes once.
+	failedLibrariesMissing backupFailure = "libraries_missing"
 
 	failedAniListLimited      backupFailure = "anilist_limited"
 	failedAniListPrivate      backupFailure = "anilist_private"
@@ -36,14 +38,15 @@ const (
 )
 
 var backupFailureReasons = map[backupFailure]string{
-	failedSignIn:      "Its sign-in no longer works",
-	failedEmpty:       "It has no episodes to back up",
-	failedTooLarge:    "It has more episodes than a backup can hold",
-	failedNoAccess:    "It refused access to its libraries",
-	failedUnreachable: "It could not be reached",
-	failedUnknownKind: "This version can't read this kind of server",
-	failedUnreadable:  "Its answer could not be read",
-	failedTooSlow:     "It took too long to read",
+	failedSignIn:           "Its sign-in no longer works",
+	failedEmpty:            "It has no episodes to back up",
+	failedTooLarge:         "It has more episodes than a backup can hold",
+	failedNoAccess:         "It refused access to its libraries",
+	failedUnreachable:      "It could not be reached",
+	failedUnknownKind:      "This version can't read this kind of server",
+	failedUnreadable:       "Its answer could not be read",
+	failedTooSlow:          "It took too long to read",
+	failedLibrariesMissing: "It has no episodes, so its libraries may be missing",
 
 	failedAniListLimited:      "AniList is limiting requests. Try again in a few minutes",
 	failedAniListPrivate:      "Its list is private",

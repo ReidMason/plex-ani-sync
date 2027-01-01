@@ -520,3 +520,36 @@ func TestIncompleteDailyBackupsNeverPushOutTheLastWholeOne(t *testing.T) {
 		t.Errorf("left %+v, want the newest and the whole one %+v", left, whole)
 	}
 }
+
+func TestABackupMadeBeforeARestoreCountsForThatDayAndIsDeletedLikeADailyOne(t *testing.T) {
+	t.Parallel()
+	p, b, srv := plexToBackUp(t)
+	byHand := b.mustBackUpAll().Backups[0]
+	srv.Unwatch(plexItem(0))
+	p.clock.Advance(23*time.Hour + 30*time.Minute)
+	p.stop()
+	p.clock.Advance(time.Hour)
+	srv.SetDown(true)
+	p = startApp(t, restartOf(p))
+	b = p.signedIn("sub-alice", "Alice")
+	p.await("the failed daily backup", func() bool { return len(b.backupStatus().Unavailable) == 1 && b.backupStatus().Run == nil })
+	srv.SetDown(false)
+	before := b.mustRestore(b.mustMakeRestorePlan(byHand.ID)).Backup
+
+	p.advance(2 * time.Hour)
+	settle()
+	sameDay, failed := len(b.backups()), b.backupStatus().Unavailable
+	p.advance(31 * day)
+	b = p.signedIn("sub-alice", "Alice")
+	p.await("the one before the restore to be deleted", func() bool {
+		p.clock.Advance(time.Hour)
+		return !slices.ContainsFunc(b.backups(), func(made backup) bool { return made.ID == before.ID })
+	})
+
+	if before.Trigger != "before_restore" || sameDay != 2 || len(failed) != 0 {
+		t.Errorf("made %+v, %d that day, failed %+v; want no daily one and no failure left", before, sameDay, failed)
+	}
+	if left := b.backups(); left[0].Trigger != "daily" || left[len(left)-1].ID != byHand.ID {
+		t.Errorf("left %+v, want the newest and the one by hand", left)
+	}
+}

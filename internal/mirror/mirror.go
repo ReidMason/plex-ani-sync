@@ -154,7 +154,7 @@ type item struct {
 	id     string
 	files  []string
 	played bool
-	// mirrored means a Mirror played it.
+	// mirrored means a Mirror or a Restore played it.
 	mirrored bool
 	holds    []*heldEpisode
 }

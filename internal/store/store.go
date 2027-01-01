@@ -149,10 +149,19 @@ type RestorePlan struct {
 	MadeAt        time.Time
 }
 
-// MirrorRecord is one attempt to mark an item as played on a Media Source, which may since have been removed.
+// MirrorWriter is what marked an item as played.
+type MirrorWriter string
+
+const (
+	WrittenByMirror  MirrorWriter = "mirror"
+	WrittenByRestore MirrorWriter = "restore"
+)
+
+// MirrorRecord is one attempt by a Mirror or a Restore to mark an item as played on a Media Source, which may since have been removed.
 type MirrorRecord struct {
 	ID              int64
 	UserID          int64
+	WrittenBy       MirrorWriter
 	AttemptedAt     time.Time
 	MediaSourceURL  string
 	MediaSourceKind string
@@ -195,7 +204,7 @@ type MirrorResult struct {
 	ShownPlayedAt *time.Time
 }
 
-// FalsePlay is a mirrored play whose date on the server isn't the real one. ShownPlayedAt is nil when the date couldn't be read back, and RealPlayedAt when it wasn't known.
+// FalsePlay is a play by a Mirror or a Restore whose date on the server isn't the real one. ShownPlayedAt is nil when the date couldn't be read back, and RealPlayedAt when it wasn't known.
 type FalsePlay struct {
 	MediaSourceIdentity string
 	ItemID              string

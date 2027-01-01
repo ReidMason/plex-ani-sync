@@ -101,8 +101,6 @@ describe("Restore page", () => {
 
     const removals = await removing();
     expect(removals.getByText("0 of 1 episode ticked")).toBeVisible();
-    await user.click(removals.getByRole("checkbox", { name: "Select all" }));
-    expect(removals.getByText("1 of 1 episode ticked")).toBeVisible();
   });
 
   it("searches changes and skipped items, and only ticks what is shown", async () => {
@@ -133,11 +131,87 @@ describe("Restore page", () => {
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   });
 
-  it("says the plan can't be applied yet, without a button for it", async () => {
-    await openRestore();
+  it("shows removals without letting them be ticked or approved", async () => {
+    const { user } = await openRestore();
 
-    expect(await screen.findByText(/Restoring isn't available yet/)).toBeVisible();
-    expect(screen.queryByRole("button", { name: /^(Restore|Mark|Apply)/ })).not.toBeInTheDocument();
+    const removals = await removing();
+    await user.click(removals.getByRole("button", { name: /Frieren/ }));
+    await removals.findByRole("checkbox", { name: /Aura/ });
+    for (const checkbox of removals.getAllByRole("checkbox")) expect(checkbox).toBeDisabled();
+    expect(removals.getByText(/isn't possible yet/)).toBeVisible();
+    expect(removals.queryByRole("button", { name: /^Mark/ })).not.toBeInTheDocument();
+  });
+
+  it("restores only what is ticked, and leaves what failed in the plan with its reason", async () => {
+    const plan = planOf();
+    const failure = "The server answered with an error";
+    const left = { ...plan, mediaSource: { ...plan.mediaSource, additions: [{ ...changes.additions[1], episodes: [{ ...changes.additions[1].episodes[1], failure }] }] } };
+    const { api, user } = await openRestore({
+      "GET /api/restore/plan": plan,
+      "POST /api/restore/plan/apply": { plan: left, backup: { ...backup, id: 8, trigger: "before_restore" }, written: 1, notNeeded: 0, failed: 2 },
+    });
+    const additions = await adding();
+    await user.click(additions.getByRole("checkbox", { name: "Bleach" }));
+
+    await user.click(additions.getByRole("button", { name: "Mark 3 episodes as watched" }));
+
+    expect(await screen.findByText("Marked 1 episode as watched")).toBeVisible();
+    expect(screen.getByText("2 episodes could not be marked")).toBeVisible();
+    expect((await adding()).getByText(`2 episodes not marked: ${failure}`)).toBeVisible();
+    expect(screen.queryByRole("checkbox", { name: "Bleach" })).not.toBeInTheDocument();
+    expect(await api.requestsTo("POST", "/api/restore/plan/apply")[0].json()).toEqual({ planMadeAt: plan.madeAt, additions: ["f1", "f2"] });
+  });
+
+  it("can't restore without anything ticked", async () => {
+    const { user } = await openRestore();
+    const additions = await adding();
+
+    await user.click(additions.getByRole("checkbox", { name: "Select all" }));
+
+    expect(additions.getByRole("button", { name: "Mark 0 episodes as watched" })).toBeDisabled();
+  });
+
+  it("only says that Plex will show today for a Plex server", async () => {
+    await openRestore({ "GET /api/restore/plan": planOf({ target: { ...plex, kind: "jellyfin" } }) });
+
+    await adding();
+    expect(screen.queryByText(/Plex will show/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    {
+      name: "the server can't be backed up first",
+      response: {
+        status: 502,
+        body: { error: "restore_target_unavailable", unavailableMediaSources: [{ ...plex, needsSignIn: false, reason: "It has no episodes, so its libraries may be missing" }] },
+      },
+      text: "Nothing was restored, because the server couldn't be backed up first. http://plex.local:32400: It has no episodes, so its libraries may be missing.",
+    },
+    { name: "the plex account changed", response: { status: 409, body: { error: "restore_account_changed" } }, text: /^Nothing was restored, because .* Plex account .* Make a new plan/ },
+    { name: "the plan was replaced", response: { status: 409, body: { error: "changes_not_in_plan" } }, text: /^Nothing was restored, because the plan has changed/ },
+  ])("says nothing was restored when $name", async ({ response, text }) => {
+    const { user } = await openRestore({ "POST /api/restore/plan/apply": response });
+
+    await user.click((await adding()).getByRole("button", { name: /^Mark/ }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(text);
+    expect(await adding()).toBeDefined();
+  });
+
+  it("shows a restore already running when opened, then what is left of the plan", async () => {
+    let ended = false;
+    await openRestore({
+      "GET /api/restore/plan": () => (ended ? planOf(nothing) : planOf()),
+      "GET /api/restore/run": () => (ended ? null : { kind: "apply", startedAt: hoursAgo(1) }),
+    });
+
+    expect(await screen.findByText(/Backing up the server, then marking episodes as watched\./)).toBeVisible();
+    expect((await adding()).getByRole("button", { name: /^Mark/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Make a new plan" })).toBeDisabled();
+    ended = true;
+
+    expect(await screen.findByText(/Nothing differs from this backup/, undefined, { timeout: 4000 })).toBeVisible();
+    expect(screen.queryByText(/Backing up the server/)).not.toBeInTheDocument();
   });
 
   it.each([

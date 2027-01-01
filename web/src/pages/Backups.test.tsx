@@ -150,7 +150,7 @@ describe("Backups page", () => {
 
     await user.click(await screen.findByRole("button", { name: "Back up all" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("A sync, Mirror or backup is already running");
+    expect(await screen.findByRole("alert")).toHaveTextContent("A sync, Mirror, backup or restore is already running");
   });
 
   it("shows a backup already running when opened, then its result", async () => {

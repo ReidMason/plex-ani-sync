@@ -135,6 +135,19 @@ func (e *Episode) play(username, date string) {
 	e.PlayedBy[username], e.PlayCounts[username] = at.UTC().Truncate(100*time.Nanosecond), max(count, 1)
 }
 
+// Unwatch has the user mark an item as unplayed on the server itself, which clears everything about its plays.
+func (s *Server) Unwatch(itemID, username string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.episode(itemID)
+	// Episodes can be added with the same map.
+	e.PlayedBy, e.StartedBy, e.PlayCounts, e.ResumePositions = maps.Clone(e.PlayedBy), maps.Clone(e.StartedBy), maps.Clone(e.PlayCounts), maps.Clone(e.ResumePositions)
+	delete(e.PlayedBy, username)
+	delete(e.StartedBy, username)
+	delete(e.PlayCounts, username)
+	delete(e.ResumePositions, username)
+}
+
 // PlayAt has the user play an item on the server itself.
 func (s *Server) PlayAt(itemID, username string, at time.Time) {
 	s.mu.Lock()

@@ -125,6 +125,7 @@ type MirrorRecord struct {
 	Failure             string
 	ShownPlayedAt       pgtype.Timestamptz
 	MediaSourceIdentity string
+	WrittenBy           string
 }
 
 type PlexAccount struct {
