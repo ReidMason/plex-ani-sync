@@ -422,23 +422,28 @@ func TestWhatARunMarkedBeforeTheAppStoppedIsRemembered(t *testing.T) {
 	b.mustMakeMirrorPlan().assertToUnwatch(t, plex.URL, "Frieren 1x2")
 }
 
-func TestAServerTakenOutOfMirrorWhileItIsReadIsNotRemembered(t *testing.T) {
+func TestADirectionChangedWhileAServerIsReadStillGivesItANewStartingPoint(t *testing.T) {
 	t.Parallel()
-	_, b, plex, jellyfin := mirroredToJellyfin(t)
-	arrived, release := jellyfin.HoldResponses("/Items")
-	defer release()
-	done := b.mirrorInBackground()
-	<-arrived
-	b.setMirrorDirection(b.sourceAt(plex.URL).ID, mirrorOff)
-	release()
-	<-done
-	plex.Unwatch(plexItem(0))
-	b.setMirrorDirection(b.sourceAt(plex.URL).ID, bothWays)
+	for _, direction := range []string{mirrorOff, copyTo} {
+		t.Run(direction, func(t *testing.T) {
+			t.Parallel()
+			_, b, plex, jellyfin := mirroredToJellyfin(t)
+			arrived, release := jellyfin.HoldResponses("/Items")
+			defer release()
+			done := b.mirrorInBackground()
+			<-arrived
+			b.setMirrorDirection(b.sourceAt(plex.URL).ID, direction)
+			release()
+			<-done
+			plex.Unwatch(plexItem(0))
+			b.setMirrorDirection(b.sourceAt(plex.URL).ID, bothWays)
 
-	plan := b.mustMakeMirrorPlan()
+			plan := b.mustMakeMirrorPlan()
 
-	plan.assertToUnwatch(t, jellyfin.URL)
-	plan.assertProposed(t, plex.URL, "Frieren 1x1")
+			plan.assertToUnwatch(t, jellyfin.URL)
+			plan.assertProposed(t, plex.URL, "Frieren 1x1")
+		})
+	}
 }
 
 func TestAnUnwatchFromWhileAServerCouldNotBeCopiedFromIsNeverProposed(t *testing.T) {
@@ -479,23 +484,4 @@ func TestAnUnwatchIsFoundWhenAnyAddressOfTheServerCanBeCopiedFrom(t *testing.T) 
 		t.Errorf("%d unwatches waiting, want 1", run.Waiting)
 	}
 	b.mustMakeMirrorPlan().assertToUnwatch(t, jellyfin.URL, "Frieren 1x1")
-}
-
-func TestADirectionChangedWhileAServerIsReadStillGivesItANewStartingPoint(t *testing.T) {
-	t.Parallel()
-	_, b, plex, jellyfin := mirroredToJellyfin(t)
-	arrived, release := jellyfin.HoldResponses("/Items")
-	defer release()
-	done := b.mirrorInBackground()
-	<-arrived
-	b.setMirrorDirection(b.sourceAt(plex.URL).ID, copyTo)
-	release()
-	<-done
-	plex.Unwatch(plexItem(0))
-	b.setMirrorDirection(b.sourceAt(plex.URL).ID, bothWays)
-
-	plan := b.mustMakeMirrorPlan()
-
-	plan.assertToUnwatch(t, jellyfin.URL)
-	plan.assertProposed(t, plex.URL, "Frieren 1x1")
 }
