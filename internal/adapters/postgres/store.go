@@ -349,8 +349,8 @@ func (s *Store) ListSelectedLibraries(ctx context.Context, mediaSourceID int64) 
 	return selectedLibraries(rows), err
 }
 
-func (s *Store) ClearAnimeLibraries(ctx context.Context, mediaSourceID int64) error {
-	return s.q.ClearAnimeLibraries(ctx, mediaSourceID)
+func (s *Store) ClearAnimeLibrariesExcept(ctx context.Context, mediaSourceID int64, keys []string) error {
+	return s.q.ClearAnimeLibrariesExcept(ctx, dbgen.ClearAnimeLibrariesExceptParams{MediaSourceID: mediaSourceID, LibraryKeys: notNull(keys)})
 }
 
 func (s *Store) AddAnimeLibraries(ctx context.Context, mediaSourceID int64, libraries []store.SelectedLibrary) error {
@@ -379,8 +379,8 @@ func (s *Store) ListMirrorLibraries(ctx context.Context, mediaSourceID int64) ([
 	return selectedLibraries(rows), err
 }
 
-func (s *Store) ClearMirrorLibraries(ctx context.Context, mediaSourceID int64) error {
-	return s.q.ClearMirrorLibraries(ctx, mediaSourceID)
+func (s *Store) ClearMirrorLibrariesExcept(ctx context.Context, mediaSourceID int64, keys []string) error {
+	return s.q.ClearMirrorLibrariesExcept(ctx, dbgen.ClearMirrorLibrariesExceptParams{MediaSourceID: mediaSourceID, LibraryKeys: notNull(keys)})
 }
 
 func (s *Store) AddMirrorLibraries(ctx context.Context, mediaSourceID int64, libraries []store.SelectedLibrary) error {

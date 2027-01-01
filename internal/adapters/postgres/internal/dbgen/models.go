@@ -93,6 +93,18 @@ type MediaSource struct {
 	BackupFailedAt   pgtype.Timestamptz
 }
 
+type MirrorItem struct {
+	MediaSourceID   int64
+	LibraryKey      string
+	ItemID          string
+	ServerIdentity  string
+	Watched         bool
+	AddedAt         pgtype.Timestamptz
+	ReadAt          pgtype.Timestamptz
+	UnwatchedSince  pgtype.Timestamptz
+	WaitingEpisodes []byte
+}
+
 type MirrorLibrary struct {
 	MediaSourceID int64
 	LibraryKey    string

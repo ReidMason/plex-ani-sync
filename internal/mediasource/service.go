@@ -102,9 +102,16 @@ func (s *Service) List(ctx context.Context, userID int64) ([]MediaSource, error)
 	return out, nil
 }
 
-// SetIncludedInMirror reports false when the Media Source is not the user's.
+// SetIncludedInMirror reports false when the Media Source is not the user's. Leaving one out forgets what Mirror remembers about it.
 func (s *Service) SetIncludedInMirror(ctx context.Context, userID, sourceID int64, included bool) (updated bool, err error) {
-	return s.db.SetIncludedInMirror(ctx, sourceID, userID, included)
+	err = s.db.InTx(ctx, func(tx store.Store) error {
+		updated, err = tx.SetIncludedInMirror(ctx, sourceID, userID, included)
+		if err != nil || !updated || included {
+			return err
+		}
+		return tx.ForgetMirrorItemsOf(ctx, sourceID)
+	})
+	return updated, err
 }
 
 // Remove also signs out of a server whose sign-in belongs to the Media Source, but doesn't depend on that working.
@@ -170,18 +177,18 @@ func (s *Service) ListLibraries(ctx context.Context, userID, sourceID int64) ([]
 
 // SelectAnimeLibraries returns store.ErrNotFound when the Media Source is not the user's and ErrUnknownLibrary for a key the server lacks, unless it was already selected.
 func (s *Service) SelectAnimeLibraries(ctx context.Context, userID, sourceID int64, keys []string) error {
-	return s.replaceLibraries(ctx, userID, sourceID, keys, store.Store.ListSelectedLibraries, store.Store.ClearAnimeLibraries, store.Store.AddAnimeLibraries)
+	return s.replaceLibraries(ctx, userID, sourceID, keys, store.Store.ListSelectedLibraries, store.Store.ClearAnimeLibrariesExcept, store.Store.AddAnimeLibraries)
 }
 
 // SelectMirrorLibraries fails like SelectAnimeLibraries.
 func (s *Service) SelectMirrorLibraries(ctx context.Context, userID, sourceID int64, keys []string) error {
-	return s.replaceLibraries(ctx, userID, sourceID, keys, store.Store.ListMirrorLibraries, store.Store.ClearMirrorLibraries, store.Store.AddMirrorLibraries)
+	return s.replaceLibraries(ctx, userID, sourceID, keys, store.Store.ListMirrorLibraries, store.Store.ClearMirrorLibrariesExcept, store.Store.AddMirrorLibraries)
 }
 
 func (s *Service) replaceLibraries(
 	ctx context.Context, userID, sourceID int64, keys []string,
 	list func(store.Store, context.Context, int64) ([]store.SelectedLibrary, error),
-	clearAll func(store.Store, context.Context, int64) error,
+	clearExcept func(store.Store, context.Context, int64, []string) error,
 	add func(store.Store, context.Context, int64, []store.SelectedLibrary) error,
 ) error {
 	src, libs, err := s.loadLibraries(ctx, userID, sourceID)
@@ -208,7 +215,7 @@ func (s *Service) replaceLibraries(
 			}
 			chosen = append(chosen, store.SelectedLibrary{Key: key, Title: title})
 		}
-		if err := clearAll(tx, ctx, src.ID); err != nil {
+		if err := clearExcept(tx, ctx, src.ID, keys); err != nil {
 			return err
 		}
 		return add(tx, ctx, src.ID, chosen)
@@ -240,7 +247,7 @@ type OpenSource interface {
 	Libraries(ctx context.Context) ([]media.Library, error)
 	// Shows includes specials.
 	Shows(ctx context.Context, libraryKey string) ([]media.Show, error)
-	// ShowsWithFiles is Shows with the Files of every Copy, for a Mirror. It can take longer.
+	// ShowsWithFiles is Shows with the Files and AddedAt of every Copy, for a Mirror. It can take longer.
 	ShowsWithFiles(ctx context.Context, libraryKey string) ([]media.Show, error)
 	// DetailedShows is Shows with the Details of every Copy, for a Backup.
 	DetailedShows(ctx context.Context, libraryKey string) ([]media.Show, error)

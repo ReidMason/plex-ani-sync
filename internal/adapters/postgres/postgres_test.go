@@ -329,7 +329,7 @@ func TestAnimeLibrariesReplaceWithinTransaction(t *testing.T) {
 	replace := func(libraries ...store.SelectedLibrary) {
 		t.Helper()
 		err := s.InTx(ctx, func(tx store.Store) error {
-			if err := tx.ClearAnimeLibraries(ctx, src.ID); err != nil {
+			if err := tx.ClearAnimeLibrariesExcept(ctx, src.ID, nil); err != nil {
 				return err
 			}
 			return tx.AddAnimeLibraries(ctx, src.ID, libraries)

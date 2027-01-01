@@ -12,6 +12,7 @@ import (
 const addAnimeLibraries = `-- name: AddAnimeLibraries :exec
 INSERT INTO anime_libraries (media_source_id, library_key, title)
 SELECT $1, unnest($2::text[]), unnest($3::text[])
+ON CONFLICT (media_source_id, library_key) DO UPDATE SET title = EXCLUDED.title
 `
 
 type AddAnimeLibrariesParams struct {
@@ -28,6 +29,7 @@ func (q *Queries) AddAnimeLibraries(ctx context.Context, arg AddAnimeLibrariesPa
 const addMirrorLibraries = `-- name: AddMirrorLibraries :exec
 INSERT INTO mirror_libraries (media_source_id, library_key, title)
 SELECT $1, unnest($2::text[]), unnest($3::text[])
+ON CONFLICT (media_source_id, library_key) DO UPDATE SET title = EXCLUDED.title
 `
 
 type AddMirrorLibrariesParams struct {
@@ -41,21 +43,31 @@ func (q *Queries) AddMirrorLibraries(ctx context.Context, arg AddMirrorLibraries
 	return err
 }
 
-const clearAnimeLibraries = `-- name: ClearAnimeLibraries :exec
-DELETE FROM anime_libraries WHERE media_source_id = $1
+const clearAnimeLibrariesExcept = `-- name: ClearAnimeLibrariesExcept :exec
+DELETE FROM anime_libraries WHERE media_source_id = $1 AND library_key <> ALL ($2::text[])
 `
 
-func (q *Queries) ClearAnimeLibraries(ctx context.Context, mediaSourceID int64) error {
-	_, err := q.db.Exec(ctx, clearAnimeLibraries, mediaSourceID)
+type ClearAnimeLibrariesExceptParams struct {
+	MediaSourceID int64
+	LibraryKeys   []string
+}
+
+func (q *Queries) ClearAnimeLibrariesExcept(ctx context.Context, arg ClearAnimeLibrariesExceptParams) error {
+	_, err := q.db.Exec(ctx, clearAnimeLibrariesExcept, arg.MediaSourceID, arg.LibraryKeys)
 	return err
 }
 
-const clearMirrorLibraries = `-- name: ClearMirrorLibraries :exec
-DELETE FROM mirror_libraries WHERE media_source_id = $1
+const clearMirrorLibrariesExcept = `-- name: ClearMirrorLibrariesExcept :exec
+DELETE FROM mirror_libraries WHERE media_source_id = $1 AND library_key <> ALL ($2::text[])
 `
 
-func (q *Queries) ClearMirrorLibraries(ctx context.Context, mediaSourceID int64) error {
-	_, err := q.db.Exec(ctx, clearMirrorLibraries, mediaSourceID)
+type ClearMirrorLibrariesExceptParams struct {
+	MediaSourceID int64
+	LibraryKeys   []string
+}
+
+func (q *Queries) ClearMirrorLibrariesExcept(ctx context.Context, arg ClearMirrorLibrariesExceptParams) error {
+	_, err := q.db.Exec(ctx, clearMirrorLibrariesExcept, arg.MediaSourceID, arg.LibraryKeys)
 	return err
 }
 
