@@ -95,7 +95,7 @@ func (b *browser) deleteBackup(id int64) int {
 	return resp.StatusCode
 }
 
-// backupContents decrypts everything in the database that holds a compressed document, as nothing in the API gives it yet.
+// backupContents decrypts every compressed document in the database, so it also finds any that no Backup in the list refers to.
 func (p *app) backupContents(t *testing.T) []string {
 	t.Helper()
 	box, err := secretbox.New(p.key)
@@ -641,7 +641,9 @@ func TestABackupLeavesOutImpossibleValuesAServerGives(t *testing.T) {
 
 	var doc struct {
 		MediaSource struct {
-			Libraries []struct{ Shows []struct{ Items []map[string]any } }
+			Libraries []struct {
+				Shows []struct{ Items []map[string]any }
+			}
 		}
 	}
 	if err := json.Unmarshal([]byte(p.onlyBackupContents(t)), &doc); err != nil {

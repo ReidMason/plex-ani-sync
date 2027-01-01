@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/ReidMason/plex-ani-sync/internal/anilist"
@@ -60,6 +61,7 @@ type syncer struct {
 	db              store.Store
 	box             *secretbox.Box
 	failedBackups   *failedBackups
+	decodingUpload  sync.Mutex
 	logger          *slog.Logger
 	now             func() time.Time
 }

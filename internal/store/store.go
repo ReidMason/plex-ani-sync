@@ -226,6 +226,13 @@ type Backup struct {
 	Items   int
 }
 
+// BackupContents is the document of a saved Backup, and what its file is named after.
+type BackupContents struct {
+	MadeAt     time.Time
+	OriginKind string
+	Encrypted  []byte
+}
+
 type TrackerStatus struct {
 	Username   string
 	Authorised bool
@@ -311,6 +318,7 @@ type Store interface {
 	InsertBackup(ctx context.Context, b NewBackup) (id int64, err error)
 	// ListBackups returns the newest first.
 	ListBackups(ctx context.Context, userID int64) ([]Backup, error)
+	BackupContents(ctx context.Context, id, userID int64) (BackupContents, error)
 	DeleteBackup(ctx context.Context, id, userID int64) (deleted bool, err error)
 
 	UpsertTracker(ctx context.Context, userID int64, kind, username string) error

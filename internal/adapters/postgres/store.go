@@ -528,6 +528,11 @@ func (s *Store) ListBackups(ctx context.Context, userID int64) ([]store.Backup, 
 	return out, nil
 }
 
+func (s *Store) BackupContents(ctx context.Context, id, userID int64) (store.BackupContents, error) {
+	r, err := s.q.GetBackupContents(ctx, dbgen.GetBackupContentsParams{ID: id, UserID: userID})
+	return found(store.BackupContents{MadeAt: r.MadeAt.Time, OriginKind: r.OriginKind, Encrypted: r.ContentsEncrypted}, err)
+}
+
 func (s *Store) DeleteBackup(ctx context.Context, id, userID int64) (bool, error) {
 	n, err := s.q.DeleteBackup(ctx, dbgen.DeleteBackupParams{ID: id, UserID: userID})
 	return n > 0, err
