@@ -33,20 +33,20 @@ type mirrorPoolRead struct {
 	sources     []mirror.Source
 }
 
-// readMirrorPool returns ErrMirrorPoolTooSmall, ErrMirrorPoolSameServer or a TooFewReachableError when there are fewer servers than atLeast.
-func (sy *syncer) readMirrorPool(ctx context.Context, userID int64, atLeast int) (out mirrorPoolRead, err error) {
+// readMirrorPool returns ErrMirrorPoolTooSmall, ErrMirrorPoolSameServer or a TooFewReachableError when there are fewer than two servers.
+func (sy *syncer) readMirrorPool(ctx context.Context, userID int64) (out mirrorPoolRead, err error) {
 	pool, err := sy.mirrorPool(ctx, userID)
 	if err != nil {
 		return out, err
 	}
-	if len(pool) < atLeast {
+	if len(pool) < minMirrorSources {
 		return out, ErrMirrorPoolTooSmall
 	}
 	servers, unidentified, err := sy.identifyServers(ctx, userID, pool)
 	if err != nil {
 		return out, err
 	}
-	if len(servers)+len(unidentified) < atLeast {
+	if len(servers)+len(unidentified) < minMirrorSources {
 		return out, ErrMirrorPoolSameServer
 	}
 	out.reads, out.unavailable, err = sy.readServers(ctx, userID, servers)
@@ -55,7 +55,7 @@ func (sy *syncer) readMirrorPool(ctx context.Context, userID int64, atLeast int)
 	}
 	out.unavailable = append(out.unavailable, unidentified...)
 	slices.SortFunc(out.unavailable, func(a, b unavailableSource) int { return cmp.Compare(a.source.ID, b.source.ID) })
-	if len(out.reads) < atLeast {
+	if len(out.reads) < minMirrorSources {
 		return out, TooFewReachableError{Unavailable: toUnavailableJSON(out.unavailable)}
 	}
 	out.sources, err = sy.mirrorSources(ctx, userID, out.reads)

@@ -76,7 +76,7 @@ func (sy *syncer) saveMirrorPlan(ctx context.Context, userID int64, plan MirrorP
 }
 
 func (sy *syncer) computeMirrorPlan(ctx context.Context, userID int64) (mirrorPlanContent, error) {
-	pool, err := sy.readMirrorPool(ctx, userID, minMirrorSources)
+	pool, err := sy.readMirrorPool(ctx, userID)
 	if err != nil {
 		return mirrorPlanContent{}, err
 	}

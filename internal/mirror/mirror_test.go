@@ -463,20 +463,21 @@ func TestAProposedItemCarriesTheLatestPlayOfItsOwnEpisodes(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			var item mirror.Item
-			compared := mirror.Compare(pool(c.servers...))
-			for id := range c.servers {
-				if found := compared.Item(int64(id+1), file); found.Standing != mirror.Absent {
-					item = found
+			plan := mirror.NewPlan(pool(c.servers...))
+
+			if !slices.Contains(proposedItems(plan), file) {
+				t.Fatalf("plan %+v, want the item proposed", plan)
+			}
+			at := 0
+			for _, source := range plan.Shows[0].MediaSources {
+				for _, e := range source.Episodes {
+					if last := e.Details[file].LastPlayedAt; last != nil {
+						at = last.Day()
+					}
 				}
 			}
-
-			got := 0
-			if item.LastPlayedAt != nil {
-				got = item.LastPlayedAt.Day()
-			}
-			if item.Standing != mirror.Proposed || got != c.wantDay {
-				t.Errorf("item %+v, last played on day %d, want proposed and day %d", item, got, c.wantDay)
+			if at != c.wantDay {
+				t.Errorf("last played on day %d, want %d", at, c.wantDay)
 			}
 		})
 	}

@@ -433,10 +433,11 @@ func TestAnUnansweredMarkInASharedPlexFileNeverAffectsAniList(t *testing.T) {
 			b.assertStaysDropped()
 
 			retried := b.mustApplyMirrorPlan(applied.Plan.changesOn(plex.URL)[:2]...)
-			if wholeFiles {
-				retried.assertCounts(t, 0, 2, 0)
-			} else {
-				retried.assertCounts(t, 1, 1, 0)
+			retried.assertCounts(t, 0, 2, 0)
+			if !wholeFiles {
+				left := b.mustMakeMirrorPlan()
+				left.assertProposed(t, plex.URL, "Frieren 1x2", "Frieren 1x3")
+				b.mustApplyMirrorPlan(left.changesOn(plex.URL)[0]).assertCounts(t, 1, 0, 0)
 			}
 			b.removeServer(jellyfin.URL)
 			assertPlayedOnce(t, plex, 0, 1)
@@ -472,21 +473,6 @@ func TestAnEpisodeSharingAPlexFileWithOneTheUserPlayedIsNotMarked(t *testing.T) 
 
 	plan.assertProposed(t, plex.URL, "Frieren 1x3")
 	plan.assertSkipped(t, "Frieren 1x2 on "+plex.URL+": It shares a file with an episode already played on this server, which marking it could play again")
-	if got := plex.Marks(); len(got) != 0 {
-		t.Errorf("marked %q", got)
-	}
-}
-
-func TestAnEpisodeWhoseFileCameToHoldARejectedOneIsNotMarked(t *testing.T) {
-	t.Parallel()
-	_, b, _, plex := sharedFileOnPlex(t)
-	changes := b.mustMakeMirrorPlan().changesOn(plex.URL)
-	plex.MoveToFile(plexItem(2), "/media/both.mkv")
-
-	applied := b.mustApplyMirrorPlan(changes[2])
-
-	applied.assertCounts(t, 0, 0, 1)
-	assertFailures(t, applied.Plan, "1x3: Not tried, because its file also holds an episode that was not approved. Make a new plan to see both")
 	if got := plex.Marks(); len(got) != 0 {
 		t.Errorf("marked %q", got)
 	}

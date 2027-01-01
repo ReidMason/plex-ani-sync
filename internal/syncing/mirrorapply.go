@@ -7,11 +7,11 @@ import (
 
 	"github.com/ReidMason/plex-ani-sync/internal/media"
 	"github.com/ReidMason/plex-ani-sync/internal/mirror"
+	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
 
 const (
 	failureUnreadable    = "Not tried, because this server could not be read"
-	failureUnchecked     = "Not tried, because a server it may have been watched on could not be read"
 	failureStopped       = "Not tried, because the server stopped answering"
 	failureSignIn        = "The server rejected its sign-in. Sign in to it again"
 	failureNoAccess      = "The server refused to mark it as played"
@@ -19,7 +19,6 @@ const (
 	failureUnconfirmed   = "The server gave no clear answer, so it may or may not have been marked"
 	failureServerError   = "The server answered with an error"
 	failureNotRecordable = "Not tried, because it could not be recorded in the history"
-	failureSharedFile    = "Not tried, because its file also holds an episode that was not approved. Make a new plan to see both"
 )
 
 var (
@@ -46,6 +45,7 @@ type MirrorApplied struct {
 
 type approvedChange struct {
 	tvdbID      int64
+	showTitle   string
 	mediaSource mirror.MediaSource
 	change      *mirror.EpisodeChange
 	copies      []*approvedCopy
@@ -60,13 +60,16 @@ const (
 )
 
 type approvedCopy struct {
-	itemID  string
-	item    mirror.Item
+	itemID    string
+	tvdbID    int64
+	showTitle string
+	mirror.EpisodeRef
+	mirror.ItemDetails
 	outcome copyOutcome
 	failure string
 }
 
-// ApplyMirrorPlan marks the chosen changes as played, after checking each against a fresh read of the Media Sources. It returns ErrInvalidItems,
+// ApplyMirrorPlan marks the chosen changes as played, unless they have been since the plan was made. It returns ErrInvalidItems,
 // ErrNoPlan, ErrChangesNotInPlan, ErrSharedFileSplit, or ErrSyncInProgress while another run is active, and then writes nothing.
 func (sy *syncer) ApplyMirrorPlan(userID int64, chosen []MirrorChange) (MirrorApplied, error) {
 	if len(chosen) == 0 {
@@ -87,12 +90,12 @@ func (sy *syncer) ApplyMirrorPlan(userID int64, chosen []MirrorChange) (MirrorAp
 	if err != nil {
 		return MirrorApplied{}, err
 	}
-	fresh, err := sy.rereadMirrorPool(ctx, userID)
+	targets, err := sy.mirrorTargets(ctx, userID, approved)
 	if err != nil {
 		return MirrorApplied{}, err
 	}
-	sy.write(ctx, userID, fresh, fresh.check(approved))
-	return sy.settle(context.WithoutCancel(ctx), userID, plan, approved, fresh.unavailable)
+	sy.write(ctx, userID, targets, targets.writable(approved))
+	return sy.settle(context.WithoutCancel(ctx), userID, plan, approved, targets.unavailable)
 }
 
 func findApproved(plan mirror.Plan, chosen []MirrorChange) ([]*approvedChange, error) {
@@ -104,7 +107,7 @@ func findApproved(plan mirror.Plan, chosen []MirrorChange) ([]*approvedChange, e
 				byItem[source.ID] = map[string]*approvedChange{}
 			}
 			for i := range source.Episodes {
-				a := &approvedChange{tvdbID: show.TVDBID, mediaSource: source.MediaSource, change: &source.Episodes[i]}
+				a := &approvedChange{tvdbID: show.TVDBID, showTitle: show.Title, mediaSource: source.MediaSource, change: &source.Episodes[i]}
 				for _, id := range a.change.ItemIDs {
 					byItem[source.ID][id] = a
 				}
@@ -123,7 +126,7 @@ func findApproved(plan mirror.Plan, chosen []MirrorChange) ([]*approvedChange, e
 			continue
 		}
 		for _, id := range a.change.ItemIDs {
-			a.copies = append(a.copies, &approvedCopy{itemID: id})
+			a.copies = append(a.copies, &approvedCopy{itemID: id, tvdbID: a.tvdbID, showTitle: a.showTitle, EpisodeRef: a.change.EpisodeRef, ItemDetails: a.change.Details[id]})
 		}
 		all = append(all, a)
 	}
@@ -152,28 +155,69 @@ func splitsSharedFile(plan mirror.Plan, isChosen func(sourceID int64, e mirror.E
 	return false
 }
 
-type freshPool struct {
-	readable map[int64]selection
-	// readThrough has the Media Source each server was read through, by any of that server's.
-	readThrough map[int64]int64
-	unavailable []unavailableSource
-	mirror.Comparison
+type mirrorTargets struct {
+	// servers are by the Media Source each is written through.
+	servers map[int64]selection
+	// writeThrough has that Media Source's ID, by the ID of any that reaches the same server.
+	writeThrough map[int64]int64
+	unavailable  []unavailableSource
 }
 
-func (sy *syncer) rereadMirrorPool(ctx context.Context, userID int64) (freshPool, error) {
-	pool, err := sy.readMirrorPool(ctx, userID, 0)
+// mirrorTargets leaves out a Media Source that no longer takes part in Mirror. Every other is identified, as it can be another address of a target.
+func (sy *syncer) mirrorTargets(ctx context.Context, userID int64, approved []*approvedChange) (mirrorTargets, error) {
+	pool, err := sy.mirrorPool(ctx, userID)
 	if err != nil {
-		return freshPool{}, err
+		return mirrorTargets{}, err
 	}
-	out := freshPool{readable: map[int64]selection{}, readThrough: map[int64]int64{}, unavailable: pool.unavailable, Comparison: mirror.Compare(pool.sources)}
-	for _, read := range pool.reads {
-		out.readable[read.source.ID] = read.selection
-		out.readThrough[read.source.ID] = read.source.ID
-		for _, source := range read.sameAs {
-			out.readThrough[source.ID] = read.source.ID
+	pool = slices.DeleteFunc(pool, func(s selection) bool { return len(s.keys) == 0 })
+	servers, unidentified, err := sy.identifyServers(ctx, userID, pool)
+	if err != nil {
+		return mirrorTargets{}, err
+	}
+	isTarget := func(source store.MediaSource) bool {
+		return slices.ContainsFunc(approved, func(a *approvedChange) bool { return a.mediaSource.ID == source.ID })
+	}
+	out := mirrorTargets{servers: map[int64]selection{}, writeThrough: map[int64]int64{}}
+	for _, u := range unidentified {
+		if isTarget(u.source) {
+			out.unavailable = append(out.unavailable, u)
+		}
+	}
+	for _, server := range servers {
+		addresses := append([]store.MediaSource{server.source}, server.sameAs...)
+		at := slices.IndexFunc(addresses, isTarget)
+		if at < 0 {
+			continue
+		}
+		server.source, server.sameAs = addresses[at], slices.Delete(slices.Clone(addresses), at, at+1)
+		out.servers[server.source.ID] = server
+		for _, source := range addresses {
+			out.writeThrough[source.ID] = server.source.ID
 		}
 	}
 	return out, nil
+}
+
+func (t mirrorTargets) writable(approved []*approvedChange) map[int64][]*approvedCopy {
+	out := map[int64][]*approvedCopy{}
+	for _, a := range approved {
+		sourceID, isReachable := t.writeThrough[a.mediaSource.ID]
+		for _, c := range a.copies {
+			switch {
+			case t.isUnavailable(a.mediaSource.ID):
+				c.failure = failureUnreadable
+			case !isReachable, slices.ContainsFunc(out[sourceID], func(other *approvedCopy) bool { return other.itemID == c.itemID }):
+				c.outcome = copyNotNeeded
+			default:
+				out[sourceID] = append(out[sourceID], c)
+			}
+		}
+	}
+	return out
+}
+
+func (t mirrorTargets) isUnavailable(sourceID int64) bool {
+	return slices.ContainsFunc(t.unavailable, func(u unavailableSource) bool { return u.source.ID == sourceID })
 }
 
 // falsePlays must be loaded after the Media Sources are read, so that it has every mark a read could see.
@@ -193,51 +237,6 @@ func (sy *syncer) falsePlays(ctx context.Context, userID int64) (mirror.FalsePla
 		}
 	}
 	return mirror.NewFalsePlays(plays), nil
-}
-
-func (f freshPool) check(approved []*approvedChange) map[int64][]*approvedCopy {
-	writable := map[int64][]*approvedCopy{}
-	for _, a := range approved {
-		sourceID := f.readThrough[a.mediaSource.ID]
-		for _, c := range a.copies {
-			c.item = f.Item(sourceID, c.itemID)
-			isSameEpisode := c.item.TVDBID == a.tvdbID && c.item.IsSamePlace(a.change.EpisodeRef)
-			switch {
-			case f.isUnavailable(a.mediaSource.ID):
-				c.failure = failureUnreadable
-			case slices.ContainsFunc(writable[sourceID], func(other *approvedCopy) bool { return other.itemID == c.itemID }):
-				c.outcome = copyNotNeeded
-			case c.item.Standing == mirror.Proposed && isSameEpisode:
-				writable[sourceID] = append(writable[sourceID], c)
-			case c.item.Standing == mirror.NotWatched && isSameEpisode && len(f.unavailable) > 0:
-				c.failure = failureUnchecked
-			default:
-				c.outcome = copyNotNeeded
-			}
-		}
-	}
-	for sourceID, copies := range writable {
-		writable[sourceID] = slices.DeleteFunc(slices.Clone(copies), func(c *approvedCopy) bool {
-			if f.isWholeFileWritable(sourceID, c, copies) {
-				return false
-			}
-			c.failure = failureSharedFile
-			return true
-		})
-	}
-	return writable
-}
-
-// The files can have changed since the plan was made.
-func (f freshPool) isWholeFileWritable(sourceID int64, c *approvedCopy, writable []*approvedCopy) bool {
-	return !slices.ContainsFunc(c.item.SharesFileWith, func(id string) bool {
-		isWritable := slices.ContainsFunc(writable, func(other *approvedCopy) bool { return other.itemID == id })
-		return f.Item(sourceID, id).Standing == mirror.Proposed && !isWritable
-	})
-}
-
-func (f freshPool) isUnavailable(sourceID int64) bool {
-	return slices.ContainsFunc(f.unavailable, func(u unavailableSource) bool { return u.source.ID == sourceID })
 }
 
 func (sy *syncer) settle(ctx context.Context, userID int64, plan MirrorPlan, approved []*approvedChange, unavailable []unavailableSource) (MirrorApplied, error) {

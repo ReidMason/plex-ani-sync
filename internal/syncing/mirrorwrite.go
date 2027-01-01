@@ -21,10 +21,10 @@ const (
 	maxUnansweredMarks = 3
 )
 
-func (sy *syncer) write(ctx context.Context, userID int64, fresh freshPool, writable map[int64][]*approvedCopy) {
+func (sy *syncer) write(ctx context.Context, userID int64, targets mirrorTargets, writable map[int64][]*approvedCopy) {
 	var servers sync.WaitGroup
 	for sourceID, copies := range writable {
-		servers.Go(func() { sy.writeToServer(ctx, userID, fresh.readable[sourceID], copies) })
+		servers.Go(func() { sy.writeToServer(ctx, userID, targets.servers[sourceID], copies) })
 	}
 	servers.Wait()
 }
@@ -60,7 +60,7 @@ func groupByFile(copies []*approvedCopy) [][]*approvedCopy {
 			files[at] = append(files[at], c)
 			continue
 		}
-		for _, id := range c.item.SharesFileWith {
+		for _, id := range c.SharesFileWith {
 			fileOf[id] = len(files)
 		}
 		files = append(files, []*approvedCopy{c})
@@ -119,7 +119,7 @@ func failAll(copies []*approvedCopy, failure string) {
 	}
 }
 
-// isStillUnplayed settles the copies when any is played or can't be read, as the pool can have been read long before their turn.
+// isStillUnplayed settles the copies when any is played or can't be read, as the plan can have been made long before.
 func (w *serverWrites) isStillUnplayed(ctx context.Context, copies []*approvedCopy) bool {
 	for _, c := range copies {
 		if failure := w.whyStopped(); failure != "" {
@@ -182,7 +182,7 @@ func (w *serverWrites) markUnlessMarked(ctx context.Context, c *approvedCopy, ma
 			return state.LastPlayedAt, nil
 		}
 	}
-	return w.opened.MarkPlayed(ctx, c.itemID, c.item.LastPlayedAt)
+	return w.opened.MarkPlayed(ctx, c.itemID, c.LastPlayedAt)
 }
 
 func (w *serverWrites) whyStopped() string {
@@ -243,12 +243,12 @@ func (w *serverWrites) whyRefused(ctx context.Context) string {
 }
 
 func (w *serverWrites) recordOf(c *approvedCopy) store.MirrorRecord {
-	ids := c.item.ExternalIDs
+	ids := c.ExternalIDs
 	return store.MirrorRecord{
 		UserID: w.userID, AttemptedAt: w.now(), MediaSourceURL: w.source.URL, MediaSourceKind: w.source.Kind, MediaSourceIdentity: w.identity, ItemID: c.itemID,
-		ShowTitle: c.item.ShowTitle, EpisodeTitle: c.item.Title, RealPlayedAt: c.item.LastPlayedAt,
+		ShowTitle: c.showTitle, EpisodeTitle: c.Title, RealPlayedAt: c.LastPlayedAt,
 		Episode: store.MirroredEpisode{
-			ShowTVDBID: c.item.TVDBID, Season: c.item.Season, Number: c.item.Number, LastNumber: c.item.LastNumber, TVDBID: ids.TVDB, TMDBID: ids.TMDB, IMDBID: ids.IMDB,
+			ShowTVDBID: c.tvdbID, Season: c.Season, Number: c.Number, LastNumber: c.LastNumber, TVDBID: ids.TVDB, TMDBID: ids.TMDB, IMDBID: ids.IMDB,
 		},
 		Result: store.MirrorResult{Outcome: store.MirrorUnconfirmed, Failure: failureUnconfirmed},
 	}

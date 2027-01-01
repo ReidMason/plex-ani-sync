@@ -137,20 +137,3 @@ func (s *Server) PlayAt(itemID, username string, at time.Time) {
 	defer s.mu.Unlock()
 	s.episode(itemID).play(username, at.Format(time.RFC3339Nano))
 }
-
-// Unwatch has the user mark an item as unplayed on the server itself.
-func (s *Server) Unwatch(itemID, username string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	e := s.episode(itemID)
-	e.PlayedBy, e.playCounts = maps.Clone(e.PlayedBy), nil
-	delete(e.PlayedBy, username)
-}
-
-// Renumber has the server identify an item as another episode, as a metadata refresh can.
-func (s *Server) Renumber(itemID string, season, number int) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	e := s.episode(itemID)
-	e.Season, e.Number = season, number
-}

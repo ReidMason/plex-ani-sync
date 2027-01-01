@@ -61,13 +61,6 @@ func (s *Server) Reidentify(ratingKey string, guids ...string) {
 	}
 }
 
-// MoveToFile puts an episode in another file, as merging files can.
-func (s *Server) MoveToFile(ratingKey, path string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.episode(ratingKey).Media = []file{{Part: []part{{File: path}}}}
-}
-
 // Marks returns the rating key of each request to mark an episode as played, in the order they came.
 func (s *Server) Marks() []string {
 	s.mu.Lock()

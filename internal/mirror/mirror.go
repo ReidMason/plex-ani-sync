@@ -62,18 +62,27 @@ func (r EpisodeRef) Count() int {
 	return *r.LastNumber - *r.Number + 1
 }
 
-// IsSamePlace ignores the title.
-func (r EpisodeRef) IsSamePlace(other EpisodeRef) bool { return r.compare(other) == 0 }
-
 // EpisodeChange is one or more copies to mark as played. No item is in two changes.
 type EpisodeChange struct {
 	EpisodeRef
 	// ItemIDs are the server's own IDs.
 	ItemIDs []string `json:"itemIds"`
+	// Details are by item ID.
+	Details map[string]ItemDetails `json:"details"`
 	// SharedFile is the same for changes on one server that share a file, which can only be approved together. It is 0 for any other.
 	SharedFile int `json:"sharedFile,omitempty"`
 	// Failure is why it was approved but not marked.
 	Failure string `json:"failure,omitempty"`
+}
+
+// ItemDetails is what marking an item needs, so that applying a Plan doesn't read the servers' Libraries again.
+type ItemDetails struct {
+	// ExternalIDs are those of the first Episode it holds.
+	ExternalIDs media.ExternalIDs `json:"externalIds"`
+	// SharesFileWith has the server's other items that marking this one might also mark.
+	SharesFileWith []string `json:"sharesFileWith,omitempty"`
+	// LastPlayedAt is when its Episodes were really last played, or nil when no server knows.
+	LastPlayedAt *time.Time `json:"lastPlayedAt,omitempty"`
 }
 
 // Skipped has no Episodes when the whole Show was skipped.
@@ -84,54 +93,9 @@ type Skipped struct {
 	Episodes    []EpisodeRef `json:"episodes"`
 }
 
-// Standing is how an item compares with the rest of the pool.
-type Standing int
-
-const (
-	// Absent means the item wasn't read, or its Show has no TVDB ID.
-	Absent Standing = iota
-	Proposed
-	// UpToDate means the Episode is already played on the item's own server, even if by another copy.
-	UpToDate
-	// NotWatched includes an item that might be Watched, but whose identity is in doubt.
-	NotWatched
-)
-
-// Item is one item on a server, with what is known about the Episodes it holds. ExternalIDs are those of the first.
-type Item struct {
-	Standing  Standing
-	TVDBID    int64
-	ShowTitle string
-	EpisodeRef
-	ExternalIDs media.ExternalIDs
-	// SharesFileWith has the server's other items that marking this one might also mark.
-	SharesFileWith []string
-	// LastPlayedAt is only set for a Proposed item, and is nil when no server knows the date.
-	LastPlayedAt *time.Time
-}
-
-type sourceItem struct {
-	mediaSourceID int64
-	itemID        string
-}
-
-// Comparison is a Plan together with how every item read stands.
-type Comparison struct {
-	Plan  Plan
-	items map[sourceItem]Item
-}
-
-func (c Comparison) Item(mediaSourceID int64, itemID string) Item {
-	return c.items[sourceItem{mediaSourceID, itemID}]
-}
-
 // NewPlan proposes each Episode Watched on any Source for the others that have it unplayed.
-func NewPlan(pool []Source) Plan { return Compare(pool).Plan }
-
-// Compare makes the same Plan as NewPlan.
-func Compare(pool []Source) Comparison {
+func NewPlan(pool []Source) Plan {
 	plan := Plan{Shows: []ShowChanges{}, Skipped: []Skipped{}}
-	items := map[sourceItem]Item{}
 	shows := map[int64]*pooledShow{}
 	var inOrder []*pooledShow
 	for i, source := range pool {
@@ -155,32 +119,23 @@ func Compare(pool []Source) Comparison {
 			plan.Shows = append(plan.Shows, ShowChanges{TVDBID: s.tvdbID, Title: s.title, MediaSources: changes})
 		}
 		plan.Skipped = append(plan.Skipped, skipped...)
-		for _, i := range s.items {
-			items[sourceItem{pool[i.source].MediaSource.ID, i.id}] = s.describe(i)
-		}
 	}
 	slices.SortFunc(plan.Shows, func(a, b ShowChanges) int {
 		return cmp.Or(compareTitles(a.Title, b.Title), cmp.Compare(a.TVDBID, b.TVDBID))
 	})
 	slices.SortStableFunc(plan.Skipped, func(a, b Skipped) int { return compareTitles(a.Title, b.Title) })
-	return Comparison{Plan: plan, items: items}
+	return plan
 }
 
-func (p *pooledShow) describe(i *item) Item {
-	out := Item{Standing: NotWatched, TVDBID: p.tvdbID, ShowTitle: p.title, EpisodeRef: i.ref(), ExternalIDs: i.holds[0].ids}
+func (p *pooledShow) describe(i *item) ItemDetails {
+	out := ItemDetails{ExternalIDs: i.holds[0].ids}
 	for _, other := range p.sharingFile[i] {
 		if other != i {
 			out.SharesFileWith = append(out.SharesFileWith, other.id)
 		}
 	}
-	switch {
-	case p.proposed[i]:
-		out.Standing = Proposed
-		for _, e := range i.holds {
-			out.LastPlayedAt = media.Later(out.LastPlayedAt, e.lastPlayedAt)
-		}
-	case p.isUpToDate(i):
-		out.Standing = UpToDate
+	for _, e := range i.holds {
+		out.LastPlayedAt = media.Later(out.LastPlayedAt, e.lastPlayedAt)
 	}
 	return out
 }
@@ -454,10 +409,11 @@ func (p *pooledShow) withChange(changes []EpisodeChange, i *item) []EpisodeChang
 		first := p.byKey[itemKey{i.source, changes[n].ItemIDs[0]}]
 		if changes[n].compare(ref) == 0 && p.matcher.isMatch(first.holds[0], i.holds[0]) {
 			changes[n].ItemIDs = append(changes[n].ItemIDs, i.id)
+			changes[n].Details[i.id] = p.describe(i)
 			return changes
 		}
 	}
-	return append(changes, EpisodeChange{EpisodeRef: ref, ItemIDs: []string{i.id}})
+	return append(changes, EpisodeChange{EpisodeRef: ref, ItemIDs: []string{i.id}, Details: map[string]ItemDetails{i.id: p.describe(i)}})
 }
 
 func withSkipped(skipped []Skipped, ref EpisodeRef, reason string) []Skipped {

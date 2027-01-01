@@ -245,33 +245,36 @@ func TestAChangeIsDroppedWhenTheEpisodeHasSinceBeenPlayedOnTheServer(t *testing.
 	}
 }
 
-func TestAChangeIsDroppedWhenTheEpisodeIsNoLongerWatchedElsewhere(t *testing.T) {
+func TestApplyingReadsOnlyTheApprovedEpisodes(t *testing.T) {
 	t.Parallel()
-	_, b, first, second := jellyfinPair(t, playedByAlice(1))
-	changes := b.mustMakeMirrorPlan().changesOn(second.URL)
-	first.Unwatch(jellyfinItem(0), "alice")
+	_, b, plex, jellyfin := plexToJellyfin(t)
+	change := b.mustMakeMirrorPlan().changesOn(jellyfin.URL)[0]
+	onPlex, onJellyfin := plex.Requests(), len(jellyfin.Requests())
 
-	applied := b.mustApplyMirrorPlan(changes...)
+	b.mustApplyMirrorPlan(change).assertCounts(t, 1, 0, 0)
 
-	applied.assertCounts(t, 0, 1, 0)
-	applied.Plan.assertProposed(t, second.URL)
-	assertMarks(t, second, nil)
+	if got := plex.Requests() - onPlex; got > 1 {
+		t.Errorf("the server it was watched on had %d requests, want only the one for its identity", got)
+	}
+	for _, r := range jellyfin.Requests()[onJellyfin:] {
+		if strings.Contains(r.URL, "parentId") {
+			t.Errorf("a library was read: %s %s", r.Method, r.URL)
+		}
+	}
 }
 
 func TestAChangeIsDroppedWhenAServerHasLeftThePool(t *testing.T) {
 	t.Parallel()
-	for name, leave := range map[string]func(b *browser, watchedOn, target mediaSource){
-		"the server to change was switched off":     func(b *browser, _, target mediaSource) { b.setIncludedInMirror(target.ID, false) },
-		"the server to change was removed":          func(b *browser, _, target mediaSource) { b.removeMediaSource(target.ID) },
-		"the server it was watched on was left out": func(b *browser, watchedOn, _ mediaSource) { b.setIncludedInMirror(watchedOn.ID, false) },
-		"the server to change mirrors no library":   func(b *browser, _, target mediaSource) { b.selectMirrorLibraries(target.ID, nil) },
+	for name, leave := range map[string]func(b *browser, target mediaSource){
+		"the server to change was switched off":   func(b *browser, target mediaSource) { b.setIncludedInMirror(target.ID, false) },
+		"the server to change was removed":        func(b *browser, target mediaSource) { b.removeMediaSource(target.ID) },
+		"the server to change mirrors no library": func(b *browser, target mediaSource) { b.selectMirrorLibraries(target.ID, nil) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			_, b, _, second := jellyfinPair(t, playedByAlice(1))
 			changes := b.mustMakeMirrorPlan().changesOn(second.URL)
-			sources := b.mediaSources()
-			leave(b, sources[0], sources[1])
+			leave(b, b.mediaSources()[1])
 
 			applied := b.mustApplyMirrorPlan(changes...)
 
@@ -284,19 +287,7 @@ func TestAChangeIsDroppedWhenAServerHasLeftThePool(t *testing.T) {
 	}
 }
 
-func TestAChangeWhoseItemNowHoldsAnotherEpisodeIsNotWritten(t *testing.T) {
-	t.Parallel()
-	_, b, _, jellyfin := plexToJellyfin(t)
-	changes := b.mustMakeMirrorPlan().changesOn(jellyfin.URL)
-	jellyfin.Renumber(jellyfinItem(0), 1, 2)
-
-	applied := b.mustApplyMirrorPlan(changes[0])
-
-	applied.assertCounts(t, 0, 1, 0)
-	assertMarks(t, jellyfin, nil)
-}
-
-func TestChangesThatCannotBeCheckedStayInThePlan(t *testing.T) {
+func TestChangesToAServerThatCannotBeReadStayInThePlan(t *testing.T) {
 	t.Parallel()
 	_, b, plex, jellyfin := plexToJellyfin(t)
 	third := newJellyfinWithAnime(t)
@@ -310,21 +301,20 @@ func TestChangesThatCannotBeCheckedStayInThePlan(t *testing.T) {
 
 	applied := b.mustApplyMirrorPlan(changes...)
 
-	applied.assertCounts(t, 0, 1, 5)
-	if got := applied.Unavailable; len(got) != 2 || got[0].URL != plex.URL || got[1].URL != jellyfin.URL {
+	applied.assertCounts(t, 2, 1, 3)
+	if got := applied.Unavailable; len(got) != 1 || got[0].URL != jellyfin.URL {
 		t.Errorf("unavailable %+v", got)
 	}
 	applied.Plan.assertProposed(t, jellyfin.URL, "Frieren 1x1", "Frieren 1x2", "Frieren 1x3")
-	applied.Plan.assertProposed(t, third.URL, "Frieren 1x2", "Frieren 1x3")
+	applied.Plan.assertProposed(t, third.URL)
 	const unreadable = "Not tried, because this server could not be read"
-	const unchecked = "Not tried, because a server it may have been watched on could not be read"
-	assertFailures(t, applied.Plan, "1x1: "+unreadable, "1x2: "+unreadable, "1x3: "+unreadable, "1x2: "+unchecked, "1x3: "+unchecked)
+	assertFailures(t, applied.Plan, "1x1: "+unreadable, "1x2: "+unreadable, "1x3: "+unreadable)
 
 	plex.SetDown(false)
 	jellyfin.SetDown(false)
 	retried := b.mustApplyMirrorPlan(applied.Plan.changesOn(jellyfin.URL, third.URL)...)
 
-	retried.assertCounts(t, 5, 0, 0)
+	retried.assertCounts(t, 3, 0, 0)
 	assertFailures(t, retried.Plan)
 }
 
@@ -366,7 +356,7 @@ func TestACopyThatWasMarkedIsNotMarkedAgainWhenAnotherFailed(t *testing.T) {
 	if !slices.Equal(left.ItemIDs, []string{jellyfinItem(3)}) {
 		t.Errorf("left in the plan %q, want only the failed copy", left.ItemIDs)
 	}
-	retried.assertCounts(t, 0, 1, 0)
+	retried.assertCounts(t, 1, 0, 0)
 	if got := jellyfin.Marks()[jellyfinItem(0)]; len(got) != 1 {
 		t.Errorf("the copy that worked was marked %d times", len(got))
 	}
