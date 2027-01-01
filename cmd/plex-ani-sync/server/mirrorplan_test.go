@@ -358,7 +358,7 @@ func TestAnEpisodeWhoseIDsDisagreeIsSkippedWithAReason(t *testing.T) {
 	plan := b.mustMakeMirrorPlan()
 
 	plan.assertProposed(t, second.URL, "Frieren 1x2")
-	plan.assertSkipped(t, "Frieren 1x1 on "+second.URL+": The TVDB, TMDB or IMDB IDs disagree with those on another server")
+	plan.assertSkipped(t, "Frieren 1x1 on "+second.URL+": The TMDB IDs disagree with those on another server, though the TVDB IDs match")
 }
 
 func TestAFileHoldingSeveralEpisodesIsProposedOnlyOnceAllAreWatched(t *testing.T) {
@@ -440,7 +440,7 @@ func TestJellyfinEpisodesWithoutANumberAreMirroredLikePlexOnes(t *testing.T) {
 
 	plan.assertProposed(t, plex.URL, "Frieren 1x9")
 	plan.assertProposed(t, jellyfin.URL, "Frieren 1x?")
-	plan.assertSkipped(t, "Frieren 1x? on "+jellyfin.URL+": The TVDB, TMDB or IMDB IDs disagree with those on another server")
+	plan.assertSkipped(t, "Frieren 1x? on "+jellyfin.URL+": The TMDB IDs disagree with those on another server, though the TVDB IDs match")
 	b.mustApplyMirrorPlan(plan.changesOn(jellyfin.URL)...).assertCounts(t, 1, 0, 0)
 	assertMarks(t, jellyfin, map[string][]string{jellyfinItem(0): {dateSent(1)}})
 }

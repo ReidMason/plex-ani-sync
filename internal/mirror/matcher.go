@@ -2,13 +2,14 @@ package mirror
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/ReidMason/plex-ani-sync/internal/media"
 )
 
 const (
-	reasonConflictingIDs   = "The TVDB, TMDB or IMDB IDs disagree with those on another server"
+	reasonLinkedToAnother  = "The TVDB, TMDB or IMDB IDs disagree with those on another server"
 	reasonNumbering        = "No ID in common with another server, and the servers number this show differently"
 	reasonSpecial          = "No ID in common with another server. Specials are only matched by ID"
 	reasonAmbiguous        = "Could only be matched by number, and the servers have different episodes with this number"
@@ -72,6 +73,26 @@ func compareIDs(a, b *heldEpisode) idComparison {
 		return differentIDs
 	}
 	return noProviderInCommon
+}
+
+func conflictReason(a, b *heldEpisode) string {
+	var same, different []string
+	for _, x := range a.externalIDs() {
+		for _, y := range b.externalIDs() {
+			switch {
+			case x.provider != y.provider:
+			case x.value == y.value:
+				same = append(same, strings.ToUpper(x.provider))
+			default:
+				different = append(different, strings.ToUpper(x.provider))
+			}
+		}
+	}
+	reason := "The " + strings.Join(different, " and ") + " IDs disagree with those on another server"
+	if len(same) > 0 {
+		reason += ", though the " + strings.Join(same, " and ") + " IDs match"
+	}
+	return reason
 }
 
 func isDisagreement(c idComparison) bool { return c == differentIDs || c == conflictingIDs }
@@ -208,12 +229,12 @@ func (m matcher) judge(e *heldEpisode) verdict {
 			continue
 		}
 		if compareIDs(e, c) == conflictingIDs {
-			return verdict{doubt: reasonConflictingIDs}
+			return verdict{doubt: conflictReason(e, c)}
 		}
 		if m.isMatch(e, c) {
 			// One that is only proposed was itself found through others, which can be another Episode than e.
 			if !c.played && m.isLinkedToAnother(e, c) {
-				out.doubt = reasonConflictingIDs
+				out.doubt = reasonLinkedToAnother
 				continue
 			}
 			out.isWatched = true
@@ -257,7 +278,7 @@ func (m matcher) doubtAtSamePosition(e, c *heldEpisode) string {
 		return reasonSpecial
 	case hasDifferentIDs:
 		if m.isNumberedAlike(e.source, c.source) {
-			return reasonConflictingIDs
+			return conflictReason(e, c)
 		}
 		return ""
 	case !m.isNumberedAlike(e.source, c.source):
