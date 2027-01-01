@@ -1,0 +1,57 @@
+{
+  "trigger": [
+    {
+      "method": "POST",
+      "path": "/Sessions/Playing",
+      "body": {
+        "ItemId": "00000000000000000000000000000026",
+        "MediaSourceId": "00000000000000000000000000000026",
+        "PositionTicks": 0,
+        "CanSeek": true,
+        "PlayMethod": "DirectPlay"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/Sessions/Playing/Stopped",
+      "body": {
+        "ItemId": "00000000000000000000000000000026",
+        "MediaSourceId": "00000000000000000000000000000026",
+        "PositionTicks": 4000000000,
+        "CanSeek": true,
+        "PlayMethod": "DirectPlay"
+      }
+    }
+  ],
+  "messages": [
+    {
+      "request": {
+        "method": "POST",
+        "headers": {
+          "Host": "app.example",
+          "User-Agent": "Jellyfin-Server/12.4.0",
+          "Accept": "application/json; q=1.0, application/xml; q=0.9, */*; q=0.8",
+          "Accept-Encoding": "gzip, deflate, br",
+          "traceparent": "00-00000000000000000000000000000001-0000000000000001-00",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "Played": true,
+          "ServerId": "00000000000000000000000000000001",
+          "NotificationType": "UserDataSaved",
+          "UserId": "00000000-0000-0000-0000-000000000002",
+          "ItemType": "Episode",
+          "ItemId": "00000000-0000-0000-0000-000000000026",
+          "SeriesId": "00000000-0000-0000-0000-000000000010",
+          "SaveReason": "PlaybackFinished"
+        }
+      },
+      "stateOnArrival": {
+        "PlaybackPositionTicks": 4000000000,
+        "PlayCount": 2,
+        "LastPlayedDate": "2027-01-01T05:02:17.6562074Z",
+        "Played": true
+      }
+    }
+  ]
+}

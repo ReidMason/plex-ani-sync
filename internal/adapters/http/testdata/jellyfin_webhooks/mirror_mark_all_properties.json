@@ -1,0 +1,59 @@
+{
+  "trigger": [
+    {
+      "method": "POST",
+      "path": "/UserPlayedItems/00000000000000000000000000000024",
+      "query": {
+        "userId": "00000000000000000000000000000002",
+        "datePlayed": "2020-05-06T07:08:09.1234567Z"
+      }
+    }
+  ],
+  "messages": [
+    {
+      "request": {
+        "method": "POST",
+        "headers": {
+          "Host": "app.example",
+          "User-Agent": "Jellyfin-Server/12.4.0",
+          "Accept": "application/json; q=1.0, application/xml; q=0.9, */*; q=0.8",
+          "Accept-Encoding": "gzip, deflate, br",
+          "traceparent": "00-00000000000000000000000000000001-0000000000000001-00",
+          "Content-Type": "text/plain; charset=utf-8"
+        },
+        "body": {
+          "ServerId": "00000000000000000000000000000001",
+          "ServerName": "test-server",
+          "ServerVersion": "12.4.0",
+          "ServerUrl": "http://jellyfin.example",
+          "NotificationType": "UserDataSaved",
+          "Timestamp": "2027-01-01T05:01:57.2260153+00:00",
+          "UtcTimestamp": "2027-01-01T05:01:57.226017Z",
+          "Name": "Example Show S01E04",
+          "ItemId": "00000000000000000000000000000024",
+          "ItemType": "Episode",
+          "RunTimeTicks": 12000000000,
+          "SeriesName": "Example Show",
+          "SeriesId": "00000000000000000000000000000010",
+          "SeasonId": "00000000000000000000000000000011",
+          "SeasonNumber": 1,
+          "EpisodeNumber": 4,
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 1,
+          "Favorite": false,
+          "Played": true,
+          "LastPlayedDate": "2020-05-06T07:08:09.1234567Z",
+          "SaveReason": "TogglePlayed",
+          "NotificationUsername": "test-user",
+          "UserId": "00000000000000000000000000000002"
+        }
+      },
+      "stateOnArrival": {
+        "PlaybackPositionTicks": 0,
+        "PlayCount": 1,
+        "LastPlayedDate": "2020-05-06T07:08:09.1234567Z",
+        "Played": true
+      }
+    }
+  ]
+}

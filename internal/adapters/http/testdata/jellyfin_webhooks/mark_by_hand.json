@@ -1,0 +1,42 @@
+{
+  "trigger": [
+    {
+      "method": "POST",
+      "path": "/Users/00000000000000000000000000000002/PlayedItems/00000000000000000000000000000023",
+      "query": {
+        "DatePlayed": "2026-01-02T03:04:05.000Z"
+      }
+    }
+  ],
+  "messages": [
+    {
+      "request": {
+        "method": "POST",
+        "headers": {
+          "Host": "app.example",
+          "User-Agent": "Jellyfin-Server/12.4.0",
+          "Accept": "application/json; q=1.0, application/xml; q=0.9, */*; q=0.8",
+          "Accept-Encoding": "gzip, deflate, br",
+          "traceparent": "00-00000000000000000000000000000001-0000000000000001-00",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "Played": true,
+          "ServerId": "00000000000000000000000000000001",
+          "NotificationType": "UserDataSaved",
+          "UserId": "00000000-0000-0000-0000-000000000002",
+          "ItemType": "Episode",
+          "ItemId": "00000000-0000-0000-0000-000000000023",
+          "SeriesId": "00000000-0000-0000-0000-000000000010",
+          "SaveReason": "TogglePlayed"
+        }
+      },
+      "stateOnArrival": {
+        "PlaybackPositionTicks": 0,
+        "PlayCount": 1,
+        "LastPlayedDate": "2026-01-02T03:04:05.0000000Z",
+        "Played": true
+      }
+    }
+  ]
+}

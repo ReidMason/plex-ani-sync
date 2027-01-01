@@ -1,0 +1,283 @@
+{
+  "trigger": [
+    {
+      "method": "POST",
+      "path": "/Users/00000000000000000000000000000002/PlayedItems/00000000000000000000000000000011",
+      "query": {
+        "DatePlayed": "2026-01-02T03:04:05.000Z"
+      }
+    }
+  ],
+  "messages": [
+    {
+      "request": {
+        "method": "POST",
+        "headers": {
+          "Host": "app.example",
+          "User-Agent": "Jellyfin-Server/12.4.0",
+          "Accept": "application/json; q=1.0, application/xml; q=0.9, */*; q=0.8",
+          "Accept-Encoding": "gzip, deflate, br",
+          "traceparent": "00-00000000000000000000000000000001-0000000000000001-00",
+          "Content-Type": "text/plain; charset=utf-8"
+        },
+        "body": {
+          "ServerId": "00000000000000000000000000000001",
+          "ServerName": "test-server",
+          "ServerVersion": "12.4.0",
+          "ServerUrl": "http://jellyfin.example",
+          "NotificationType": "UserDataSaved",
+          "Timestamp": "2027-01-01T05:01:40.5753984+00:00",
+          "UtcTimestamp": "2027-01-01T05:01:40.5754002Z",
+          "Name": "Example Show S01E01",
+          "ItemId": "00000000000000000000000000000021",
+          "ItemType": "Episode",
+          "RunTimeTicks": 12000000000,
+          "SeriesName": "Example Show",
+          "SeriesId": "00000000000000000000000000000010",
+          "SeasonId": "00000000000000000000000000000011",
+          "SeasonNumber": 1,
+          "EpisodeNumber": 1,
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 3,
+          "Favorite": false,
+          "Played": true,
+          "LastPlayedDate": "2026-01-02T03:04:05.0000000Z",
+          "SaveReason": "TogglePlayed",
+          "NotificationUsername": "test-user",
+          "UserId": "00000000000000000000000000000002"
+        }
+      },
+      "stateOnArrival": {
+        "PlaybackPositionTicks": 0,
+        "PlayCount": 3,
+        "LastPlayedDate": "2026-01-02T03:04:05.0000000Z",
+        "Played": true
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "headers": {
+          "Host": "app.example",
+          "User-Agent": "Jellyfin-Server/12.4.0",
+          "Accept": "application/json; q=1.0, application/xml; q=0.9, */*; q=0.8",
+          "Accept-Encoding": "gzip, deflate, br",
+          "traceparent": "00-00000000000000000000000000000001-0000000000000001-00",
+          "Content-Type": "text/plain; charset=utf-8"
+        },
+        "body": {
+          "ServerId": "00000000000000000000000000000001",
+          "ServerName": "test-server",
+          "ServerVersion": "12.4.0",
+          "ServerUrl": "http://jellyfin.example",
+          "NotificationType": "UserDataSaved",
+          "Timestamp": "2027-01-01T05:01:40.5944735+00:00",
+          "UtcTimestamp": "2027-01-01T05:01:40.594475Z",
+          "Name": "Example Show S01E02",
+          "ItemId": "00000000000000000000000000000022",
+          "ItemType": "Episode",
+          "RunTimeTicks": 12000000000,
+          "SeriesName": "Example Show",
+          "SeriesId": "00000000000000000000000000000010",
+          "SeasonId": "00000000000000000000000000000011",
+          "SeasonNumber": 1,
+          "EpisodeNumber": 2,
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 2,
+          "Favorite": false,
+          "Played": true,
+          "LastPlayedDate": "2026-01-02T03:04:05.0000000Z",
+          "SaveReason": "TogglePlayed",
+          "NotificationUsername": "test-user",
+          "UserId": "00000000000000000000000000000002"
+        }
+      },
+      "stateOnArrival": {
+        "PlaybackPositionTicks": 0,
+        "PlayCount": 2,
+        "LastPlayedDate": "2026-01-02T03:04:05.0000000Z",
+        "Played": true
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "headers": {
+          "Host": "app.example",
+          "User-Agent": "Jellyfin-Server/12.4.0",
+          "Accept": "application/json; q=1.0, application/xml; q=0.9, */*; q=0.8",
+          "Accept-Encoding": "gzip, deflate, br",
+          "traceparent": "00-00000000000000000000000000000001-0000000000000001-00",
+          "Content-Type": "text/plain; charset=utf-8"
+        },
+        "body": {
+          "ServerId": "00000000000000000000000000000001",
+          "ServerName": "test-server",
+          "ServerVersion": "12.4.0",
+          "ServerUrl": "http://jellyfin.example",
+          "NotificationType": "UserDataSaved",
+          "Timestamp": "2027-01-01T05:01:40.6052602+00:00",
+          "UtcTimestamp": "2027-01-01T05:01:40.6052613Z",
+          "Name": "Example Show S01E03",
+          "ItemId": "00000000000000000000000000000023",
+          "ItemType": "Episode",
+          "RunTimeTicks": 12000000000,
+          "SeriesName": "Example Show",
+          "SeriesId": "00000000000000000000000000000010",
+          "SeasonId": "00000000000000000000000000000011",
+          "SeasonNumber": 1,
+          "EpisodeNumber": 3,
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 1,
+          "Favorite": false,
+          "Played": true,
+          "LastPlayedDate": "2026-01-02T03:04:05.0000000Z",
+          "SaveReason": "TogglePlayed",
+          "NotificationUsername": "test-user",
+          "UserId": "00000000000000000000000000000002"
+        }
+      },
+      "stateOnArrival": {
+        "PlaybackPositionTicks": 0,
+        "PlayCount": 1,
+        "LastPlayedDate": "2026-01-02T03:04:05.0000000Z",
+        "Played": true
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "headers": {
+          "Host": "app.example",
+          "User-Agent": "Jellyfin-Server/12.4.0",
+          "Accept": "application/json; q=1.0, application/xml; q=0.9, */*; q=0.8",
+          "Accept-Encoding": "gzip, deflate, br",
+          "traceparent": "00-00000000000000000000000000000001-0000000000000001-00",
+          "Content-Type": "text/plain; charset=utf-8"
+        },
+        "body": {
+          "ServerId": "00000000000000000000000000000001",
+          "ServerName": "test-server",
+          "ServerVersion": "12.4.0",
+          "ServerUrl": "http://jellyfin.example",
+          "NotificationType": "UserDataSaved",
+          "Timestamp": "2027-01-01T05:01:40.6154742+00:00",
+          "UtcTimestamp": "2027-01-01T05:01:40.6154757Z",
+          "Name": "Example Show S01E04",
+          "ItemId": "00000000000000000000000000000024",
+          "ItemType": "Episode",
+          "RunTimeTicks": 12000000000,
+          "SeriesName": "Example Show",
+          "SeriesId": "00000000000000000000000000000010",
+          "SeasonId": "00000000000000000000000000000011",
+          "SeasonNumber": 1,
+          "EpisodeNumber": 4,
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 1,
+          "Favorite": false,
+          "Played": true,
+          "LastPlayedDate": "2026-01-02T03:04:05.0000000Z",
+          "SaveReason": "TogglePlayed",
+          "NotificationUsername": "test-user",
+          "UserId": "00000000000000000000000000000002"
+        }
+      },
+      "stateOnArrival": {
+        "PlaybackPositionTicks": 0,
+        "PlayCount": 1,
+        "LastPlayedDate": "2026-01-02T03:04:05.0000000Z",
+        "Played": true
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "headers": {
+          "Host": "app.example",
+          "User-Agent": "Jellyfin-Server/12.4.0",
+          "Accept": "application/json; q=1.0, application/xml; q=0.9, */*; q=0.8",
+          "Accept-Encoding": "gzip, deflate, br",
+          "traceparent": "00-00000000000000000000000000000001-0000000000000001-00",
+          "Content-Type": "text/plain; charset=utf-8"
+        },
+        "body": {
+          "ServerId": "00000000000000000000000000000001",
+          "ServerName": "test-server",
+          "ServerVersion": "12.4.0",
+          "ServerUrl": "http://jellyfin.example",
+          "NotificationType": "UserDataSaved",
+          "Timestamp": "2027-01-01T05:01:40.6383265+00:00",
+          "UtcTimestamp": "2027-01-01T05:01:40.6383281Z",
+          "Name": "Example Show S01E05",
+          "ItemId": "00000000000000000000000000000025",
+          "ItemType": "Episode",
+          "RunTimeTicks": 12000000000,
+          "SeriesName": "Example Show",
+          "SeriesId": "00000000000000000000000000000010",
+          "SeasonId": "00000000000000000000000000000011",
+          "SeasonNumber": 1,
+          "EpisodeNumber": 5,
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 1,
+          "Favorite": false,
+          "Played": true,
+          "LastPlayedDate": "2026-01-02T03:04:05.0000000Z",
+          "SaveReason": "TogglePlayed",
+          "NotificationUsername": "test-user",
+          "UserId": "00000000000000000000000000000002"
+        }
+      },
+      "stateOnArrival": {
+        "PlaybackPositionTicks": 0,
+        "PlayCount": 1,
+        "LastPlayedDate": "2026-01-02T03:04:05.0000000Z",
+        "Played": true
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "headers": {
+          "Host": "app.example",
+          "User-Agent": "Jellyfin-Server/12.4.0",
+          "Accept": "application/json; q=1.0, application/xml; q=0.9, */*; q=0.8",
+          "Accept-Encoding": "gzip, deflate, br",
+          "traceparent": "00-00000000000000000000000000000001-0000000000000001-00",
+          "Content-Type": "text/plain; charset=utf-8"
+        },
+        "body": {
+          "ServerId": "00000000000000000000000000000001",
+          "ServerName": "test-server",
+          "ServerVersion": "12.4.0",
+          "ServerUrl": "http://jellyfin.example",
+          "NotificationType": "UserDataSaved",
+          "Timestamp": "2027-01-01T05:01:40.6839635+00:00",
+          "UtcTimestamp": "2027-01-01T05:01:40.6839653Z",
+          "Name": "Example Show S01E06",
+          "ItemId": "00000000000000000000000000000026",
+          "ItemType": "Episode",
+          "RunTimeTicks": 12000000000,
+          "SeriesName": "Example Show",
+          "SeriesId": "00000000000000000000000000000010",
+          "SeasonId": "00000000000000000000000000000011",
+          "SeasonNumber": 1,
+          "EpisodeNumber": 6,
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 2,
+          "Favorite": false,
+          "Played": true,
+          "LastPlayedDate": "2026-01-02T03:04:05.0000000Z",
+          "SaveReason": "TogglePlayed",
+          "NotificationUsername": "test-user",
+          "UserId": "00000000000000000000000000000002"
+        }
+      },
+      "stateOnArrival": {
+        "PlaybackPositionTicks": 0,
+        "PlayCount": 2,
+        "LastPlayedDate": "2026-01-02T03:04:05.0000000Z",
+        "Played": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,81 @@
+{
+  "trigger": [
+    {
+      "method": "POST",
+      "path": "/Sessions/Playing",
+      "body": {
+        "ItemId": "00000000000000000000000000000022",
+        "MediaSourceId": "00000000000000000000000000000022",
+        "PositionTicks": 0,
+        "CanSeek": true,
+        "PlayMethod": "DirectPlay"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/Sessions/Playing/Progress",
+      "body": {
+        "ItemId": "00000000000000000000000000000022",
+        "MediaSourceId": "00000000000000000000000000000022",
+        "PositionTicks": 2000000000,
+        "CanSeek": true,
+        "PlayMethod": "DirectPlay",
+        "EventName": "timeupdate"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/Sessions/Playing/Progress",
+      "body": {
+        "ItemId": "00000000000000000000000000000022",
+        "MediaSourceId": "00000000000000000000000000000022",
+        "PositionTicks": 3000000000,
+        "CanSeek": true,
+        "PlayMethod": "DirectPlay",
+        "EventName": "timeupdate"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/Sessions/Playing/Stopped",
+      "body": {
+        "ItemId": "00000000000000000000000000000022",
+        "MediaSourceId": "00000000000000000000000000000022",
+        "PositionTicks": 4000000000,
+        "CanSeek": true,
+        "PlayMethod": "DirectPlay"
+      }
+    }
+  ],
+  "messages": [
+    {
+      "request": {
+        "method": "POST",
+        "headers": {
+          "Host": "app.example",
+          "User-Agent": "Jellyfin-Server/12.4.0",
+          "Accept": "application/json; q=1.0, application/xml; q=0.9, */*; q=0.8",
+          "Accept-Encoding": "gzip, deflate, br",
+          "traceparent": "00-00000000000000000000000000000001-0000000000000001-00",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "Played": false,
+          "ServerId": "00000000000000000000000000000001",
+          "NotificationType": "UserDataSaved",
+          "UserId": "00000000-0000-0000-0000-000000000002",
+          "ItemType": "Episode",
+          "ItemId": "00000000-0000-0000-0000-000000000022",
+          "SeriesId": "00000000-0000-0000-0000-000000000010",
+          "SaveReason": "PlaybackFinished"
+        }
+      },
+      "stateOnArrival": {
+        "PlaybackPositionTicks": 4000000000,
+        "PlayCount": 1,
+        "LastPlayedDate": "2027-01-01T05:01:10.8739406Z",
+        "Played": false
+      }
+    }
+  ]
+}
