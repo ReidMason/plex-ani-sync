@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -17,6 +18,7 @@ type library struct {
 }
 
 // Episode describes one episode of a show in a library. PlayedBy and StartedBy hold when each user last played it, by username; a zero time leaves the date out.
+// Without PlayCounts, either counts as one play, as Jellyfin counts from when playback starts.
 type Episode struct {
 	Show                string
 	Season              int
@@ -27,9 +29,13 @@ type Episode struct {
 	Virtual             bool
 	Title               string
 	PlayedBy, StartedBy map[string]time.Time
+	PlayCounts          map[string]int
+	ResumePositions     map[string]time.Duration
 	// ProviderIDs are by Jellyfin's provider names, such as "Tvdb".
 	ProviderIDs map[string]string
-	playCounts  map[string]int
+	// Path defaults to one of its own.
+	Path        string
+	WithoutPath bool
 }
 
 // AddLibrary adds a library of the given Jellyfin collection type, such as "tvshows" or "movies". An empty type is left out, as for mixed content.
@@ -171,6 +177,11 @@ func (s *Server) items(w http.ResponseWriter, r *http.Request, username string) 
 		items = l.seriesItems()
 	case "Episode":
 		items = l.episodeItems(username, q.Get("isMissing") == "false")
+		if !slices.Contains(strings.Split(q.Get("fields"), ","), "Path") {
+			for _, item := range items {
+				delete(item, "Path")
+			}
+		}
 	}
 	start, _ := strconv.Atoi(q.Get("startIndex"))
 	limit, err := strconv.Atoi(q.Get("limit"))
@@ -201,7 +212,7 @@ func (l *library) itemID(index int) string { return l.key + "-episode-" + strcon
 
 func (e *Episode) userData(username string) map[string]any {
 	playedAt, played := e.PlayedBy[username]
-	data := map[string]any{"Played": played, "PlayCount": e.playCount(username)}
+	data := map[string]any{"Played": played, "PlayCount": e.playCount(username), "PlaybackPositionTicks": e.ResumePositions[username].Nanoseconds() / 100}
 	if at := cmp.Or(playedAt, e.StartedBy[username]); !at.IsZero() {
 		data["LastPlayedDate"] = at.UTC().Format("2006-01-02T15:04:05.0000000Z")
 	}
@@ -238,6 +249,9 @@ func (l *library) episodeItems(username string, withoutVirtual bool) []map[strin
 		}
 		if e.ProviderIDs == nil {
 			item["ProviderIds"] = map[string]string{}
+		}
+		if !e.WithoutPath {
+			item["Path"] = cmp.Or(e.Path, "/media/"+l.itemID(i)+".mkv")
 		}
 		if e.Virtual {
 			item["LocationType"] = "Virtual"

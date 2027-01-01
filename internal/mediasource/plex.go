@@ -81,6 +81,10 @@ func (o openPlex) Shows(ctx context.Context, libraryKey string) ([]media.Show, e
 	return o.servers.Shows(ctx, o.conn, libraryKey)
 }
 
+func (o openPlex) DetailedShows(ctx context.Context, libraryKey string) ([]media.Show, error) {
+	return o.servers.DetailedShows(ctx, o.conn, libraryKey)
+}
+
 func (o openPlex) PlayState(ctx context.Context, itemID string) (media.PlayState, error) {
 	return o.servers.PlayState(ctx, o.conn, itemID)
 }

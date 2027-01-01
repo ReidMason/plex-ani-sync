@@ -35,6 +35,20 @@ type Copy struct {
 	LastWatchedAt *time.Time
 	// Mirrored means its play came from a Mirror, and LastWatchedAt was corrected.
 	Mirrored bool
+	// Details are only given by DetailedShows.
+	Details *CopyDetails
+}
+
+// CopyDetails is what else a server keeps about an item, as it gave it.
+type CopyDetails struct {
+	// Files is empty when the server gave none.
+	Files []string
+	// LastPlayedAt is also given for an item that was started but isn't played.
+	LastPlayedAt *time.Time
+	// PlayCount can be above 0 for an item that isn't played.
+	PlayCount int
+	// ResumePosition is 0 when there is none, and can be given for a played item.
+	ResumePosition time.Duration
 }
 
 // PlayState is whether an item is played on its server now.
@@ -77,6 +91,8 @@ type Source interface {
 	Libraries(ctx context.Context, c Connection) ([]Library, error)
 	// Shows includes specials.
 	Shows(ctx context.Context, c Connection, libraryKey string) ([]Show, error)
+	// DetailedShows is Shows with the Details of every Copy, and fails if the Library keeps changing while it is read.
+	DetailedShows(ctx context.Context, c Connection, libraryKey string) ([]Show, error)
 }
 
 // Later returns the later of two dates, either of which can be unknown.

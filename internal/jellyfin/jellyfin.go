@@ -57,6 +57,8 @@ type Client interface {
 	Libraries(ctx context.Context, serverURL string, s SignIn) ([]media.Library, error)
 	// Shows returns every Episode that has a file, with the signed-in user's watched state. It includes specials, and fails like Libraries.
 	Shows(ctx context.Context, serverURL string, s SignIn, libraryKey string) ([]media.Show, error)
+	// DetailedShows is Shows with the Details of every Copy. It also has Episodes whose Show the server can't name.
+	DetailedShows(ctx context.Context, serverURL string, s SignIn, libraryKey string) ([]media.Show, error)
 	// PlayState fails like Libraries, or returns media.ErrItemGone.
 	PlayState(ctx context.Context, serverURL string, s SignIn, itemID string) (media.PlayState, error)
 	// MarkPlayed returns the play date the server then shows, which is its current time without a playedAt, and repeating it can change that date or raise the play count.

@@ -47,7 +47,7 @@ func (s *Server) Unwatch(ratingKey string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e := s.episode(ratingKey)
-	e.ViewCount, e.LastViewedAt = 0, 0
+	e.ViewCount, e.LastViewedAt, e.ViewOffset = 0, 0, 0
 }
 
 // Reidentify gives an episode other external IDs, as fixing a wrong match can.
@@ -107,7 +107,9 @@ func (s *Server) episode(ratingKey string) *episode {
 	return nil
 }
 
-func (e *episode) play(at time.Time) { e.ViewCount, e.LastViewedAt = e.ViewCount+1, at.Unix() }
+func (e *episode) play(at time.Time) {
+	e.ViewCount, e.LastViewedAt, e.ViewOffset = e.ViewCount+1, at.Unix(), 0
+}
 
 func (s *Server) mark(e *episode) {
 	at := s.now()

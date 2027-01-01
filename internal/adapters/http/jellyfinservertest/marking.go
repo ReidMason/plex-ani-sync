@@ -77,8 +77,10 @@ func (s *Server) episode(itemID string) *Episode {
 }
 
 func (e *Episode) playCount(username string) int {
-	count, isCounted := e.playCounts[username]
-	if _, played := e.PlayedBy[username]; played && !isCounted {
+	count, isCounted := e.PlayCounts[username]
+	_, played := e.PlayedBy[username]
+	_, started := e.StartedBy[username]
+	if (played || started) && !isCounted {
 		return 1
 	}
 	return count
@@ -121,14 +123,16 @@ func (e *Episode) play(username, date string) {
 		at = time.Now()
 	}
 	// Episodes can be added with the same map.
-	e.PlayedBy, e.playCounts = maps.Clone(e.PlayedBy), maps.Clone(e.playCounts)
+	e.PlayedBy, e.PlayCounts = maps.Clone(e.PlayedBy), maps.Clone(e.PlayCounts)
 	if e.PlayedBy == nil {
 		e.PlayedBy = map[string]time.Time{}
 	}
-	if e.playCounts == nil {
-		e.playCounts = map[string]int{}
+	if e.PlayCounts == nil {
+		e.PlayCounts = map[string]int{}
 	}
-	e.PlayedBy[username], e.playCounts[username] = at.UTC().Truncate(100*time.Nanosecond), max(count, 1)
+	e.ResumePositions = maps.Clone(e.ResumePositions)
+	delete(e.ResumePositions, username)
+	e.PlayedBy[username], e.PlayCounts[username] = at.UTC().Truncate(100*time.Nanosecond), max(count, 1)
 }
 
 // PlayAt has the user play an item on the server itself.

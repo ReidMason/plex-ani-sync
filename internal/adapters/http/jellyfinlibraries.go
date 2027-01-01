@@ -26,6 +26,7 @@ const (
 	maxJellyfinItems     = 1_000_000
 	// Jellyfin takes the end of a range from the file name, where a year or resolution can look like one.
 	maxEpisodesPerFile = 100
+	jellyfinTick       = 100 * time.Nanosecond
 )
 
 type jellyfinItem struct {
@@ -35,25 +36,49 @@ type jellyfinItem struct {
 	CollectionType    string
 	LocationType      string
 	SeriesID          string
+	SeriesName        string
+	Path              string
 	ParentIndexNumber *int
 	IndexNumber       *int
 	IndexNumberEnd    *int
 	ProviderIDs       map[string]string
 	UserData          *jellyfinUserData
+	details           *media.CopyDetails
 }
 
 type jellyfinUserData struct {
-	Played         *bool
-	LastPlayedDate *time.Time
+	Played                *bool
+	LastPlayedDate        *time.Time
+	PlayCount             int
+	PlaybackPositionTicks int64
 }
 
 func (d *jellyfinUserData) isPlayed() bool { return d != nil && d.Played != nil && *d.Played }
 
 func (d *jellyfinUserData) playedAt() *time.Time {
-	if !d.isPlayed() || d.LastPlayedDate == nil || d.LastPlayedDate.IsZero() {
+	if !d.isPlayed() {
+		return nil
+	}
+	return d.lastPlayedAt()
+}
+
+func (d *jellyfinUserData) lastPlayedAt() *time.Time {
+	if d.LastPlayedDate == nil || d.LastPlayedDate.IsZero() {
 		return nil
 	}
 	return d.LastPlayedDate
+}
+
+func (i jellyfinItem) copyDetails() *media.CopyDetails {
+	out := &media.CopyDetails{}
+	if i.Path != "" {
+		out.Files = []string{i.Path}
+	}
+	if i.UserData != nil {
+		out.LastPlayedAt, out.PlayCount = i.UserData.lastPlayedAt(), i.UserData.PlayCount
+		out.ResumePosition = time.Duration(i.UserData.PlaybackPositionTicks) * jellyfinTick
+	}
+	return out
 }
 
 type jellyfinItems struct {
@@ -79,38 +104,55 @@ func (c *JellyfinServer) Libraries(ctx context.Context, serverURL string, s jell
 }
 
 func (c *JellyfinServer) Shows(ctx context.Context, serverURL string, s jellyfin.SignIn, libraryKey string) ([]media.Show, error) {
+	return c.shows(ctx, serverURL, s, libraryKey, false)
+}
+
+func (c *JellyfinServer) DetailedShows(ctx context.Context, serverURL string, s jellyfin.SignIn, libraryKey string) ([]media.Show, error) {
+	return c.shows(ctx, serverURL, s, libraryKey, true)
+}
+
+func (c *JellyfinServer) shows(ctx context.Context, serverURL string, s jellyfin.SignIn, libraryKey string, detailed bool) ([]media.Show, error) {
+	episodeFields := "ProviderIds"
+	if detailed {
+		episodeFields += ",Path"
+	}
 	var episodes, listed []jellyfinItem
 	g, gctx := errgroup.WithContext(ctx)
 	g.Go(func() (err error) {
-		episodes, err = c.libraryItems(gctx, serverURL, s, libraryKey, "Episode")
+		episodes, err = c.libraryItems(gctx, serverURL, s, libraryKey, "Episode", episodeFields)
 		return err
 	})
 	g.Go(func() (err error) {
-		listed, err = c.libraryItems(gctx, serverURL, s, libraryKey, "Series")
+		listed, err = c.libraryItems(gctx, serverURL, s, libraryKey, "Series", "ProviderIds")
 		return err
 	})
 	if err := g.Wait(); err != nil {
 		return nil, err
 	}
+	if detailed {
+		for i := range episodes {
+			episodes[i].details = episodes[i].copyDetails()
+		}
+	}
 	shows, err := groupJellyfinEpisodes(episodes)
 	if err != nil {
 		return nil, err
 	}
-	series, err := c.seriesOf(ctx, serverURL, s, shows, listed)
+	series, err := c.seriesOf(ctx, serverURL, s, shows, listed, detailed)
 	if err != nil {
 		return nil, err
 	}
 	var out []media.Show
 	for i, show := range shows {
-		if series[i].ID != "" {
-			out = append(out, media.Show{Title: series[i].Name, ExternalIDs: jellyfinExternalIDs(series[i].ProviderIDs), Seasons: show.sortedSeasons()})
+		if series[i].ID != "" || detailed {
+			out = append(out, media.Show{Title: cmp.Or(series[i].Name, show.title), ExternalIDs: jellyfinExternalIDs(series[i].ProviderIDs), Seasons: show.sortedSeasons()})
 		}
 	}
 	return out, nil
 }
 
-// Jellyfin lists only one of a show's copies in a Library, so the others are looked up by ID.
-func (c *JellyfinServer) seriesOf(ctx context.Context, serverURL string, s jellyfin.SignIn, shows []jellyfinShow, listed []jellyfinItem) ([]jellyfinItem, error) {
+// Jellyfin lists only one of a show's copies in a Library, so the others are looked up by ID. One that isn't found is left empty if allowed to be.
+func (c *JellyfinServer) seriesOf(ctx context.Context, serverURL string, s jellyfin.SignIn, shows []jellyfinShow, listed []jellyfinItem, mayBeUnknown bool) ([]jellyfinItem, error) {
 	byID := make(map[string]jellyfinItem, len(listed))
 	for _, item := range listed {
 		byID[item.ID] = item
@@ -119,6 +161,9 @@ func (c *JellyfinServer) seriesOf(ctx context.Context, serverURL string, s jelly
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(maxConcurrentPages)
 	for i, show := range shows {
+		if show.seriesID == "" {
+			continue
+		}
 		if item, ok := byID[show.seriesID]; ok {
 			out[i] = item
 			continue
@@ -131,7 +176,7 @@ func (c *JellyfinServer) seriesOf(ctx context.Context, serverURL string, s jelly
 			}
 			if len(found.Items) != 1 || found.Items[0].ID != show.seriesID {
 				// Nothing is known about these, so they aren't worth losing the rest of the Library for.
-				if len(show.seasons) == 0 {
+				if len(show.seasons) == 0 || mayBeUnknown {
 					return nil
 				}
 				return fmt.Errorf("%w: an episode belongs to a series that can't be found", jellyfin.ErrNotJellyfin)
@@ -146,10 +191,10 @@ func (c *JellyfinServer) seriesOf(ctx context.Context, serverURL string, s jelly
 var errJellyfinItemsChanged = errors.New("items changed while they were read")
 
 // When a Library changes midway, items can move to a page that was already read.
-func (c *JellyfinServer) libraryItems(ctx context.Context, serverURL string, s jellyfin.SignIn, libraryKey, itemType string) ([]jellyfinItem, error) {
+func (c *JellyfinServer) libraryItems(ctx context.Context, serverURL string, s jellyfin.SignIn, libraryKey, itemType, fields string) ([]jellyfinItem, error) {
 	query := url.Values{
 		"parentId": {libraryKey}, "includeItemTypes": {itemType}, "recursive": {"true"}, "isMissing": {"false"},
-		"fields": {"ProviderIds"}, "enableUserData": {"true"}, "sortBy": {"SortName,DateCreated"},
+		"fields": {fields}, "enableUserData": {"true"}, "sortBy": {"SortName,DateCreated"},
 	}
 	for range jellyfinReadAttempts {
 		items, err := c.allPages(ctx, serverURL, s, query)
@@ -259,6 +304,7 @@ func missingJellyfinItems(got, want int) error {
 
 type jellyfinShow struct {
 	seriesID string
+	title    string
 	// seasons only has numbered Episodes.
 	seasons    map[int]map[int]media.Episode
 	unnumbered map[int][]media.Episode
@@ -271,14 +317,14 @@ func groupJellyfinEpisodes(items []jellyfinItem) ([]jellyfinShow, error) {
 		if item.UserData == nil || item.UserData.Played == nil {
 			return nil, fmt.Errorf("%w: an episode has no watched state", jellyfin.ErrNotJellyfin)
 		}
-		if item.SeriesID == "" || item.LocationType == "Virtual" {
+		if item.LocationType == "Virtual" || item.SeriesID == "" && item.details == nil {
 			continue
 		}
 		at, seen := index[item.SeriesID]
 		if !seen {
 			at = len(shows)
 			index[item.SeriesID] = at
-			shows = append(shows, jellyfinShow{seriesID: item.SeriesID, seasons: map[int]map[int]media.Episode{}, unnumbered: map[int][]media.Episode{}})
+			shows = append(shows, jellyfinShow{seriesID: item.SeriesID, title: item.SeriesName, seasons: map[int]map[int]media.Episode{}, unnumbered: map[int][]media.Episode{}})
 		}
 		shows[at].add(item)
 	}
@@ -321,7 +367,7 @@ func (s jellyfinShow) add(item jellyfinItem) {
 }
 
 func withJellyfinFile(e media.Episode, item jellyfinItem, number int, hasIDs bool) media.Episode {
-	held := media.Copy{ItemID: item.ID, Watched: item.UserData.isPlayed(), LastWatchedAt: item.UserData.playedAt()}
+	held := media.Copy{ItemID: item.ID, Watched: item.UserData.isPlayed(), LastWatchedAt: item.UserData.playedAt(), Details: item.details}
 	if hasIDs {
 		held.ExternalIDs = jellyfinExternalIDs(item.ProviderIDs)
 	}

@@ -238,6 +238,11 @@ func (o openJellyfin) Shows(ctx context.Context, libraryKey string) ([]media.Sho
 	return shows, o.recordAndConvertError(ctx, err)
 }
 
+func (o openJellyfin) DetailedShows(ctx context.Context, libraryKey string) ([]media.Show, error) {
+	shows, err := o.connector.client.DetailedShows(ctx, o.source.URL, o.signIn, libraryKey)
+	return shows, o.recordAndConvertError(ctx, err)
+}
+
 func (o openJellyfin) PlayState(ctx context.Context, itemID string) (media.PlayState, error) {
 	state, err := o.connector.client.PlayState(ctx, o.source.URL, o.signIn, itemID)
 	return state, o.recordAndConvertError(ctx, err)

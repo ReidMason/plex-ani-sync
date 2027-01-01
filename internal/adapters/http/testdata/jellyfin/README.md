@@ -23,6 +23,13 @@ Recorded from a throwaway Jellyfin 12.4.0 server with the TheTVDB plugin, for th
 - A file holding several Episodes is one item, so marking it marks them all.
 - A revoked token gets 401 with no body, and the Episode is unchanged.
 
+## File paths
+
+`episodes_with_paths` was recorded from a fourth throwaway 12.4.0 server, signed in to as a user who isn't an administrator. Its Episodes were given their play details through the API.
+
+- `Path` is only returned when `fields` has it, and has the file's full path on the server. It is given to users who aren't administrators too.
+- With the same folder in two Libraries, each Library lists the same Episodes under the same IDs.
+
 ## Play details and marking an Episode as unplayed
 
 `episodes_play_details` and `mark_unplayed_*` were recorded from a third throwaway 12.4.0 server, with made-up Shows and no TheTVDB plugin. Each request to mark has a `*_state` file with the Episode read back straight afterwards, and some have a `*_before_state`. They are in this order: `mark_unplayed`, `mark_unplayed_again`, `mark_unplayed_part_watched`, `mark_unplayed_several_episodes`, `mark_unplayed_missing_item`, `mark_unplayed_revoked_token`.
