@@ -58,13 +58,11 @@ const columns: RecordColumn<Backup>[] = [
     label: "Actions",
     cell: (b) => (
       <div className="flex flex-wrap items-start gap-2">
-        {b.origin.kind !== "anilist" && (
-          <Button asChild variant="outline" size="sm">
-            <Link to="/backups/restore" search={{ backup: b.id }}>
-              Restore
-            </Link>
-          </Button>
-        )}
+        <Button asChild variant="outline" size="sm">
+          <Link to="/backups/restore" search={{ backup: b.id }}>
+            Restore
+          </Link>
+        </Button>
         <Button variant="outline" size="sm" asChild>
           <a href={backupFileURL(b.id)} download>
             Download

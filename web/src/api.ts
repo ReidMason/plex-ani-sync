@@ -574,6 +574,32 @@ export function useMirrorRecords() {
   });
 }
 
+/** Each part is left out when the User didn't give it. */
+export interface FuzzyDate {
+  year?: number;
+  month?: number;
+  day?: number;
+}
+
+/** Everything on an AniList entry that can be written. What is empty is left out. */
+export interface EntryValues {
+  status: string;
+  progress: number;
+  /** Out of 100. */
+  score?: number;
+  rewatches?: number;
+  priority?: number;
+  private?: boolean;
+  hiddenFromStatusLists?: boolean;
+  notes?: string;
+  customLists?: string[];
+  advancedScores?: Record<string, number>;
+  startedAt?: FuzzyDate;
+  completedAt?: FuzzyDate;
+}
+
+export type EntryField = keyof EntryValues;
+
 interface AuditState {
   status: string;
   progress: number;
@@ -583,11 +609,15 @@ export interface AuditRecord {
   id: number;
   anilistId: number;
   title: string;
-  trigger: "manual" | "scheduled";
+  trigger: "manual" | "scheduled" | "restore";
   createdAt: string;
   before: AuditState | null;
-  after: AuditState;
-  outcome: "succeeded" | "failed" | "not_attempted";
+  /** Null when the entry was deleted. */
+  after: AuditState | null;
+  /** Unconfirmed means AniList gave no clear answer, so the entry may or may not have been changed. */
+  outcome: "succeeded" | "failed" | "not_attempted" | "unconfirmed";
+  /** Only for a restore. */
+  details?: { before: EntryValues | null; after: EntryValues | null; failure?: string };
 }
 
 export function useAuditRecords() {
@@ -768,10 +798,13 @@ export interface RestoreSkipped {
   episodes: (MirrorEpisode & { watched: boolean })[];
 }
 
-export interface RestorePlan {
+interface PlannedRestore {
   madeAt: string;
   /** It may have been deleted since. */
   backup: Pick<Backup, "id" | "madeAt" | "origin">;
+}
+
+export interface ServerRestorePlan extends PlannedRestore {
   mediaSource: {
     target: MediaSource;
     /** Whether the backup was made of the target, at any address. */
@@ -782,7 +815,39 @@ export interface RestorePlan {
     removals: RestoreShow[];
     skipped: RestoreSkipped[];
   };
+  anilist?: undefined;
 }
+
+/** The one change to an AniList entry. */
+export interface EntryChange {
+  mediaId: number;
+  title: string;
+  /** Null for an entry to add. */
+  current: EntryValues | null;
+  /** Null for an entry to delete. */
+  restored: EntryValues | null;
+  changes: EntryField[];
+  /** Those of the changes that lower, clear or overwrite something. */
+  removes: EntryField[];
+  notRestorable?: string[];
+  /** Why it was approved but not restored. */
+  failure?: string;
+}
+
+export interface AniListRestorePlan extends PlannedRestore {
+  anilist: {
+    username: string;
+    /** Whether the backup was made of the account linked now. */
+    account: "same" | "different";
+    /** Absent for a whole backup. */
+    incompleteReason?: string;
+    entries: EntryChange[];
+    skipped: { mediaId: number; title: string; reason: string }[];
+  };
+  mediaSource?: undefined;
+}
+
+export type RestorePlan = ServerRestorePlan | AniListRestorePlan;
 
 export function useRestorePlan() {
   return useQuery({
@@ -820,11 +885,14 @@ const restoreErrors: Record<string, string> = {
   not_found: "That backup was deleted. Choose another",
   backup_unreadable: "That backup can't be read. It is damaged, or the app's encryption key has changed since",
   backup_not_restorable: "That backup can't be restored to a media server",
+  anilist_not_linked: "Link AniList and authorise it first",
+  anilist_not_authorised: "AniList isn't authorised, or no longer accepts its authorisation. Authorise it in the settings first",
   restore_target_missing: "The server this backup was made of isn't one of your media sources. On Jellyfin, you must also be signed in as the same user. Choose one of your servers to restore to instead",
 };
 
 const explainRestore = (errors: Record<string, string>, targetUnavailable: string, failure: string) => async (res: Response) => {
   const body = await res.clone().json().catch(() => ({}));
+  if (body.error === "restore_tracker_unavailable") return new Error(`${targetUnavailable} ${body.failedTracker.reason}.`);
   return body.error === "restore_target_unavailable" ? new RestoreTargetUnavailable(targetUnavailable, body.unavailableMediaSources) : explainWith(errors, failure)(res);
 };
 
@@ -835,12 +903,9 @@ export function makeRestorePlan(request: { backupId: number; mediaSourceId?: num
 }
 
 /** Names the plan the User saw, as the same episode can be in another one too. */
-export interface RestoreApproval {
-  planMadeAt: string;
-  additions: string[];
-}
+export type RestoreApproval = { planMadeAt: string } & ({ additions: string[]; entries?: undefined } | { entries: number[] });
 
-/** Counts are of episodes. Failed ones are still in the plan. */
+/** Counts are of episodes, or of entries on AniList. Failed ones are still in the plan. */
 export interface RestoreApplied {
   plan: RestorePlan;
   written: number;
@@ -856,8 +921,17 @@ const applyRestoreErrors: Record<string, string> = {
   restore_account_changed: "Nothing was restored, because the Plex account this plan was made with couldn't be confirmed as the one you use now. Make a new plan",
 };
 
+const applyAniListRestoreErrors: Record<string, string> = {
+  ...applyRestoreErrors,
+  anilist_not_linked: "Nothing was restored, because AniList is no longer linked",
+  anilist_not_authorised: "Nothing was restored, because AniList isn't authorised, or no longer accepts its authorisation. Authorise it in the settings",
+  restore_account_changed: "Nothing was restored, because another AniList account is linked now than this plan was made for. Make a new plan",
+};
+
 export function applyRestorePlan(approval: RestoreApproval): Promise<RestoreApplied> {
   const failure = "Restoring failed";
-  const explain = explainRestore(applyRestoreErrors, "Nothing was restored, because the server couldn't be backed up first.", failure);
+  const explain = approval.entries
+    ? explainRestore(applyAniListRestoreErrors, "Nothing was restored, because AniList couldn't be backed up first.", failure)
+    : explainRestore(applyRestoreErrors, "Nothing was restored, because the server couldn't be backed up first.", failure);
   return requestJSON("/api/restore/plan/apply", { method: "POST", body: approval, failure, explain });
 }

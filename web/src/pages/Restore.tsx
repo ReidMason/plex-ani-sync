@@ -6,12 +6,14 @@ import {
   type MediaSource,
   type RestoreApproval,
   type RestoreEpisode,
-  type RestorePlan,
+  type RestoreApplied,
   type RestoreShow,
   type RestoreSkipped,
+  type ServerRestorePlan,
   RestoreTargetUnavailable,
   applyRestorePlan,
   makeRestorePlan,
+  useAniListStatus,
   useBackups,
   useMediaSources,
   useRestorePlan,
@@ -22,6 +24,7 @@ import { MediaSourceKind, kindNames } from "@/components/MediaSourceKind";
 import { Time } from "@/components/Time";
 import { countOf } from "@/format";
 import { Failures, Place, episodeCount, tickOf } from "@/pages/Mirror";
+import { AniListPlan, NotAuthorised, aniListPlanSummary } from "@/pages/RestoreAniList";
 import { refreshSignIn } from "@/refresh";
 import { useRunFromElsewhere } from "@/useRunFromElsewhere";
 import {
@@ -54,14 +57,14 @@ const episodesOf = (shows: { episodes: RestoreEpisode[] }[]) => shows.flatMap((s
 
 const idsOf = (shows: RestoreShow[]) => episodesOf(shows).map((e) => e.itemId);
 
-const isDoubtful = (account: RestorePlan["mediaSource"]["account"]) => account === "different" || account === "unknown";
+const isDoubtful = (account: ServerRestorePlan["mediaSource"]["account"]) => account === "different" || account === "unknown";
 
 interface Ticks {
   unticked: Set<string>;
   setTicked: (ids: string[], ticked: boolean) => void;
 }
 
-function useTicks({ additions, removals, account }: RestorePlan["mediaSource"]): Ticks {
+function useTicks({ additions, removals, account }: ServerRestorePlan["mediaSource"]): Ticks {
   const [unticked, setUnticked] = useState(() => new Set([...idsOf(removals), ...(isDoubtful(account) ? idsOf(additions) : [])]));
   return {
     unticked,
@@ -212,7 +215,7 @@ function Skipped({ skipped, searching }: { skipped: RestoreSkipped[]; searching:
   );
 }
 
-function AccountWarning({ account, target }: Pick<RestorePlan["mediaSource"], "account" | "target">) {
+function AccountWarning({ account, target }: Pick<ServerRestorePlan["mediaSource"], "account" | "target">) {
   if (!isDoubtful(account)) return null;
   const madeWithAnother =
     target.kind === "plex"
@@ -230,7 +233,7 @@ function AccountWarning({ account, target }: Pick<RestorePlan["mediaSource"], "a
 
 const serverName = ({ url, kind }: { url: string; kind: Backup["origin"]["kind"] }) => `${url} (${kindNames[kind]})`;
 
-function OtherServerNotice({ plan: { backup, mediaSource } }: { plan: RestorePlan }) {
+function OtherServerNotice({ plan: { backup, mediaSource } }: { plan: ServerRestorePlan }) {
   if (mediaSource.sameServer) return null;
   return (
     <Alert className="wrap-anywhere">
@@ -259,7 +262,7 @@ function TargetChoice({ sources, value, disabled, onChange }: { sources: MediaSo
 }
 
 interface PlanProps {
-  plan: RestorePlan;
+  plan: ServerRestorePlan;
   applying: boolean;
   onApprove: (approval: RestoreApproval) => void;
 }
@@ -307,7 +310,7 @@ function Plan({ plan, applying, onApprove }: PlanProps) {
   );
 }
 
-function planSummary({ additions, removals, skipped }: RestorePlan["mediaSource"]) {
+function planSummary({ additions, removals, skipped }: ServerRestorePlan["mediaSource"]) {
   const added = countOf(episodeCount(episodesOf(additions)), "episode");
   const removed = countOf(episodeCount(episodesOf(removals)), "episode");
   const notMatched = countOf(episodeCount(skipped.flatMap((s) => s.episodes)), "episode");
@@ -338,6 +341,19 @@ function Failed({ error }: { error: Error }) {
   );
 }
 
+function announce({ plan, written, notNeeded, failed }: RestoreApplied) {
+  if (plan.anilist) {
+    const entries = (count: number) => countOf(count, "entry", "entries");
+    if (written > 0) toast.success(`Restored ${entries(written)}`);
+    if (notNeeded > 0) toast.info(`${entries(notNeeded)} ${notNeeded === 1 ? "was" : "were"} already as in the backup`);
+    if (failed > 0) toast.error(`${entries(failed)} could not be restored`);
+    return;
+  }
+  if (written > 0) toast.success(`Marked ${countOf(written, "episode")} as watched`);
+  if (notNeeded > 0) toast.info(`${countOf(notNeeded, "episode")} no longer needed marking`);
+  if (failed > 0) toast.error(`${countOf(failed, "episode")} could not be marked`);
+}
+
 export function Restore({ backupId }: { backupId?: number }) {
   const queryClient = useQueryClient();
   const stored = useRestorePlan();
@@ -352,15 +368,13 @@ export function Restore({ backupId }: { backupId?: number }) {
   });
   const apply = useMutation({
     mutationFn: applyRestorePlan,
-    onSuccess: ({ plan, written, notNeeded, failed }) => {
-      queryClient.setQueryData(["restore-plan"], plan);
-      if (written > 0) toast.success(`Marked ${countOf(written, "episode")} as watched`);
-      if (notNeeded > 0) toast.info(`${countOf(notNeeded, "episode")} no longer needed marking`);
-      if (failed > 0) toast.error(`${countOf(failed, "episode")} could not be marked`);
+    onSuccess: (applied) => {
+      queryClient.setQueryData(["restore-plan"], applied.plan);
+      announce(applied);
     },
     onError: () => queryClient.invalidateQueries({ queryKey: ["restore-plan"] }),
     onSettled: () => {
-      for (const key of ["restore-run", "backups", "backup-status", "anime", "mirror-records"]) void queryClient.invalidateQueries({ queryKey: [key] });
+      for (const key of ["restore-run", "backups", "backup-status", "anime", "mirror-records", "audit-records"]) void queryClient.invalidateQueries({ queryKey: [key] });
       refreshSignIn(queryClient);
     },
   });
@@ -369,16 +383,25 @@ export function Restore({ backupId }: { backupId?: number }) {
   const applying = apply.isPending || elsewhere.kind === "apply";
   const plan = stored.data;
   const chosen = backups.data?.find((b) => b.id === (backupId ?? plan?.backup.id));
+  const ofAniList = chosen?.origin.kind === "anilist";
+  const aniList = useAniListStatus();
+  const authorised = aniList.data?.authorised === true;
   const listed = useMediaSources(true);
   const sources = listed.data ?? [];
-  const planned = plan && plan.backup.id === chosen?.id && !plan.mediaSource.sameServer ? String(plan.mediaSource.target.id) : originalServer;
+  const planned = plan && plan.backup.id === chosen?.id && plan.mediaSource && !plan.mediaSource.sameServer ? String(plan.mediaSource.target.id) : originalServer;
   const [picked, setPicked] = useState<string>();
   const wanted = picked ?? planned;
   const targetId = sources.find((s) => String(s.id) === wanted)?.id;
 
+  const approve = (approval: RestoreApproval) => {
+    make.reset();
+    elsewhere.dismiss();
+    apply.mutate(approval);
+  };
+
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title="Restore" description="See what would bring a server back to a backup." />
+      <PageHeader title="Restore" description="See what would bring a server or your AniList list back to a backup." />
       <Card size="sm">
         <CardContent className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
@@ -392,28 +415,31 @@ export function Restore({ backupId }: { backupId?: number }) {
             </div>
             <Button
               variant={plan ? "outline" : "primary"}
-              disabled={!chosen || stored.isPending || listed.isPending || elsewhere.isPending || applying}
+              disabled={!chosen || stored.isPending || listed.isPending || elsewhere.isPending || applying || (ofAniList && !authorised)}
               loading={making}
               onClick={() => {
                 elsewhere.dismiss();
                 apply.reset();
-                if (chosen) make.mutate({ backupId: chosen.id, mediaSourceId: targetId });
+                if (chosen) make.mutate({ backupId: chosen.id, mediaSourceId: ofAniList ? undefined : targetId });
               }}
             >
               {plan ? "Make a new plan" : "Make a plan"}
             </Button>
           </div>
-          {chosen && (
+          {chosen && !ofAniList && (
             <TargetChoice sources={sources} value={targetId === undefined ? originalServer : wanted} disabled={making || applying} onChange={setPicked} />
           )}
+          {(ofAniList || plan?.anilist) && aniList.isSuccess && !authorised && <NotAuthorised />}
           {(making || applying) && (
             <Text role="status" size="sm">
-              {making ? "Making a plan." : "Backing up the server, then marking episodes as watched."} You can leave this page and it will carry on.
+              {making ? "Making a plan." : plan?.anilist ? "Backing up AniList, then restoring entries." : "Backing up the server, then marking episodes as watched."} You can leave this page and it will carry on.
             </Text>
           )}
           {plan === null && !making && <Text tone="muted">No plan yet. Make one to see what would change.</Text>}
           <Text size="xs" tone="muted">
-            Making a plan only reads your server. The server is backed up just before anything is changed.
+            {ofAniList
+              ? "Making a plan only reads your list. AniList is backed up just before anything is changed."
+              : "Making a plan only reads your server. The server is backed up just before anything is changed."}
           </Text>
         </CardContent>
       </Card>
@@ -426,22 +452,19 @@ export function Restore({ backupId }: { backupId?: number }) {
         <SwapFade swapKey={plan.madeAt} className="flex flex-col gap-6">
           <div className="flex flex-col gap-1">
             <Text>
-              Made <Time value={plan.madeAt} /> · {planSummary(plan.mediaSource)}
+              Made <Time value={plan.madeAt} /> · {plan.anilist ? aniListPlanSummary(plan.anilist) : planSummary(plan.mediaSource)}
             </Text>
             <Text size="sm" tone="muted" className="wrap-anywhere">
-              Would change <span className="font-mono">{plan.mediaSource.target.url}</span>, from {plan.mediaSource.sameServer ? "its backup" : `the backup of ${plan.backup.origin.address}`} made on {new Date(plan.backup.madeAt).toLocaleString()}
+              Would change <span className="font-mono">{plan.anilist ? plan.anilist.username : plan.mediaSource.target.url}</span>, from{" "}
+              {(plan.anilist ? plan.anilist.account === "same" : plan.mediaSource.sameServer) ? "its backup" : `the backup of ${plan.backup.origin.address}`} made on{" "}
+              {new Date(plan.backup.madeAt).toLocaleString()}
             </Text>
           </div>
-          <Plan
-            key={plan.madeAt}
-            plan={plan}
-            applying={applying}
-            onApprove={(approval) => {
-              make.reset();
-              elsewhere.dismiss();
-              apply.mutate(approval);
-            }}
-          />
+          {plan.anilist ? (
+            <AniListPlan key={plan.madeAt} plan={plan} applying={applying} authorised={authorised} onApprove={approve} />
+          ) : (
+            <Plan key={plan.madeAt} plan={plan} applying={applying} onApprove={approve} />
+          )}
         </SwapFade>
       )}
     </div>
