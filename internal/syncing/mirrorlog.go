@@ -10,13 +10,13 @@ import (
 	"github.com/ReidMason/plex-ani-sync/internal/ids"
 	"github.com/ReidMason/plex-ani-sync/internal/logging"
 	"github.com/ReidMason/plex-ani-sync/internal/mirror"
-	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
 
 const (
 	runIDLength = 12
 
-	reasonWatchedElsewhere = "Watched on another server"
+	reasonWatchedElsewhere   = "Watched on another server"
+	reasonUnwatchedElsewhere = "Marked unwatched on another server"
 )
 
 // log gives every line of a Mirror Plan or a run its ID.
@@ -37,13 +37,15 @@ func (sy *syncer) logMirrorFailure(ctx context.Context, err error) {
 }
 
 func (sy *syncer) logPlannedMirror(ctx context.Context, plan mirrorPlanContent) {
-	changes := changesOf(plan.Plan)
-	episodes := 0
+	changes := changesOf(plan.Plan, mirror.MarkAsWatched)
+	unwatches := changesOf(plan.Plan, mirror.MarkAsUnwatched)
 	for _, c := range changes {
-		episodes += c.Count()
 		sy.logChange(ctx, c, "planned", reasonWatchedElsewhere)
 	}
-	sy.log(ctx).Info("mirror finished", "outcome", "planned", "shows", len(plan.Shows), "changes", episodes, "skipped", countLeft(plan.Skipped), "unavailable_media_sources", len(plan.Unavailable))
+	for _, c := range unwatches {
+		sy.logChange(ctx, c, "planned", reasonUnwatchedElsewhere)
+	}
+	sy.log(ctx).Info("mirror finished", "outcome", "planned", "shows", len(plan.Shows), "changes", countChanges(changes), "unwatches", countChanges(unwatches), "skipped", countLeft(plan.Skipped), "unavailable_media_sources", len(plan.Unavailable))
 }
 
 func (sy *syncer) logMirrored(ctx context.Context, run mirrorRunContent, changes []*mirrorChange) {
@@ -62,11 +64,11 @@ func (sy *syncer) logMirrored(ctx context.Context, run mirrorRunContent, changes
 	if run.Failure != "" {
 		outcome = string(run.Failure)
 	}
-	sy.log(ctx).Info("mirror finished", "outcome", outcome, "marked", run.Marked, "not_needed", run.NotNeeded, "failed", countLeft(run.Failed), "skipped", countLeft(run.Skipped), "unavailable_media_sources", len(run.Unavailable))
+	sy.log(ctx).Info("mirror finished", "outcome", outcome, "marked", run.Marked, "not_needed", run.NotNeeded, "failed", countLeft(run.Failed), "unwatches_waiting", run.UnwatchesWaiting, "skipped", countLeft(run.Skipped), "unavailable_media_sources", len(run.Unavailable))
 }
 
 func (sy *syncer) logChange(ctx context.Context, c *mirrorChange, outcome, reason string) {
-	sy.log(ctx).Debug("mirror change", "show", c.showTitle, "episode", placeOf(c.EpisodeRef), "media_source_id", c.mediaSource.ID, "media_source_kind", c.mediaSource.Kind, "marked_as", store.MarkedAsWatched, "outcome", outcome, "reason", reason)
+	sy.log(ctx).Debug("mirror change", "show", c.showTitle, "episode", placeOf(c.EpisodeRef), "media_source_id", c.mediaSource.ID, "media_source_kind", c.mediaSource.Kind, "marked_as", c.MarkAs, "outcome", outcome, "reason", reason)
 }
 
 func (sy *syncer) logByReason(ctx context.Context, msg string, left []mirror.Skipped) {
@@ -77,6 +79,14 @@ func (sy *syncer) logByReason(ctx context.Context, msg string, left []mirror.Ski
 	for _, reason := range slices.Sorted(maps.Keys(episodes)) {
 		sy.log(ctx).Info(msg, "reason", reason, "episodes", episodes[reason])
 	}
+}
+
+func countChanges(changes []*mirrorChange) int {
+	total := 0
+	for _, c := range changes {
+		total += c.Count()
+	}
+	return total
 }
 
 func countLeft(left []mirror.Skipped) int {

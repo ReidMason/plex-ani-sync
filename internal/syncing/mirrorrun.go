@@ -33,6 +33,8 @@ type mirrorRunContent struct {
 	Failure   mirrorFailure `json:"failure,omitempty"`
 	Marked    int           `json:"marked"`
 	NotNeeded int           `json:"notNeeded"`
+	// UnwatchesWaiting are to be marked as unwatched, which Mirror doesn't do yet.
+	UnwatchesWaiting int `json:"unwatchesWaiting,omitempty"`
 	// Failed are the changes that weren't made, in the form of Skipped.
 	Failed  []mirror.Skipped `json:"failed"`
 	Skipped []mirror.Skipped `json:"skipped"`
@@ -96,20 +98,30 @@ func (sy *syncer) saveMirrorRun(ctx context.Context, userID int64, run MirrorRun
 }
 
 func (sy *syncer) mirrorEverything(ctx context.Context, userID int64, run *mirrorRunContent) error {
-	pool, plan, err := sy.workOutMirror(ctx, userID)
+	pool, memory, plan, err := sy.workOutMirror(ctx, userID)
 	if err != nil {
 		return err
 	}
-	changes := changesOf(plan.Plan)
+	changes := changesOf(plan.Plan, mirror.MarkAsWatched)
 	if err := sy.applyMirror(ctx, userID, pool, changes); err != nil {
 		return err
 	}
 	run.Skipped, run.mirrorPoolJSON = plan.Skipped, plan.mirrorPoolJSON
+	waiting := changesOf(plan.Plan, mirror.MarkAsUnwatched)
+	run.UnwatchesWaiting = countChanges(waiting)
+	for _, c := range waiting {
+		sy.logChange(ctx, c, "waiting", reasonUnwatchedElsewhere)
+	}
 	run.settle(changes)
 	if ctx.Err() != nil && len(run.Failed) > 0 {
 		run.Failure = mirrorFailedInterrupted
 	}
 	sy.logMirrored(ctx, *run, changes)
+	// What was marked must be remembered even when the app is stopping.
+	if err := sy.remember(context.WithoutCancel(ctx), pool, memory, plan.Unwatches, changes); err != nil {
+		// The marks were made, and forgetting them can only miss an unwatch.
+		sy.log(ctx).Error("could not remember what was watched", "error", err)
+	}
 	return nil
 }
 

@@ -461,6 +461,8 @@ export interface MirrorPlanEpisode extends MirrorEpisode {
   itemIds: string[];
   /** The same for a show's episodes on one server that share a file, which are marked together. */
   sharedFile?: number;
+  /** Absent in a plan made before Mirror noticed unwatches, which only has plays. */
+  markAs?: "watched" | "unwatched";
 }
 
 /** Episodes that aren't marked and why, or a whole show when it has none. */
@@ -496,6 +498,8 @@ export interface MirrorRun extends MirrorServers {
   failure?: string;
   marked: number;
   notNeeded: number;
+  /** Left alone, as Mirror doesn't mark episodes unwatched yet. */
+  unwatchesWaiting?: number;
   failed: MirrorLeft[];
   skipped: MirrorLeft[];
 }

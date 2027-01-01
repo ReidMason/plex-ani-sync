@@ -73,7 +73,7 @@ func (sy *syncer) MakeMirrorPlan(userID int64) (MirrorPlan, error) {
 }
 
 func (sy *syncer) makeMirrorPlan(ctx context.Context, userID int64) (MirrorPlan, error) {
-	_, content, err := sy.workOutMirror(ctx, userID)
+	_, _, content, err := sy.workOutMirror(ctx, userID)
 	if err != nil {
 		return MirrorPlan{}, err
 	}
@@ -85,14 +85,23 @@ func (sy *syncer) makeMirrorPlan(ctx context.Context, userID int64) (MirrorPlan,
 	return plan, sy.db.SaveMirrorPlan(ctx, userID, store.MirrorPlan{Plan: raw, MadeAt: plan.MadeAt})
 }
 
-// workOutMirror reads the pool afresh. It fails like readMirrorPool.
-func (sy *syncer) workOutMirror(ctx context.Context, userID int64) (mirrorPoolRead, mirrorPlanContent, error) {
+// workOutMirror reads the pool afresh and compares it with what is remembered, without changing that. It fails like readMirrorPool.
+func (sy *syncer) workOutMirror(ctx context.Context, userID int64) (mirrorPoolRead, mirrorMemory, mirrorPlanContent, error) {
 	pool, err := sy.readMirrorPool(ctx, userID)
 	if err != nil {
-		return mirrorPoolRead{}, mirrorPlanContent{}, err
+		return mirrorPoolRead{}, mirrorMemory{}, mirrorPlanContent{}, err
 	}
-	content := mirrorPlanContent{Plan: mirror.NewPlan(pool.sources), mirrorPoolJSON: mirrorPoolJSON{Unavailable: toUnavailableJSON(pool.unavailable)}}
+	memory, err := sy.recall(ctx, userID, pool)
+	if err != nil {
+		return mirrorPoolRead{}, mirrorMemory{}, mirrorPlanContent{}, err
+	}
+	sources, err := memory.addTo(pool.sources)
+	if err != nil {
+		return mirrorPoolRead{}, mirrorMemory{}, mirrorPlanContent{}, err
+	}
+	content := mirrorPlanContent{Plan: mirror.NewPlan(sources), mirrorPoolJSON: mirrorPoolJSON{Unavailable: toUnavailableJSON(pool.unavailable)}}
 	logMatching(sy.log(ctx), content.Report)
+	logUnwatches(sy.log(ctx), content.Plan)
 	for _, read := range pool.reads {
 		for _, source := range read.sameAs {
 			content.SameServers = append(content.SameServers, sameServerJSON{mediaSourceJSON: toMediaSourceJSON(source), SameAs: toMediaSourceJSON(read.source)})
@@ -101,5 +110,5 @@ func (sy *syncer) workOutMirror(ctx context.Context, userID int64) (mirrorPoolRe
 			content.WithoutLibraries = append(content.WithoutLibraries, toMediaSourceJSON(read.source))
 		}
 	}
-	return pool, content, nil
+	return pool, memory, content, nil
 }

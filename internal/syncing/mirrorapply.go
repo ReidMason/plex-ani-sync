@@ -47,11 +47,14 @@ type copyToMark struct {
 	failure string
 }
 
-func changesOf(plan mirror.Plan) []*mirrorChange {
+func changesOf(plan mirror.Plan, as mirror.MarkAs) []*mirrorChange {
 	var out []*mirrorChange
 	for _, show := range plan.Shows {
 		for _, source := range show.MediaSources {
 			for _, e := range source.Episodes {
+				if e.MarkAs != as {
+					continue
+				}
 				c := &mirrorChange{EpisodeChange: e, showTitle: show.Title, mediaSource: source.MediaSource}
 				for _, id := range e.ItemIDs {
 					c.copies = append(c.copies, &copyToMark{itemID: id, tvdbID: show.TVDBID, showTitle: show.Title, EpisodeRef: e.EpisodeRef, ItemDetails: e.Details[id]})

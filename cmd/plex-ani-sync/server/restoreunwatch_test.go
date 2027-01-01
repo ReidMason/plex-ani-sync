@@ -333,6 +333,7 @@ func TestUnwatchingAMirroredEpisodeEndsItsFalsePlay(t *testing.T) {
 			t.Run("until it is mirrored again", func(t *testing.T) {
 				t.Parallel()
 				_, b, plex := mirroredThenUnwatched(t, prepare)
+				b.startAgainInMirror(plex.URL)
 
 				b.mustMirror().assertCounts(t, 1, 0, 0)
 
@@ -370,7 +371,7 @@ func TestAMirrorNeverUnwatchesWhatARestoreDid(t *testing.T) {
 	_, b, plex := mirroredThenUnwatched(t, func(*plexservertest.Server) {})
 	before := plex.Unmarks()
 
-	b.mustMirror().assertCounts(t, 1, 0, 0)
+	b.mustMirror().assertCounts(t, 0, 0, 0)
 
 	if after := plex.Unmarks(); !slices.Equal(after, before) {
 		t.Errorf("unmarked %v, want only what the Restore did %v", after, before)

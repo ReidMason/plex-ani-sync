@@ -31,6 +31,7 @@ import {
   AccordionItem,
   AccordionTrigger,
   Alert,
+  Badge,
   Button,
   Card,
   CardContent,
@@ -77,6 +78,8 @@ export function Place({ episode }: { episode: MirrorEpisode }) {
   );
 }
 
+const isUnwatch = (episode: MirrorPlanEpisode) => episode.markAs === "unwatched";
+
 const sharingFileWith = (server: ServerChanges, episode: MirrorPlanEpisode) =>
   episode.sharedFile ? server.episodes.filter((e) => e !== episode && e.sharedFile === episode.sharedFile).length : 0;
 
@@ -99,6 +102,12 @@ function Server({ server }: { server: ServerChanges }) {
             return (
               <li key={e.itemIds.join(" ")}>
                 <Place episode={e} />
+                {isUnwatch(e) && (
+                  <>
+                    {" "}
+                    <Badge variant="warning">Mark unwatched</Badge>
+                  </>
+                )}
                 {others > 0 && (
                   <Text size="xs" tone="muted">
                     In one file with {countOf(others, "other episode")}, so they are marked together
@@ -115,12 +124,18 @@ function Server({ server }: { server: ServerChanges }) {
 
 function ShowsToChange({ shows }: { shows: ShowChanges[] }) {
   if (shows.length === 0) return <Text tone="muted">No shows to change match your search or filter.</Text>;
+  const servers = shows.flatMap((show) => show.mediaSources);
   return (
     <div className="flex flex-col gap-3">
       <Heading level={3} size={4}>
         Shows to change ({shows.length})
       </Heading>
-      {shows.some((show) => show.mediaSources.some((server) => server.kind === "plex")) && (
+      {servers.some((server) => server.episodes.some(isUnwatch)) && (
+        <Text size="sm" tone="muted">
+          Episodes labelled "Mark unwatched" were marked unwatched on another server. Mirror can't do that yet, so Mirror now leaves them waiting.
+        </Text>
+      )}
+      {servers.some((server) => server.kind === "plex" && !server.episodes.every(isUnwatch)) && (
         <Text size="sm" tone="muted">
           Plex will show these episodes as watched on the day they are mirrored. AniList syncs use the real dates instead.
         </Text>
@@ -276,15 +291,18 @@ function skippedSummary(skipped: MirrorLeft[]) {
 }
 
 function planSummary({ shows, skipped }: MirrorPlan) {
-  const proposed = episodeCount(shows.flatMap((show) => show.mediaSources).flatMap((server) => server.episodes));
-  return `${countOf(proposed, "episode")} to mark as played, ${skippedSummary(skipped)}`;
+  const proposed = shows.flatMap((show) => show.mediaSources).flatMap((server) => server.episodes);
+  const unwatches = episodeCount(proposed.filter(isUnwatch));
+  const plays = countOf(episodeCount(proposed) - unwatches, "episode");
+  return `${plays} to mark as played, ${unwatches > 0 ? `${unwatches.toLocaleString()} to mark unwatched, ` : ""}${skippedSummary(skipped)}`;
 }
 
 const readNothing = ({ failure, marked, failed }: MirrorRun) => failure !== undefined && marked === 0 && failed.length === 0;
 
-function runSummary({ marked, notNeeded, failed, skipped }: MirrorRun) {
+function runSummary({ marked, notNeeded, unwatchesWaiting = 0, failed, skipped }: MirrorRun) {
+  const waiting = unwatchesWaiting > 0 ? `, ${unwatchesWaiting.toLocaleString()} waiting to be marked unwatched` : "";
   const since = notNeeded > 0 ? `, ${notNeeded.toLocaleString()} played in the meantime` : "";
-  return `${countOf(marked, "episode")} marked as played, ${leftCount(failed).toLocaleString()} failed${since}, ${skippedSummary(skipped)}`;
+  return `${countOf(marked, "episode")} marked as played, ${leftCount(failed).toLocaleString()} failed${since}${waiting}, ${skippedSummary(skipped)}`;
 }
 
 function LastRun({ run }: { run: MirrorRun }) {
