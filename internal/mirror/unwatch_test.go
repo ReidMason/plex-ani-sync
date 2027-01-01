@@ -13,7 +13,7 @@ import (
 
 const (
 	holdsSeveral = "holds several episodes"
-	unreadable   = "on a server where it can't be read now"
+	unreadable   = "on a server that can't be compared now"
 	sharedWith   = "shares a file with an episode that was marked unwatched"
 	disagreeing  = "IDs disagree with those on another server"
 )

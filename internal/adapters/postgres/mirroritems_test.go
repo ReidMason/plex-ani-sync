@@ -34,7 +34,7 @@ func mirroredLibraries(t *testing.T, s store.Store, uid int64, url string, keys 
 func saveItems(t *testing.T, s store.Store, sourceIDs []int64, items ...store.MirrorItemState) {
 	t.Helper()
 	err := s.InTx(context.Background(), func(tx store.Store) error {
-		return tx.SaveMirrorItems(context.Background(), "plex:1", sourceIDs, items)
+		return tx.SaveMirrorItems(context.Background(), store.MirrorItemOwner{ServerIdentity: "plex:1", AccountID: "5001"}, sourceIDs, items)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +79,7 @@ func TestMirrorItemsRoundTripAndAreReplacedOnlyWhenSavedAgain(t *testing.T) {
 	for _, i := range items {
 		switch i.ItemID {
 		case "a":
-			if i.ServerIdentity != "plex:1" || i.Watched || i.CopiedFrom || !i.AddedAt.Equal(at) || !i.ReadAt.Equal(at) || !i.UnwatchedSince.Equal(at) || string(i.WaitingEpisodes) != `[{"season": 1}]` {
+			if i.ServerIdentity != "plex:1" || i.AccountID != "5001" || i.Watched || i.CopiedFrom || !i.AddedAt.Equal(at) || !i.ReadAt.Equal(at) || !i.UnwatchedSince.Equal(at) || string(i.WaitingEpisodes) != `[{"season": 1}]` {
 				t.Errorf("a is %+v", i)
 			}
 		case "b":

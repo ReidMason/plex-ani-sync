@@ -98,6 +98,7 @@ type MirrorItem struct {
 	LibraryKey      string
 	ItemID          string
 	ServerIdentity  string
+	AccountID       string
 	Watched         bool
 	CopiedFrom      bool
 	AddedAt         pgtype.Timestamptz

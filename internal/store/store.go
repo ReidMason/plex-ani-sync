@@ -199,9 +199,15 @@ type MirrorItemKey struct {
 // MirrorItem is what a Mirror remembers of an item.
 type MirrorItem struct {
 	MediaSourceID int64
-	// ServerIdentity names the server and account it was read from.
-	ServerIdentity string
+	MirrorItemOwner
 	MirrorItemState
+}
+
+// MirrorItemOwner is whose watched state was read, and on which server.
+type MirrorItemOwner struct {
+	ServerIdentity string
+	// AccountID is empty for kinds whose ServerIdentity already names the user.
+	AccountID string
 }
 
 type MirrorItemState struct {
@@ -441,7 +447,7 @@ type Store interface {
 	ListMirrorItems(ctx context.Context, userID int64) ([]MirrorItem, error)
 	// SaveMirrorItems keeps what was read from one server through any of these Media Sources, for each that still mirrors the item's Library. One that can't be copied
 	// from now keeps no unwatches, whatever it allowed when it was read.
-	SaveMirrorItems(ctx context.Context, serverIdentity string, mediaSourceIDs []int64, items []MirrorItemState) error
+	SaveMirrorItems(ctx context.Context, owner MirrorItemOwner, mediaSourceIDs []int64, items []MirrorItemState) error
 	ForgetMirrorItems(ctx context.Context, items []MirrorItemKey) error
 	ForgetMirrorItemsOf(ctx context.Context, mediaSourceID int64) error
 	InsertMirrorRecord(ctx context.Context, r MirrorRecord) (id int64, err error)

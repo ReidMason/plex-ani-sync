@@ -149,6 +149,12 @@ func (s *Service) swapJellyfinSignIn(ctx context.Context, userID, sourceID int64
 			return jellyfin.ErrQuickConnectExpired
 		}
 		replaced = current
+		// What one user unwatched says nothing about another.
+		if current != nil && current.JellyfinUserID != signIn.UserID {
+			if err := tx.ForgetMirrorItemsOf(ctx, sourceID); err != nil {
+				return err
+			}
+		}
 		return s.jellyfin.save(ctx, tx, sourceID, signIn)
 	})
 	return replaced, err

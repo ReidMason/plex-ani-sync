@@ -192,12 +192,12 @@ func (s *Server) receiveMark(w http.ResponseWriter, r *http.Request, received *[
 		w.WriteHeader(http.StatusInternalServerError)
 	case s.goesDownOnMark:
 		if s.carriesOutLastMark {
-			carryOut(e)
+			carryOut(s.seenBy(r.Header.Get("X-Plex-Token"), e))
 		}
 		s.goesDownOnMark, s.down = false, true
 		panic(http.ErrAbortHandler)
 	default:
-		carryOut(e)
+		carryOut(s.seenBy(r.Header.Get("X-Plex-Token"), e))
 	}
 }
 
@@ -212,6 +212,6 @@ func (s *Server) metadata(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not found", http.StatusNotFound)
 	default:
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"MediaContainer": map[string]any{"size": 1, "Metadata": []episode{*e}}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"MediaContainer": map[string]any{"size": 1, "Metadata": []episode{*s.seenBy(r.Header.Get("X-Plex-Token"), e)}}})
 	}
 }

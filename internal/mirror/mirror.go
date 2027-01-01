@@ -22,7 +22,7 @@ type Source struct {
 	Shows       []Show
 	// ListsFilesWhole means a file holding several Episodes is one item there, so marking an item never marks another with its file.
 	ListsFilesWhole bool
-	// Remembered is what earlier runs saw on this server, by item ID.
+	// Remembered is what earlier runs saw on this server, by item ID. It is nil when whose watched state was read isn't known.
 	Remembered map[string]Remembered
 	// Unavailable means its items couldn't be read, so Shows only has what WaitingOn gave, and nothing is proposed for it.
 	Unavailable bool

@@ -22,7 +22,7 @@ func (s *Store) ListMirrorItems(ctx context.Context, userID int64) ([]store.Mirr
 	}
 	out := make([]store.MirrorItem, len(rows))
 	for i, r := range rows {
-		out[i] = store.MirrorItem{MediaSourceID: r.MediaSourceID, ServerIdentity: r.ServerIdentity, MirrorItemState: store.MirrorItemState{
+		out[i] = store.MirrorItem{MediaSourceID: r.MediaSourceID, MirrorItemOwner: store.MirrorItemOwner{ServerIdentity: r.ServerIdentity, AccountID: r.AccountID}, MirrorItemState: store.MirrorItemState{
 			LibraryKey: r.LibraryKey, ItemID: r.ItemID, Watched: r.Watched, CopiedFrom: r.CopiedFrom, AddedAt: timePtr(r.AddedAt), ReadAt: r.ReadAt.Time,
 			UnwatchedSince: timePtr(r.UnwatchedSince), WaitingEpisodes: r.WaitingEpisodes,
 		}}
@@ -31,7 +31,7 @@ func (s *Store) ListMirrorItems(ctx context.Context, userID int64) ([]store.Mirr
 }
 
 // SaveMirrorItems locks the choices first, so that one made meanwhile still forgets the items.
-func (s *Store) SaveMirrorItems(ctx context.Context, serverIdentity string, mediaSourceIDs []int64, items []store.MirrorItemState) error {
+func (s *Store) SaveMirrorItems(ctx context.Context, owner store.MirrorItemOwner, mediaSourceIDs []int64, items []store.MirrorItemState) error {
 	included, err := s.q.LockSourcesInMirror(ctx, mediaSourceIDs)
 	if err != nil || len(included) == 0 || len(items) == 0 {
 		return err
@@ -39,7 +39,7 @@ func (s *Store) SaveMirrorItems(ctx context.Context, serverIdentity string, medi
 	if err := s.q.LockMirrorLibraries(ctx, included); err != nil {
 		return err
 	}
-	params := dbgen.UpsertMirrorItemsParams{ServerIdentity: serverIdentity, MediaSourceIds: included}
+	params := dbgen.UpsertMirrorItemsParams{ServerIdentity: owner.ServerIdentity, AccountID: owner.AccountID, MediaSourceIds: included}
 	for _, i := range items {
 		params.LibraryKeys = append(params.LibraryKeys, i.LibraryKey)
 		params.ItemIds = append(params.ItemIds, i.ItemID)

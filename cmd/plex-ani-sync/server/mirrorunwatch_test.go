@@ -13,7 +13,7 @@ import (
 	"github.com/ReidMason/plex-ani-sync/internal/adapters/http/plexservertest"
 )
 
-const reasonUnwatchUnread = "It was marked unwatched on a server where it can't be read now"
+const reasonUnwatchUnread = "It was marked unwatched on a server that can't be compared now"
 
 func (p mirrorPlan) assertToUnwatch(t *testing.T, sourceURL string, want ...string) {
 	t.Helper()

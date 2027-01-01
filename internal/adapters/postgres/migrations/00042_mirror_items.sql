@@ -5,6 +5,7 @@ CREATE TABLE mirror_items (
     library_key      text NOT NULL,
     item_id          text NOT NULL,
     server_identity  text NOT NULL,
+    account_id       text NOT NULL,
     watched          boolean NOT NULL,
     copied_from      boolean NOT NULL,
     added_at         timestamptz,
