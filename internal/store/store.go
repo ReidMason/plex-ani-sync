@@ -143,6 +143,12 @@ type MirrorPlan struct {
 	MadeAt time.Time
 }
 
+// RestorePlan is sealed, as it can hold private notes.
+type RestorePlan struct {
+	PlanEncrypted []byte
+	MadeAt        time.Time
+}
+
 // MirrorRecord is one attempt to mark an item as played on a Media Source, which may since have been removed.
 type MirrorRecord struct {
 	ID              int64
@@ -324,6 +330,10 @@ type Store interface {
 	ListBackups(ctx context.Context, userID int64) ([]Backup, error)
 	BackupContents(ctx context.Context, id, userID int64) (BackupContents, error)
 	DeleteBackup(ctx context.Context, id, userID int64) (deleted bool, err error)
+
+	// SaveRestorePlan replaces the user's earlier plan.
+	SaveRestorePlan(ctx context.Context, userID int64, p RestorePlan) error
+	RestorePlan(ctx context.Context, userID int64) (RestorePlan, error)
 
 	UpsertTracker(ctx context.Context, userID int64, kind, username string) error
 	UpsertAuthorisedTracker(ctx context.Context, userID int64, kind, username string, tokenEncrypted []byte) error

@@ -1,7 +1,19 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef } from "react";
 
-import { type Backup, backupFileURL, deleteBackup, makeBackups, uploadBackup, useAniListStatus, useBackupStatus, useBackups, useMediaSources } from "@/api";
+import {
+  type Backup,
+  backupFileURL,
+  deleteBackup,
+  makeBackups,
+  uploadBackup,
+  useAniListStatus,
+  useBackupStatus,
+  useBackups,
+  useMediaSources,
+  useRestorePlan,
+} from "@/api";
 import { AppLink } from "@/components/AppLink";
 import { MediaSourceKind, kindNames } from "@/components/MediaSourceKind";
 import { type RecordColumn, RecordTable } from "@/components/RecordTable";
@@ -43,7 +55,14 @@ const columns: RecordColumn<Backup>[] = [
   {
     label: "Actions",
     cell: (b) => (
-      <div className="flex items-start gap-2">
+      <div className="flex flex-wrap items-start gap-2">
+        {b.origin.kind !== "anilist" && (
+          <Button asChild variant="outline" size="sm">
+            <Link to="/backups/restore" search={{ backup: b.id }}>
+              Restore
+            </Link>
+          </Button>
+        )}
         <Button variant="outline" size="sm" asChild>
           <a href={backupFileURL(b.id)} download>
             Download
@@ -245,6 +264,16 @@ function BackUpNow() {
   );
 }
 
+function StoredRestorePlan() {
+  const plan = useRestorePlan().data;
+  if (!plan) return null;
+  return (
+    <Text tone="muted">
+      A restore plan was made <Time value={plan.madeAt} />. <AppLink to="/backups/restore">View the restore plan</AppLink>
+    </Text>
+  );
+}
+
 function UploadBackup() {
   const queryClient = useQueryClient();
   const input = useRef<HTMLInputElement>(null);
@@ -295,6 +324,7 @@ export function Backups() {
       <PageHeader title="Backups" description="Copies of what you've watched and of your AniList list, kept in case either is lost." />
       <BackUpNow />
       <UploadBackup />
+      <StoredRestorePlan />
       <RecordTable name="Backups" records={useBackups()} columns={columns} empty="No backups yet." loadError="Could not load your backups" />
     </div>
   );

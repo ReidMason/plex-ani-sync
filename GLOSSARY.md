@@ -141,5 +141,5 @@ Bringing a Media Source or Tracker back towards a Backup by writing chosen chang
 _Avoid_: Import, rollback, revert
 
 **Restore Plan**:
-The changes that would bring a Media Source or Tracker back to a Backup, split into those that add history back and those that remove history gained since. The User approves which to write; removals are never chosen for them.
+The changes that would bring a Media Source or Tracker back to a Backup, split into those that add history back and those that remove history gained since. The User approves which to write; removals are never chosen for them. Nothing is chosen for them when the Backup isn't known to be of the Plex Account linked now, as it can be another person's history.
 _Avoid_: Sync Plan, Mirror Plan

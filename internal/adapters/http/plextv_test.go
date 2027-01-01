@@ -41,6 +41,32 @@ func TestHTTPClientPINFlowAgainstPlexTV(t *testing.T) {
 	}
 }
 
+func TestPlexTVAccountIDOutlivesItsNameAndSignIn(t *testing.T) {
+	t.Parallel()
+	tv := plextest.New(t)
+	client := httpadapter.NewPlexTV(tv.URL)
+	idOf := func(token string) string {
+		t.Helper()
+		id, err := client.AccountID(context.Background(), "client-1", token)
+		if err != nil || id == "" {
+			t.Fatalf("account ID %q err %v", id, err)
+		}
+		return id
+	}
+	tv.Approve("", "tok-1", "alice")
+	tv.Approve("", "tok-2", "alice")
+	tv.Approve("", "tok-3", "bea")
+	before := idOf("tok-1")
+	tv.SetUsername("tok-1", "alice-again")
+
+	if after, again, other := idOf("tok-1"), idOf("tok-2"), idOf("tok-3"); after != before || again != before || other == before {
+		t.Errorf("account %q, renamed %q, signed in again %q, another %q", before, after, again, other)
+	}
+	if _, err := client.AccountID(context.Background(), "client-1", "never-issued"); !errors.Is(err, plex.ErrUnauthorized) {
+		t.Errorf("err = %v, want %v", err, plex.ErrUnauthorized)
+	}
+}
+
 func TestHTTPClientReportsRevokedToken(t *testing.T) {
 	t.Parallel()
 	tv := plextest.New(t)

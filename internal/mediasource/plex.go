@@ -56,10 +56,11 @@ func (p plexConnector) open(ctx context.Context, userID int64, src store.MediaSo
 	if err != nil {
 		return nil, err
 	}
-	return openPlex{servers: p.servers, conn: media.Connection{URL: src.URL, Token: token}}, nil
+	return openPlex{account: p.account, servers: p.servers, conn: media.Connection{URL: src.URL, Token: token}}, nil
 }
 
 type openPlex struct {
+	account *plexaccount.Service
 	servers PlexServers
 	conn    media.Connection
 }
@@ -71,6 +72,10 @@ func (openPlex) SignInID() string { return "" }
 func (o openPlex) Identity(ctx context.Context) (string, error) {
 	id, err := o.servers.ServerID(ctx, o.conn)
 	return identityOf(KindPlex, id), err
+}
+
+func (o openPlex) AccountID(ctx context.Context) (string, error) {
+	return o.account.AccountID(ctx, o.conn.Token)
 }
 
 func (o openPlex) Libraries(ctx context.Context) ([]media.Library, error) {

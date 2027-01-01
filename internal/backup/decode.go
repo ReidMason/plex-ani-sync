@@ -189,6 +189,9 @@ func (d Document) validate() error {
 	if !incompleteness.MatchString(string(d.Incomplete)) {
 		return invalid("incompleteness")
 	}
+	if len(d.Origin.AccountID) > maxOriginLength || strings.ContainsFunc(d.Origin.AccountID, unicode.IsControl) {
+		return invalid("origin")
+	}
 	return contents.validate(d.Origin, d.MadeAt)
 }
 

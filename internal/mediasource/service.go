@@ -233,6 +233,8 @@ type OpenSource interface {
 	SignInID() string
 	// Identity names the server and the account signed in to it, whichever address it is reached at. Two Media Sources with the same one share their watched state.
 	Identity(ctx context.Context) (string, error)
+	// AccountID says whose watched state the server gives, for kinds whose Identity is only the server. It is empty for any other.
+	AccountID(ctx context.Context) (string, error)
 	// Libraries returns only libraries that hold shows.
 	Libraries(ctx context.Context) ([]media.Library, error)
 	// Shows includes specials.
@@ -249,6 +251,9 @@ type OpenSource interface {
 func identityOf(kind Kind, parts ...string) string {
 	return strings.Join(append([]string{string(kind)}, parts...), ":")
 }
+
+// IdentityNamesUser says whether the Identity of this kind of server differs between its users.
+func (k Kind) IdentityNamesUser() bool { return k != KindPlex }
 
 // Open returns an UnknownKindError for a kind it can't read and a SignInError when the User has no usable sign-in for the Media Source. It doesn't contact the server.
 func (s *Service) Open(ctx context.Context, userID int64, src store.MediaSource) (OpenSource, error) {

@@ -171,7 +171,8 @@ func (i *item) ref() EpisodeRef {
 	return out
 }
 
-func (r EpisodeRef) compare(other EpisodeRef) int {
+// Compare orders by place in the Show, with what has no number first.
+func (r EpisodeRef) Compare(other EpisodeRef) int {
 	return cmp.Or(
 		cmp.Compare(r.Season, other.Season),
 		compareNumbers(r.Number, other.Number),
@@ -283,12 +284,12 @@ func (p *pooledShow) compare(pool []Source) ([]SourceChanges, []Skipped) {
 			}
 		}
 		if len(here) > 0 {
-			slices.SortStableFunc(here, func(a, b EpisodeChange) int { return a.compare(b.EpisodeRef) })
+			slices.SortStableFunc(here, func(a, b EpisodeChange) int { return a.Compare(b.EpisodeRef) })
 			p.numberSharedFiles(source, here)
 			changes = append(changes, SourceChanges{MediaSource: pool[source].MediaSource, Episodes: here})
 		}
 		for _, s := range skippedHere {
-			slices.SortStableFunc(s.Episodes, EpisodeRef.compare)
+			slices.SortStableFunc(s.Episodes, EpisodeRef.Compare)
 			s.Title, s.MediaSource = p.title, pool[source].MediaSource
 			skipped = append(skipped, s)
 		}
@@ -407,7 +408,7 @@ func (p *pooledShow) withChange(changes []EpisodeChange, i *item) []EpisodeChang
 	ref := i.ref()
 	for n := range changes {
 		first := p.byKey[itemKey{i.source, changes[n].ItemIDs[0]}]
-		if changes[n].compare(ref) == 0 && p.matcher.isMatch(first.holds[0], i.holds[0]) {
+		if changes[n].Compare(ref) == 0 && p.matcher.isMatch(first.holds[0], i.holds[0]) {
 			changes[n].ItemIDs = append(changes[n].ItemIDs, i.id)
 			changes[n].Details[i.id] = p.describe(i)
 			return changes
@@ -421,7 +422,7 @@ func withSkipped(skipped []Skipped, ref EpisodeRef, reason string) []Skipped {
 	if at < 0 {
 		return append(skipped, Skipped{Reason: reason, Episodes: []EpisodeRef{ref}})
 	}
-	if !slices.ContainsFunc(skipped[at].Episodes, func(e EpisodeRef) bool { return e.compare(ref) == 0 && e.Title == ref.Title }) {
+	if !slices.ContainsFunc(skipped[at].Episodes, func(e EpisodeRef) bool { return e.Compare(ref) == 0 && e.Title == ref.Title }) {
 		skipped[at].Episodes = append(skipped[at].Episodes, ref)
 	}
 	return skipped

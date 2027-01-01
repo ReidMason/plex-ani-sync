@@ -223,6 +223,9 @@ type openJellyfin struct {
 // Every sign-in has its own device ID.
 func (o openJellyfin) SignInID() string { return o.signIn.DeviceID }
 
+// Identity has the user already.
+func (openJellyfin) AccountID(context.Context) (string, error) { return "", nil }
+
 func (o openJellyfin) Identity(ctx context.Context) (string, error) {
 	id, err := o.connector.client.ServerID(ctx, o.source.URL)
 	return identityOf(KindJellyfin, id, o.signIn.UserID), err

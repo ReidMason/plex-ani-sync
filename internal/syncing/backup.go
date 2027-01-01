@@ -200,25 +200,9 @@ func (sy *syncer) backUpSources(ctx context.Context, userID int64, sources []sto
 
 // backUpSource saves nothing unless everything was read.
 func (sy *syncer) backUpSource(ctx context.Context, userID int64, source store.MediaSource, trigger backupTrigger, madeAt time.Time) (saved *Backup, unavailableCause, err error) {
-	opened, unavailableCause, err := sy.openSource(ctx, userID, source)
+	document, unavailableCause, err := sy.readDocument(ctx, userID, source, madeAt)
 	if err != nil || unavailableCause != nil {
 		return nil, unavailableCause, err
-	}
-	identity, libraries, unavailableCause := readEverything(ctx, opened)
-	// Adapters report a cancelled request as unreachable.
-	if ctx.Err() != nil {
-		return nil, nil, ctx.Err()
-	}
-	if unavailableCause != nil {
-		return nil, unavailableCause, nil
-	}
-	if err := sy.correctFalsePlays(ctx, userID, source, identity, libraries); err != nil {
-		return nil, nil, err
-	}
-	document := backup.OfMediaSource(madeAt, backup.Origin{Kind: source.Kind, Address: source.URL, Identity: identity}, libraries)
-	// A server whose Libraries have gone missing looks the same as an empty one.
-	if document.Items() == 0 {
-		return nil, errNothingToBackUp, nil
 	}
 	row, err := sy.saveBackup(ctx, userID, document, trigger)
 	if errors.Is(err, backup.ErrInvalid) || errors.Is(err, backup.ErrTooLarge) {
@@ -229,6 +213,40 @@ func (sy *syncer) backUpSource(ctx context.Context, userID int64, source store.M
 	}
 	sy.logger.Info("backup made", "user_id", userID, "backup_id", row.ID, "media_source_id", source.ID, "trigger", trigger, "items", row.Items)
 	return &row, nil, nil
+}
+
+// readDocument gives a Media Source as it is now, in the form of a Backup. It is unavailable unless everything was read.
+func (sy *syncer) readDocument(ctx context.Context, userID int64, source store.MediaSource, at time.Time) (document backup.Document, unavailableCause, err error) {
+	opened, unavailableCause, err := sy.openSource(ctx, userID, source)
+	if err != nil || unavailableCause != nil {
+		return document, unavailableCause, err
+	}
+	identity, libraries, unavailableCause := readEverything(ctx, opened)
+	// Adapters report a cancelled request as unreachable.
+	if ctx.Err() != nil {
+		return document, nil, ctx.Err()
+	}
+	if unavailableCause != nil {
+		return document, unavailableCause, nil
+	}
+	if err := sy.correctFalsePlays(ctx, userID, source, identity, libraries); err != nil {
+		return document, nil, err
+	}
+	origin := backup.Origin{Kind: source.Kind, Address: source.URL, Identity: identity, AccountID: sy.accountIDIfKnown(ctx, userID, source.ID, opened)}
+	document = backup.OfMediaSource(at, origin, libraries)
+	// A server whose Libraries have gone missing looks the same as an empty one.
+	if document.Items() == 0 {
+		return document, errNothingToBackUp, nil
+	}
+	return document, nil, nil
+}
+
+func (sy *syncer) accountIDIfKnown(ctx context.Context, userID, sourceID int64, opened mediasource.OpenSource) string {
+	id, err := opened.AccountID(ctx)
+	if err != nil {
+		sy.logger.Warn("account of media source could not be identified", "user_id", userID, "media_source_id", sourceID, "error", err)
+	}
+	return id
 }
 
 func readEverything(ctx context.Context, opened mediasource.OpenSource) (identity string, libraries []backup.LibraryRead, err error) {
@@ -288,7 +306,8 @@ func (sy *syncer) storeBackup(ctx context.Context, userID int64, document backup
 	if err != nil {
 		return Backup{}, err
 	}
-	row := store.Backup{MadeAt: document.MadeAt, Trigger: string(trigger), Origin: store.BackupOrigin(document.Origin), Items: document.Items(), Incomplete: string(document.Incomplete)}
+	origin := store.BackupOrigin{Kind: document.Origin.Kind, Address: document.Origin.Address, Identity: document.Origin.Identity}
+	row := store.Backup{MadeAt: document.MadeAt, Trigger: string(trigger), Origin: origin, Items: document.Items(), Incomplete: string(document.Incomplete)}
 	row.ID, err = sy.db.InsertBackup(ctx, store.NewBackup{
 		UserID: userID, MadeAt: row.MadeAt, Trigger: row.Trigger, Origin: row.Origin, Items: row.Items, Incomplete: row.Incomplete, ContentsEncrypted: sealed,
 	})

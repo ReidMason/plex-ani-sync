@@ -281,6 +281,17 @@ func TestBackupsOfAniListRemainAfterItIsUnlinkedAndOnlyTheirUserSeesThem(t *test
 	}
 }
 
+func TestABackupOfAniListCannotBeRestoredToAMediaSource(t *testing.T) {
+	t.Parallel()
+	_, b := authorisedForBackups(t, anilisttest.ListEntry{MediaID: 10, Status: "CURRENT"})
+
+	status, _ := b.makeRestorePlan(b.mustBackUpAll().Backups[0].ID)
+
+	if status != http.StatusUnprocessableEntity {
+		t.Errorf("status %d, want 422", status)
+	}
+}
+
 func TestPrivateNotesAreEncryptedAndTheTokenIsNotInTheBackup(t *testing.T) {
 	t.Parallel()
 	const note = "A Note Nobody Should See"
