@@ -1,0 +1,19 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/UserPlayedItems/00000000000000000000000000000406",
+    "query": {
+      "userId": "00000000000000000000000000000002"
+    }
+  },
+  "status": 200,
+  "contentType": "application/json; charset=utf-8",
+  "body": {
+    "PlaybackPositionTicks": 0,
+    "PlayCount": 1,
+    "IsFavorite": false,
+    "LastPlayedDate": "2026-01-02T03:04:05.7670541Z",
+    "Played": true,
+    "ItemId": "00000000000000000000000000000406"
+  }
+}

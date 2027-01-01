@@ -282,6 +282,51 @@ func TestABackupOfJellyfinHoldsTheWatchedStateOfEveryShowLibrary(t *testing.T) {
 	}`)
 }
 
+func TestABackupOfJellyfinHoldsTheFileOfEveryVersion(t *testing.T) {
+	t.Parallel()
+	p, b, srv := jellyfinOnly(t)
+	const episodes = 150
+	for n := 1; n <= episodes; n++ {
+		srv.AddEpisode(jellyfinAnime, jellyfinservertest.Episode{Show: "Frieren", Season: 1, Number: n, Title: "x",
+			Path: fmt.Sprintf("/tv/%d - b.mkv", n), OtherVersions: []string{fmt.Sprintf("/tv/%d - c.mkv", n), fmt.Sprintf("/tv/%d - a.mkv", n)}})
+	}
+	b.mustAddJellyfin(srv)
+
+	b.mustBackUpAll()
+
+	var doc struct {
+		MediaSource struct {
+			Libraries []struct {
+				Shows []struct {
+					Items []struct {
+						Number int
+						Files  []string
+					}
+				}
+			}
+		}
+	}
+	if err := json.Unmarshal([]byte(p.onlyBackupContents(t)), &doc); err != nil {
+		t.Fatal(err)
+	}
+	items := doc.MediaSource.Libraries[0].Shows[0].Items
+	if len(items) != episodes {
+		t.Fatalf("%d items, want %d", len(items), episodes)
+	}
+	for _, item := range items {
+		n := item.Number
+		want := []string{fmt.Sprintf("/tv/%d - b.mkv", n), fmt.Sprintf("/tv/%d - a.mkv", n), fmt.Sprintf("/tv/%d - c.mkv", n)}
+		if !slices.Equal(item.Files, want) {
+			t.Errorf("files = %q, want %q", item.Files, want)
+		}
+	}
+	for _, r := range srv.Requests() {
+		if len(r.URL) > 4096 {
+			t.Errorf("a URL of %d bytes", len(r.URL))
+		}
+	}
+}
+
 func jellyfinIdentity(t *testing.T, document string) string {
 	t.Helper()
 	var doc struct{ Origin struct{ Identity string } }
