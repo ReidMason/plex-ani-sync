@@ -57,7 +57,9 @@ func (q *Queries) GetScheduledSync(ctx context.Context, userID int64) (GetSchedu
 
 const listUsersWithDailyWork = `-- name: ListUsersWithDailyWork :many
 SELECT u.id FROM users u
-WHERE u.daily_backups OR EXISTS (SELECT 1 FROM scheduled_syncs s WHERE s.user_id = u.id AND s.enabled)
+WHERE u.daily_backups
+    OR EXISTS (SELECT 1 FROM scheduled_syncs s WHERE s.user_id = u.id AND s.enabled)
+    OR EXISTS (SELECT 1 FROM scheduled_mirrors m WHERE m.user_id = u.id AND m.enabled)
 ORDER BY u.id
 `
 

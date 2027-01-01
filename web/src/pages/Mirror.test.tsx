@@ -550,6 +550,53 @@ describe("Mirror page", () => {
       expect(await screen.findByText(/cut short because the app was stopping/)).toBeVisible();
       expect(screen.getByText(/^Last ran/)).toHaveTextContent("1 episode marked as played");
     });
+  });
 
+  describe("scheduled mirror", () => {
+    const midnight = new Date(Date.now() + 5 * 60 * 60 * 1000).toISOString();
+
+    it("is off at first, says every change is applied without asking and suggests a plan", async () => {
+      await openMirror();
+
+      expect(await screen.findByRole("switch", { name: "Enable scheduled mirror" })).not.toBeChecked();
+      const section = within(screen.getByRole("region", { name: "Scheduled mirror" }));
+      expect(section.getByText(/every day at midnight \(UTC\).*Every change is applied without asking\. Make a plan first/)).toBeVisible();
+      expect(section.queryByText(/Next run/)).not.toBeInTheDocument();
+    });
+
+    it("can be turned on, and then says when it runs next", async () => {
+      let enabled = false;
+      const { user, api } = await openMirror({
+        "GET /api/mirror/schedule": () => (enabled ? { enabled, timezone: "UTC", nextRunAt: midnight } : { enabled, timezone: "UTC" }),
+        "PUT /api/mirror/schedule": () => {
+          enabled = true;
+          return { status: 200 };
+        },
+      });
+
+      await user.click(await screen.findByRole("switch", { name: "Enable scheduled mirror" }));
+
+      expect(await screen.findByText(/^Next run/)).toHaveTextContent("Next run in 5 hours");
+      expect(screen.getByRole("switch", { name: "Enable scheduled mirror" })).toBeChecked();
+      expect(await api.requestsTo("PUT", "/api/mirror/schedule")[0].json()).toEqual({ enabled: true });
+    });
+
+    it("says so when it can't be saved, and stays off", async () => {
+      const { user } = await openMirror({ "PUT /api/mirror/schedule": { status: 500 } });
+
+      await user.click(await screen.findByRole("switch", { name: "Enable scheduled mirror" }));
+
+      expect(await screen.findByText(/^Saving failed/)).toBeVisible();
+      expect(screen.getByRole("switch", { name: "Enable scheduled mirror" })).not.toBeChecked();
+    });
+
+    it("says when it is reading the servers, and nothing else can start meanwhile", async () => {
+      await openMirror({ "GET /api/mirror/run": { kind: "starting_point", startedAt: new Date().toISOString() } });
+
+      expect(await screen.findByText(/Reading your servers.*Nothing is changed/)).toBeVisible();
+      expect(screen.getByRole("button", { name: "Mirror now" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Make a new plan" })).toBeDisabled();
+      expect(screen.getByRole("switch", { name: "Enable scheduled mirror" })).toBeEnabled();
+    });
   });
 });

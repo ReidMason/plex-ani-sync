@@ -21,6 +21,7 @@ import {
 } from "@/api";
 import { AppLink } from "@/components/AppLink";
 import { MediaSourceKind, kindNames } from "@/components/MediaSourceKind";
+import { ScheduledMirror } from "@/components/ScheduledMirror";
 import { Time } from "@/components/Time";
 import { UnavailableWarning } from "@/components/UnavailableWarning";
 import { countOf } from "@/format";
@@ -370,7 +371,8 @@ export function Mirror() {
   const elsewhere = useRunFromElsewhere(useActiveMirror(), "mirror-plan", make.isPending || run.isPending, refreshedByRun);
   const making = make.isPending || elsewhere.kind === "plan";
   const mirroring = run.isPending || elsewhere.kind === "mirror";
-  const cannotStart = sources === undefined || missing !== null || elsewhere.isPending;
+  const isSettingUp = elsewhere.kind === "starting_point";
+  const cannotStart = sources === undefined || missing !== null || elsewhere.isPending || isSettingUp;
   const start = (mutation: typeof make | typeof run) => {
     make.reset();
     run.reset();
@@ -419,6 +421,7 @@ export function Mirror() {
           </CardContent>
         </Card>
       </section>
+      <ScheduledMirror isSettingUp={isSettingUp} />
       <section aria-labelledby="mirror-plan" className="flex flex-col gap-6">
         <Card size="sm">
           <CardContent className="flex flex-col gap-3">

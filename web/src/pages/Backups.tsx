@@ -287,7 +287,7 @@ function DailyBackups() {
             Daily backups
           </Heading>
           <Text tone="muted">
-            Backs up everything after midnight{daily.data && ` (${daily.data.timezone})`}, before that day's scheduled sync. What failed or was missed is tried
+            Backs up everything after midnight{daily.data && ` (${daily.data.timezone})`}, before that day's scheduled mirror and sync. What failed or was missed is tried
             again every hour. Daily backups, and those made before a Restore, are deleted after 30 days, but the newest of each server and list is always
             kept, and so is the newest that isn't incomplete.
           </Text>

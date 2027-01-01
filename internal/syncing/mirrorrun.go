@@ -113,7 +113,7 @@ func (sy *syncer) mirrorEverything(ctx context.Context, userID int64, run *mirro
 		return err
 	}
 	changes := changesOf(work.plan.Plan)
-	if err := sy.applyMirror(ctx, userID, work, changes); err != nil {
+	if err := sy.applyMirror(ctx, userID, work, changes, run.Trigger); err != nil {
 		return err
 	}
 	run.Skipped, run.mirrorPoolJSON = work.plan.Skipped, work.plan.mirrorPoolJSON

@@ -22,6 +22,7 @@ const defaultRoutes: FakeRoutes = {
   ...Object.fromEntries([1, 2, 3].map((id) => [`GET /api/media-sources/${id}/webhook`, { url: `https://app.example/api/webhooks/secret-${id}`, lastMessageAt: null }])),
   "GET /api/mirror/run": null,
   "GET /api/mirror/last-run": null,
+  "GET /api/mirror/schedule": { enabled: false, timezone: "UTC" },
   "GET /api/backups": [],
   "GET /api/restore/plan": { status: 404, body: { error: "no_plan" } },
   "GET /api/restore/run": null,

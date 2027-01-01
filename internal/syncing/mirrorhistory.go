@@ -17,6 +17,7 @@ type mirroredOnJSON struct {
 type MirrorRecord struct {
 	ID          int64               `json:"id"`
 	WrittenBy   store.MirrorWriter  `json:"writtenBy"`
+	Trigger     string              `json:"trigger"`
 	MarkedAs    store.MarkedAs      `json:"markedAs"`
 	AttemptedAt time.Time           `json:"attemptedAt"`
 	ShowTitle   string              `json:"showTitle"`
@@ -35,7 +36,7 @@ func (sy *syncer) MirrorRecords(ctx context.Context, userID int64) ([]MirrorReco
 	out := make([]MirrorRecord, len(rows))
 	for i, r := range rows {
 		out[i] = MirrorRecord{
-			ID: r.ID, WrittenBy: r.WrittenBy, MarkedAs: r.MarkedAs, AttemptedAt: r.AttemptedAt.UTC(), ShowTitle: r.ShowTitle,
+			ID: r.ID, WrittenBy: r.WrittenBy, Trigger: r.Trigger, MarkedAs: r.MarkedAs, AttemptedAt: r.AttemptedAt.UTC(), ShowTitle: r.ShowTitle,
 			Episode:     mirror.EpisodeRef{Season: r.Episode.Season, Number: r.Episode.Number, LastNumber: r.Episode.LastNumber, Title: r.EpisodeTitle},
 			MediaSource: mirroredOnJSON{URL: r.MediaSourceURL, Kind: r.MediaSourceKind},
 			Outcome:     r.Result.Outcome, Failure: r.Result.Failure,

@@ -138,7 +138,7 @@ func TestAddingMirrorItemsKeepsTheMirrorChoicesAndRecords(t *testing.T) {
 	uid := newUser(t, s)
 	id := mirroredLibraries(t, s, uid, "http://plex", "1", "2")
 	record := store.MirrorRecord{
-		UserID: uid, WrittenBy: store.WrittenByMirror, MarkedAs: store.MarkedAsWatched, AttemptedAt: time.Now(), Result: store.MirrorResult{Outcome: store.MirrorSucceeded},
+		UserID: uid, Trigger: "manual", WrittenBy: store.WrittenByMirror, MarkedAs: store.MarkedAsWatched, AttemptedAt: time.Now(), Result: store.MirrorResult{Outcome: store.MirrorSucceeded},
 		MediaSourceURL: "http://plex", MediaSourceKind: "plex", MediaSourceIdentity: "plex:1", ItemID: "7", ShowTitle: "Frieren", Episode: store.MirroredEpisode{Season: 1},
 	}
 	if _, err := s.InsertMirrorRecord(ctx, record); err != nil {

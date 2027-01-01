@@ -58,17 +58,21 @@ func (sc *schedule) backUpIfDue(ctx context.Context, userID int64, limit time.Du
 		return !errors.Is(err, ErrSyncInProgress)
 	}
 	defer release()
+	sc.backUpDue(ctx, userID, limit)
+	return true
+}
+
+func (sc *schedule) backUpDue(ctx context.Context, userID int64, limit time.Duration) {
 	reading, stopReading := context.WithTimeout(ctx, limit)
 	defer stopReading()
 	// Read again, as the run waited for may have made some.
-	due, err = sc.dueOrigins(reading, userID)
+	due, err := sc.dueOrigins(reading, userID)
 	if err == nil && !due.none() {
 		_, err = sc.sync.backUp(reading, userID, due, backupDaily, sc.now())
 	}
 	if err != nil {
 		sc.logDailyError(ctx, userID, err)
 	}
-	return true
 }
 
 func (sc *schedule) logDailyError(ctx context.Context, userID int64, err error) {

@@ -143,6 +143,7 @@ type MirrorRecord struct {
 	MediaSourceIdentity string
 	WrittenBy           string
 	MarkedAs            string
+	Trigger             string
 }
 
 type MirrorRun struct {
@@ -161,6 +162,14 @@ type RestorePlan struct {
 	UserID        int64
 	PlanEncrypted []byte
 	MadeAt        pgtype.Timestamptz
+}
+
+type ScheduledMirror struct {
+	UserID             int64
+	Enabled            bool
+	EnabledAt          pgtype.Timestamptz
+	LastSucceededAt    pgtype.Timestamptz
+	NeedsStartingPoint bool
 }
 
 type ScheduledSync struct {

@@ -102,7 +102,7 @@ Once you have checked the result and no longer need it, delete it with `docker c
 | `LISTEN_ADDR` | Listen address, default `:8080` |
 | `ANILIST_CLIENT_ID` | AniList API client ID. Optional, but must be set together with `ANILIST_CLIENT_SECRET`; enables authorising Trackers on AniList. See [AniList setup](#anilist-setup) |
 | `ANILIST_CLIENT_SECRET` | AniList API client secret. Optional, but must be set together with `ANILIST_CLIENT_ID` |
-| `SCHEDULE_TIMEZONE` | IANA timezone whose midnight starts each day of daily Backups and Scheduled Syncs, default `UTC` |
+| `SCHEDULE_TIMEZONE` | IANA timezone whose midnight starts each day of daily Backups, Scheduled Mirrors and Scheduled Syncs, default `UTC` |
 | `ANILIST_REQUESTS_PER_MINUTE` | Cap on requests to AniList, default `30` (AniList documents 90 but has lowered it before) |
 | `LOG_LEVEL` | `debug`, `info`, `warn` or `error`, default `info`. See [Mirror](#mirror) for what `debug` adds |
 | `LOG_FORMAT` | `json` for JSON logs, otherwise plain text. Not passed on by compose |
@@ -136,6 +136,8 @@ Backups, Restores and AniList syncs ignore this choice.
 
 A plan only shows what it would change. **Mirror now** reads the servers again and makes every change it finds, without asking. An Episode marked unwatched on one server since the last run is marked unwatched on the others, which clears its play date, play count and resume position there. Each server is backed up first, and nothing is marked unwatched on one that can't be. An unwatch waits for a server that is unavailable, and the Episode isn't marked as played again meanwhile. Playing it again on a server that is copied from, or restoring it as played, cancels the unwatch. If a server set to **Copy from only** can be copied to later, unwatches made elsewhere are then carried out there too.
 
+The **Scheduled Mirror** does the same as Mirror now every day at midnight, after the daily Backup and before the Scheduled Sync. It is off until a User turns it on, and applies every change without asking, so make a plan first. Turning it on only reads the servers, to remember what is watched from then on, and the first run is at the next midnight. A run that couldn't happen, was missed or was cut short is tried again on startup and then every hour. One that only failed some changes isn't, as the next night's run tries those again.
+
 A file holding several Episodes is one item on Jellyfin and one per Episode on Plex. Marking the Jellyfin item unwatched does the same to each of its Episodes on Plex. The other way round, the Jellyfin item is skipped with a reason until all of them are unwatched. Playing any Episode in the file on a server that is copied from, or restoring one, cancels the unwatch for all of it.
 
 Each plan and run has its own `run_id` on all its log lines. They show what started it, how long each server took to read, and the changes and skips by reason. To also log each Episode changed or skipped, set `LOG_LEVEL=debug` in `.env` and run `docker compose up -d`. These lines then hold show titles, but never tokens, server addresses or file paths.
@@ -154,7 +156,7 @@ Each message is logged with its `media_source_id`, event and whether it was pass
 
 The Backups page saves what each User has watched on a media server: the watched state, last played date, play count and resume position of every Episode in every show library. On Jellyfin, those are the libraries of type "Shows": one of mixed movies and shows isn't backed up, and can't be chosen for syncing or Mirror either. It also saves everything on each Entry of their AniList anime list, including private Entries and notes once AniList is authorised; otherwise only what is public, and the Backup is marked incomplete. Backups are kept when the server is removed from the app or AniList is unlinked. Backups don't protect against losing the app's own database, so back that up too.
 
-Everything is backed up each day after midnight, before that day's Scheduled Sync, unless a User switches it off on the Backups page. What failed, or was missed while the app wasn't running, is tried again on startup and then every hour. Daily Backups, and those made before a Restore, are deleted after 30 days, except the newest and the newest complete one of each server and AniList account. Backups made by hand or uploaded are kept until their User deletes them.
+Everything is backed up each day after midnight, before that day's Scheduled Mirror and Scheduled Sync, unless a User switches it off on the Backups page. What failed, or was missed while the app wasn't running, is tried again on startup and then every hour. Daily Backups, and those made before a Restore, are deleted after 30 days, except the newest and the newest complete one of each server and AniList account. Backups made by hand or uploaded are kept until their User deletes them.
 
 A Backup can be downloaded as a file and uploaded again later, including to a fresh install. Files aren't encrypted. They hold no passwords or tokens, but do hold everything in the Backup, such as the server's address and file paths, or private AniList notes. An upload can be up to 16 MiB, and 64 MiB once decompressed, which is enough for over 100,000 Episodes. A reverse proxy in front of the app needs to allow bodies of that size (`client_max_body_size` in nginx, which is 1 MB by default).
 

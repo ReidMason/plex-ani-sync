@@ -193,7 +193,7 @@ func (sy *syncer) recheck(ctx context.Context, target restoreTarget, stillMatche
 
 func (sy *syncer) writeRestore(ctx context.Context, userID int64, target restoreTarget, toWatch, toUnwatch []*approvedEpisode) {
 	defer sy.dropCachedShows(context.WithoutCancel(ctx), selection{source: target.source, sameAs: target.sameKind}, target.opened.SignInID())
-	writes := sy.newServerWrites(userID, target.source, target.current.Origin.Identity, target.opened, store.WrittenByRestore)
+	writes := sy.newServerWrites(userID, target.source, target.current.Origin.Identity, target.opened, store.WrittenByRestore, triggerManual)
 	if len(toWatch) > 0 {
 		writes.writeAll(ctx, writesOf(toWatch))
 	}
