@@ -137,9 +137,9 @@ A copy of one Media Source's watched state, or of one Tracker's list, as it was 
 _Avoid_: Snapshot, export, archive
 
 **Restore**:
-Bringing a Media Source or Tracker back towards a Backup by writing chosen changes from a Restore Plan. What it writes to is backed up just before, and nothing is written if that fails.
+Bringing a Media Source or Tracker back towards a Backup by writing chosen changes from a Restore Plan. A Media Source's Backup can go to any of the User's Media Sources, of either kind. What it writes to is backed up just before, and nothing is written if that fails.
 _Avoid_: Import, rollback, revert
 
 **Restore Plan**:
-The changes that would bring a Media Source or Tracker back to a Backup, split into those that add history back and those that remove history gained since. The User approves which to write; removals are never chosen for them. Nothing is chosen for them when the Backup isn't known to be of the Plex Account linked now, as it can be another person's history.
+The changes that would bring a Media Source or Tracker back to a Backup, split into those that add history back and those that remove history gained since. The User approves which to write; removals are never chosen for them. Nothing is chosen for them when the Backup is of another Jellyfin user on the same server, or when both are Plex servers and it isn't known to be of the Plex Account linked now, as it can be another person's history. Servers without accounts in common, such as Plex and Jellyfin, can't be compared, so there the plan only names both.
 _Avoid_: Sync Plan, Mirror Plan
