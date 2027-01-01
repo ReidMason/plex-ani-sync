@@ -88,7 +88,7 @@ func OfMediaSource(madeAt time.Time, origin Origin, libraries []LibraryRead) Doc
 	for i, read := range libraries {
 		library := Library{Key: read.Key, Title: read.Title, Shows: []Show{}}
 		for _, show := range read.Shows {
-			if items := itemsOf(show, seen); len(items) > 0 {
+			if items := itemsOf(show, seen, madeAt); len(items) > 0 {
 				library.Shows = append(library.Shows, Show{Title: show.Title, ExternalIDs: externalIDsOf(show.ExternalIDs), Items: items})
 			}
 		}
@@ -97,7 +97,7 @@ func OfMediaSource(madeAt time.Time, origin Origin, libraries []LibraryRead) Doc
 	return Document{Format: format, Version: version, MadeAt: madeAt.UTC(), Origin: origin, MediaSource: contents}
 }
 
-func itemsOf(show media.Show, seen map[string]bool) []Item {
+func itemsOf(show media.Show, seen map[string]bool, madeAt time.Time) []Item {
 	var items []Item
 	at := map[string]int{}
 	for _, season := range show.Seasons {
@@ -112,22 +112,26 @@ func itemsOf(show media.Show, seen map[string]bool) []Item {
 				}
 				seen[c.ItemID] = true
 				at[c.ItemID] = len(items)
-				items = append(items, itemOf(season.Number, e, c))
+				items = append(items, itemOf(season.Number, e, c, madeAt))
 			}
 		}
 	}
 	return items
 }
 
-func itemOf(season int, e media.Episode, c media.Copy) Item {
+// itemOf leaves out values that can't be true, so that one bad item doesn't make the whole Backup unreadable.
+func itemOf(season int, e media.Episode, c media.Copy, madeAt time.Time) Item {
 	out := Item{
-		ItemID: c.ItemID, Season: season, Title: e.Title, ExternalIDs: externalIDsOf(c.ExternalIDs), Files: c.Details.Files, Watched: c.Watched,
-		LastPlayedAt: c.Details.LastPlayedAt, PlayCount: c.Details.PlayCount, ResumePositionMs: c.Details.ResumePosition.Milliseconds(),
+		ItemID: c.ItemID, Season: max(season, 0), Title: e.Title, ExternalIDs: externalIDsOf(c.ExternalIDs), Files: c.Details.Files, Watched: c.Watched,
+		LastPlayedAt: c.Details.LastPlayedAt, PlayCount: max(c.Details.PlayCount, 0), ResumePositionMs: max(c.Details.ResumePosition.Milliseconds(), 0),
 	}
 	if c.Mirrored {
 		out.LastPlayedAt = c.LastWatchedAt
 	}
-	if !e.Unnumbered {
+	if out.LastPlayedAt != nil && !canBePlayDate(*out.LastPlayedAt, madeAt) {
+		out.LastPlayedAt = nil
+	}
+	if !e.Unnumbered && season >= 0 && e.Number >= 0 {
 		out.Number = &e.Number
 	}
 	return out
