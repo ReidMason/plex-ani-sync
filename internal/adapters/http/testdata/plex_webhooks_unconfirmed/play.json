@@ -1,0 +1,39 @@
+{
+  "unconfirmed": "Made up, not recorded from Plex. Playback starting.",
+  "payload": {
+    "event": "media.play",
+    "user": true,
+    "owner": true,
+    "Account": {
+      "id": 1,
+      "thumb": "https://plex.example/users/1/avatar",
+      "title": "test-user"
+    },
+    "Server": {
+      "title": "test-server",
+      "uuid": "0000000000000000000000000000000000000001"
+    },
+    "Player": {
+      "local": false,
+      "publicAddress": "192.0.2.10",
+      "title": "Example Player",
+      "uuid": "example-player"
+    },
+    "Metadata": {
+      "librarySectionType": "show",
+      "ratingKey": "1021",
+      "key": "/library/metadata/1021",
+      "parentRatingKey": "1011",
+      "grandparentRatingKey": "1010",
+      "guid": "plex://episode/000000000000000000000021",
+      "type": "episode",
+      "title": "Example Episode",
+      "grandparentTitle": "Example Show",
+      "parentTitle": "Season 1",
+      "index": 1,
+      "parentIndex": 1,
+      "viewCount": 1,
+      "lastViewedAt": 1798779664
+    }
+  }
+}

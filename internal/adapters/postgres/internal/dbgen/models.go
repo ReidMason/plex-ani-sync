@@ -200,3 +200,10 @@ type User struct {
 	CreatedAt    pgtype.Timestamptz
 	DailyBackups bool
 }
+
+type WebhookAddress struct {
+	MediaSourceID    int64
+	AddressHash      []byte
+	AddressEncrypted []byte
+	LastMessageAt    pgtype.Timestamptz
+}

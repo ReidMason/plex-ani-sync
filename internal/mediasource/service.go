@@ -13,6 +13,7 @@ import (
 
 	"github.com/ReidMason/plex-ani-sync/internal/jellyfin"
 	"github.com/ReidMason/plex-ani-sync/internal/media"
+	"github.com/ReidMason/plex-ani-sync/internal/plex"
 	"github.com/ReidMason/plex-ani-sync/internal/plexaccount"
 	"github.com/ReidMason/plex-ani-sync/internal/secretbox"
 	"github.com/ReidMason/plex-ani-sync/internal/store"
@@ -41,6 +42,9 @@ type connector interface {
 	signInsNeeded(ctx context.Context, userID int64, sources []store.MediaSource) (map[int64]bool, error)
 	recheckSignIns(ctx context.Context, userID int64, rejected []store.MediaSource) (map[int64]bool, error)
 	signOut(ctx context.Context, src store.MediaSource)
+	serverID(ctx context.Context, src store.MediaSource) (string, error)
+	viewerID(ctx context.Context, userID int64, src store.MediaSource) (string, error)
+	ownsServer(ctx context.Context, userID int64, serverID string) (bool, error)
 }
 
 type Options struct {
@@ -50,12 +54,14 @@ type Options struct {
 	Box         *secretbox.Box
 	Store       store.Store
 	Logger      *slog.Logger
+	Now         func() time.Time
 }
 
 type Service struct {
 	plexAccount *plexaccount.Service
 	jellyfin    jellyfinConnector
 	connectors  map[Kind]connector
+	serverIDs   *answers[string]
 	db          store.Store
 }
 
@@ -65,10 +71,11 @@ func New(o Options) *Service {
 		plexAccount: o.PlexAccount,
 		jellyfin:    jellyfinServers,
 		connectors: map[Kind]connector{
-			KindPlex:     plexConnector{account: o.PlexAccount, servers: o.PlexServers},
+			KindPlex:     plexConnector{account: o.PlexAccount, servers: o.PlexServers, accountIDs: newAnswers[string](o.Now), accessible: newAnswers[[]plex.Server](o.Now)},
 			KindJellyfin: jellyfinServers,
 		},
-		db: o.Store,
+		serverIDs: newAnswers[string](o.Now),
+		db:        o.Store,
 	}
 }
 

@@ -329,6 +329,18 @@ type TrackerStatus struct {
 	Authorised bool
 }
 
+// WebhookAddress is the secret part of one, sealed.
+type WebhookAddress struct {
+	Encrypted []byte
+	// LastMessageAt is nil until a message from the right server arrives.
+	LastMessageAt *time.Time
+}
+
+type OwnedMediaSource struct {
+	MediaSource
+	UserID int64
+}
+
 // Store reads and writes everything the app persists. Lookups of a single row return ErrNotFound when it is absent.
 type Store interface {
 	Ping(ctx context.Context) error
@@ -384,6 +396,15 @@ type Store interface {
 	// MirrorLibraryKeys is keyed by Media Source ID.
 	MirrorLibraryKeys(ctx context.Context, userID int64) (map[int64][]string, error)
 	ListAnimeLibrariesForUser(ctx context.Context, userID int64) ([]AnimeLibrary, error)
+
+	// InsertWebhookAddressIfMissing and ReplaceWebhookAddress do nothing when the Media Source is not the user's.
+	InsertWebhookAddressIfMissing(ctx context.Context, mediaSourceID, userID int64, hash, encrypted []byte) error
+	// ReplaceWebhookAddress also forgets when the last message arrived.
+	ReplaceWebhookAddress(ctx context.Context, mediaSourceID, userID int64, hash, encrypted []byte) (replaced bool, err error)
+	WebhookAddress(ctx context.Context, mediaSourceID, userID int64) (WebhookAddress, error)
+	MediaSourceByWebhookAddress(ctx context.Context, hash []byte) (OwnedMediaSource, error)
+	// RecordWebhookMessage reports false once the address has been replaced or removed.
+	RecordWebhookMessage(ctx context.Context, hash []byte, arrivedAt time.Time) (recorded bool, err error)
 
 	Schedule(ctx context.Context, userID int64) (Schedule, error)
 	UpsertSchedule(ctx context.Context, userID int64, enabled bool, mode string, now time.Time) error

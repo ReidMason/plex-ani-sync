@@ -18,6 +18,7 @@ import (
 	"github.com/ReidMason/plex-ani-sync/internal/store"
 	"github.com/ReidMason/plex-ani-sync/internal/syncing"
 	"github.com/ReidMason/plex-ani-sync/internal/trackers"
+	"github.com/ReidMason/plex-ani-sync/internal/webhooks"
 )
 
 // Pinger reports whether the database is reachable.
@@ -31,6 +32,7 @@ type Deps struct {
 	MediaSources *mediasource.Service
 	Trackers     *trackers.Service
 	Sync         *syncing.Service
+	Webhooks     *webhooks.Service
 	Database     Pinger
 	Assets       fs.FS
 	Logger       *slog.Logger
@@ -67,6 +69,8 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("PUT /api/media-sources/{id}/anime-libraries", h.authenticated(h.selectAnimeLibraries))
 	mux.HandleFunc("PUT /api/media-sources/{id}/mirror-libraries", h.authenticated(h.selectMirrorLibraries))
 	mux.HandleFunc("PUT /api/media-sources/{id}/mirror", h.authenticated(h.setMirrorDirection))
+	mux.HandleFunc("GET /api/media-sources/{id}/webhook", h.authenticated(withSourceID(h.webhookAddress)))
+	mux.HandleFunc("POST /api/media-sources/{id}/webhook", h.authenticated(withSourceID(h.replaceWebhookAddress)))
 	mux.HandleFunc("DELETE /api/media-sources/{id}", h.authenticated(h.removeMediaSource))
 	mux.HandleFunc("GET /api/plex/servers", h.authenticated(h.listDiscoveredServers))
 
@@ -107,6 +111,8 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("POST /api/restore/plan", h.authenticated(h.makeRestorePlan))
 	mux.HandleFunc("POST /api/restore/plan/apply", h.authenticated(h.applyRestorePlan))
 	mux.HandleFunc("GET /api/restore/run", h.authenticated(h.restoreRun))
+
+	mux.HandleFunc("POST "+WebhookPath+"{secret}", h.receiveWebhook)
 
 	mux.HandleFunc("GET /api/schedule", h.authenticated(h.getSchedule))
 	mux.HandleFunc("PUT /api/schedule", h.authenticated(h.putSchedule))

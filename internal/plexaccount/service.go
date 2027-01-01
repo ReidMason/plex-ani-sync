@@ -219,6 +219,15 @@ func (s *Service) AccountID(ctx context.Context, token string) (string, error) {
 	return id, nil
 }
 
+// Servers asks plex.tv which servers the Plex Account a token is for can access.
+func (s *Service) Servers(ctx context.Context, token string) ([]plex.Server, error) {
+	servers, err := s.client.Servers(ctx, s.clientID, token)
+	if err != nil {
+		return nil, UpstreamError{err}
+	}
+	return servers, nil
+}
+
 // CheckServerAccess returns the AccountToken errors, or the plex access errors when the user's Plex Account can't use the server.
 func (s *Service) CheckServerAccess(ctx context.Context, userID int64, serverURL string) error {
 	token, err := s.AccountToken(ctx, userID)
@@ -249,9 +258,9 @@ func (s *Service) DiscoverServers(ctx context.Context, userID int64) ([]Discover
 	if err != nil {
 		return nil, err
 	}
-	servers, err := s.client.Servers(ctx, s.clientID, token)
+	servers, err := s.Servers(ctx, token)
 	if err != nil {
-		return nil, UpstreamError{err}
+		return nil, err
 	}
 	sources, err := s.db.ListMediaSources(ctx, userID)
 	if err != nil {
