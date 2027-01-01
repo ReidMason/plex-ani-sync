@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/Items",
+    "query": {
+      "userId": "00000000000000000000000000000002",
+      "ids": "00000000000000000000000000000406",
+      "fields": "ProviderIds,Path,MediaSourceCount",
+      "enableUserData": "true"
+    }
+  },
+  "status": 200,
+  "contentType": "application/json; charset=utf-8",
+  "body": {
+    "Items": [
+      {
+        "Name": "Episode 2",
+        "ServerId": "00000000000000000000000000000001",
+        "Id": "00000000000000000000000000000406",
+        "Path": "/media/Show 1/Season 01/Show 1 S01E02 - 1080p.mkv",
+        "IndexNumber": 2,
+        "ParentIndexNumber": 1,
+        "ProviderIds": {
+          "Imdb": "tt9000306",
+          "Tmdb": "9000307",
+          "Tvdb": "9000308"
+        },
+        "IsFolder": false,
+        "Type": "Episode",
+        "UserData": {
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 1,
+          "IsFavorite": false,
+          "LastPlayedDate": "2026-01-02T03:04:05.7670541Z",
+          "Played": true,
+          "ItemId": "00000000000000000000000000000406"
+        },
+        "SeriesName": "Show 1",
+        "SeriesId": "00000000000000000000000000000401",
+        "SeasonId": "00000000000000000000000000000404",
+        "SeasonName": "Season 1",
+        "MediaSourceCount": 2,
+        "LocationType": "FileSystem"
+      }
+    ],
+    "TotalRecordCount": 1,
+    "StartIndex": 0
+  }
+}
