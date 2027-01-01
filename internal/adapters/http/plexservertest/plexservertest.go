@@ -80,8 +80,7 @@ type Episode struct {
 	WithoutNumber bool
 	// GUIDs are external IDs, such as "tvdb://123".
 	GUIDs []string
-	// File defaults to one of its own, which no other server has.
-	// Episodes with the same one share it, but stay separate items.
+	// File defaults to one of its own, which no other server has. Episodes with the same one share it, but stay separate items.
 	File        string
 	WithoutFile bool
 }

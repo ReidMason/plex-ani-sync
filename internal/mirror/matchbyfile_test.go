@@ -249,6 +249,15 @@ func TestMatchingAWholeShowByItsFiles(t *testing.T) {
 			},
 			proposed: []string{"b", "c"},
 		},
+		"an episode is in doubt when its file's other holder is only known from IDs that disagree with its own": {
+			servers: [][]media.Season{
+				{episode("a", "1x5 tvdb=5", watched, f)},
+				{episode("b", "1x5 tvdb=5", unwatched, g)},
+				{episode("c", "1x6 tvdb=6", unwatched, g)},
+			},
+			proposed: []string{"b"},
+			skipped:  []string{"3: 1x6|" + conflicting},
+		},
 		"a file holding several episodes is matched by number": {
 			servers: [][]media.Season{
 				{episode("a", "1x5", watched, f), episode("a", "1x6", watched, f)},

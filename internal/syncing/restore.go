@@ -146,8 +146,8 @@ func (sy *syncer) MakeRestorePlan(userID, backupID, targetID int64) (RestorePlan
 			Target: toMediaSourceJSON(target.source), SameServer: isSameServer, Account: compareAccounts(saved.Origin, target.current.Origin), MediaSourceChanges: changes,
 		},
 	}
-	if !isSameServer || changes.IsMatched() {
-		logMatching(sy.logger.With("user_id", userID, "plan", "restore", "media_source_id", target.source.ID), changes.Report())
+	if report := changes.Report(); !isSameServer || len(report.Matched)+len(report.Skipped) > 0 {
+		logMatching(sy.logger.With("user_id", userID, "plan", "restore", "media_source_id", target.source.ID), report)
 	}
 	plan := RestorePlan{restorePlanContent: content, MadeAt: sy.now().UTC().Truncate(storedTimePrecision)}
 	stored := storedRestorePlan{restorePlanContent: content, TargetIdentity: target.current.Origin.Identity, TargetAccountID: target.current.Origin.AccountID}
