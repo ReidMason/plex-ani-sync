@@ -99,7 +99,7 @@ func (sy *syncer) identifyServers(ctx context.Context, userID int64, pool []sele
 // readServers reads each server through the first of its Media Sources that works.
 func (sy *syncer) readServers(ctx context.Context, userID int64, servers []selection) (reads []sourceRead, unavailable []unavailableSource, err error) {
 	for len(servers) > 0 {
-		readable, failed, err := sy.readSources(ctx, userID, servers, readFresh)
+		readable, failed, err := sy.readSources(ctx, userID, servers, readWithFiles)
 		if err != nil {
 			return nil, nil, err
 		}

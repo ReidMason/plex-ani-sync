@@ -36,7 +36,7 @@ type Episode struct {
 	ResumePositions     map[string]time.Duration
 	// ProviderIDs are by Jellyfin's provider names, such as "Tvdb".
 	ProviderIDs map[string]string
-	// Path defaults to one of its own.
+	// Path defaults to one of its own, which no other server has.
 	Path        string
 	WithoutPath bool
 	// OtherVersions has the paths of any further versions of the file.
@@ -191,7 +191,7 @@ func (s *Server) items(w http.ResponseWriter, r *http.Request, username string) 
 	case "Series":
 		items = l.seriesItems()
 	case "Episode":
-		items = l.episodeItems(username, q.Get("isMissing") == "false")
+		items = s.episodeItems(l, username, q.Get("isMissing") == "false")
 		keepRequested(items, fieldsOf(q))
 	}
 	start, _ := strconv.Atoi(q.Get("startIndex"))
@@ -223,7 +223,7 @@ func keepRequested(items []map[string]any, fields []string) {
 func (s *Server) itemsByID(w http.ResponseWriter, ids, fields []string, username string) {
 	found := []map[string]any{}
 	for _, l := range s.libraries {
-		for _, item := range l.episodeItems(username, false) {
+		for _, item := range s.episodeItems(l, username, false) {
 			if slices.Contains(ids, item["Id"].(string)) {
 				found = append(found, item)
 			}
@@ -232,6 +232,9 @@ func (s *Server) itemsByID(w http.ResponseWriter, ids, fields []string, username
 	keepRequested(found, fields)
 	writeItems(w, found, len(found), 0)
 }
+
+// DefaultPath is the path of an episode added without one, by its item ID.
+func (s *Server) DefaultPath(itemID string) string { return "/media/" + s.id + "/" + itemID + ".mkv" }
 
 func (l *library) itemID(index int) string { return l.key + "-episode-" + strconv.Itoa(index) }
 
@@ -261,7 +264,7 @@ func (l *library) seriesItems() []map[string]any {
 	return items
 }
 
-func (l *library) episodeItems(username string, withoutVirtual bool) []map[string]any {
+func (s *Server) episodeItems(l *library, username string, withoutVirtual bool) []map[string]any {
 	var items []map[string]any
 	for i, e := range l.episodes {
 		if e.Virtual && withoutVirtual {
@@ -276,7 +279,7 @@ func (l *library) episodeItems(username string, withoutVirtual bool) []map[strin
 			item["ProviderIds"] = map[string]string{}
 		}
 		if !e.WithoutPath {
-			path := cmp.Or(e.Path, "/media/"+l.itemID(i)+".mkv")
+			path := cmp.Or(e.Path, s.DefaultPath(l.itemID(i)))
 			item["Path"] = path
 			sources := []map[string]any{{"Path": path}}
 			for _, other := range e.OtherVersions {

@@ -124,16 +124,29 @@ func (c *JellyfinServer) Libraries(ctx context.Context, serverURL string, s jell
 }
 
 func (c *JellyfinServer) Shows(ctx context.Context, serverURL string, s jellyfin.SignIn, libraryKey string) ([]media.Show, error) {
-	return c.shows(ctx, serverURL, s, libraryKey, false)
+	return c.shows(ctx, serverURL, s, libraryKey, withoutFiles)
+}
+
+func (c *JellyfinServer) ShowsWithFiles(ctx context.Context, serverURL string, s jellyfin.SignIn, libraryKey string) ([]media.Show, error) {
+	return c.shows(ctx, serverURL, s, libraryKey, withFiles)
 }
 
 func (c *JellyfinServer) DetailedShows(ctx context.Context, serverURL string, s jellyfin.SignIn, libraryKey string) ([]media.Show, error) {
-	return c.shows(ctx, serverURL, s, libraryKey, true)
+	return c.shows(ctx, serverURL, s, libraryKey, withDetails)
 }
 
-func (c *JellyfinServer) shows(ctx context.Context, serverURL string, s jellyfin.SignIn, libraryKey string, detailed bool) ([]media.Show, error) {
+type jellyfinExtent int
+
+const (
+	withoutFiles jellyfinExtent = iota
+	withFiles
+	// withDetails also has the files.
+	withDetails
+)
+
+func (c *JellyfinServer) shows(ctx context.Context, serverURL string, s jellyfin.SignIn, libraryKey string, extent jellyfinExtent) ([]media.Show, error) {
 	episodeFields := "ProviderIds"
-	if detailed {
+	if extent != withoutFiles {
 		episodeFields += ",Path,MediaSourceCount"
 	}
 	var episodes, listed []jellyfinItem
@@ -149,10 +162,12 @@ func (c *JellyfinServer) shows(ctx context.Context, serverURL string, s jellyfin
 	if err := g.Wait(); err != nil {
 		return nil, err
 	}
-	if detailed {
+	if extent != withoutFiles {
 		if err := c.readVersions(ctx, serverURL, s, episodes); err != nil {
 			return nil, err
 		}
+	}
+	if extent == withDetails {
 		for i := range episodes {
 			episodes[i].details = episodes[i].copyDetails()
 		}
@@ -161,13 +176,13 @@ func (c *JellyfinServer) shows(ctx context.Context, serverURL string, s jellyfin
 	if err != nil {
 		return nil, err
 	}
-	series, err := c.seriesOf(ctx, serverURL, s, shows, listed, detailed)
+	series, err := c.seriesOf(ctx, serverURL, s, shows, listed, extent == withDetails)
 	if err != nil {
 		return nil, err
 	}
 	var out []media.Show
 	for i, show := range shows {
-		if series[i].ID != "" || detailed {
+		if series[i].ID != "" || extent == withDetails {
 			out = append(out, media.Show{Title: cmp.Or(series[i].Name, show.title), ExternalIDs: jellyfinExternalIDs(series[i].ProviderIDs), Seasons: show.sortedSeasons()})
 		}
 	}
@@ -434,7 +449,7 @@ func (s jellyfinShow) add(item jellyfinItem) {
 }
 
 func withJellyfinFile(e media.Episode, item jellyfinItem, number int, hasIDs bool) media.Episode {
-	held := media.Copy{ItemID: item.ID, Watched: item.UserData.isPlayed(), LastWatchedAt: item.UserData.playedAt(), Details: item.details}
+	held := media.Copy{ItemID: item.ID, Files: item.files(), Watched: item.UserData.isPlayed(), LastWatchedAt: item.UserData.playedAt(), Details: item.details}
 	if hasIDs {
 		held.ExternalIDs = jellyfinExternalIDs(item.ProviderIDs)
 	}

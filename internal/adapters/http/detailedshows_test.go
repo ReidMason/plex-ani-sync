@@ -86,8 +86,8 @@ func TestJellyfinPlayDetailsMatchTheRecordings(t *testing.T) {
 	}
 }
 
-func TestJellyfinFilesOfEveryVersionMatchTheRecordings(t *testing.T) {
-	t.Parallel()
+func replayJellyfinVersions(t *testing.T) (serverURL string) {
+	t.Helper()
 	bulk := jellyfinRecordingOf(t, "episodes_version_count")
 	bulk.Request.Query["fields"] = "ProviderIds,Path,MediaSourceCount"
 	byID := jellyfinRecordingOf(t, "version_paths_by_id")
@@ -106,13 +106,25 @@ func TestJellyfinFilesOfEveryVersionMatchTheRecordings(t *testing.T) {
 		}
 	}))
 	t.Cleanup(srv.Close)
+	return srv.URL
+}
 
-	shows, err := httpadapter.NewJellyfinServer("1.2.3").DetailedShows(context.Background(), srv.URL, recordedSignIn, recordedLibrary)
-
-	got := map[string][]string{}
-	for id, details := range detailsByItem(shows) {
-		got[id] = details.Files
+func filesByItem(shows []media.Show, filesOf func(media.Copy) []string) map[string][]string {
+	out := map[string][]string{}
+	for _, show := range shows {
+		for _, season := range show.Seasons {
+			for _, e := range season.Episodes {
+				for _, c := range e.Copies {
+					out[c.ItemID] = filesOf(c)
+				}
+			}
+		}
 	}
+	return out
+}
+
+func TestJellyfinFilesOfEveryVersionMatchTheRecordings(t *testing.T) {
+	t.Parallel()
 	season := "/media/Show 1/Season 01/Show 1 "
 	want := map[string][]string{
 		"00000000000000000000000000000403": {"/media/Show 1/Season 00/Show 1 S00E01.mkv"},
@@ -122,7 +134,51 @@ func TestJellyfinFilesOfEveryVersionMatchTheRecordings(t *testing.T) {
 		"00000000000000000000000000000409": {season + "S01E05 - Disc.mkv", season + "S01E05 - Web.mkv"},
 		"0000000000000000000000000000040b": {season + "S01E06.mkv"},
 	}
-	if err != nil || !reflect.DeepEqual(got, want) {
+	client := httpadapter.NewJellyfinServer("1.2.3")
+	for name, c := range map[string]struct {
+		read    func(ctx context.Context, serverURL string, s jellyfin.SignIn, libraryKey string) ([]media.Show, error)
+		filesOf func(media.Copy) []string
+	}{
+		"for a Mirror": {client.ShowsWithFiles, func(c media.Copy) []string { return c.Files }},
+		"for a Backup": {client.DetailedShows, func(c media.Copy) []string { return c.Details.Files }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			shows, err := c.read(context.Background(), replayJellyfinVersions(t), recordedSignIn, recordedLibrary)
+
+			if got := filesByItem(shows, c.filesOf); err != nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("got %q, %v, want %q", got, err, want)
+			}
+		})
+	}
+}
+
+func TestPlexFilesOfEveryVersionMatchTheRecordings(t *testing.T) {
+	t.Parallel()
+	shows, err := httpadapter.NewPlexServer().Source("client-1").ShowsWithFiles(context.Background(), plexReplaying(t, "episodes_with_versions"), "1")
+
+	want := map[string][]string{
+		"1100": {"/media/Show 1/Season 00/Show 1 S00E01.mkv"},
+		"1103": {"/media/Show 1/Season 01/Show 1 S01E01.mkv"},
+		"1105": {"/media/Show 1/Season 01/Show 1 S01E02 - 1080p.mkv", "/media/Show 1/Season 01/Show 1 S01E02 - 720p.mkv"},
+		"1106": {"/media/Show 1/Season 01/Show 1 S01E03-E04.mkv"},
+		"1107": {"/media/Show 1/Season 01/Show 1 S01E03-E04.mkv"},
+		"1108": {"/media/Show 1/Season 01/Show 1 S01E05 - Disc.mkv", "/media/Show 1/Season 01/Show 1 S01E05 - Web.mkv"},
+		"1109": {"/media/Show 1/Season 01/Show 1 S01E06.mkv"},
+	}
+	if got := filesByItem(shows, func(c media.Copy) []string { return c.Files }); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("got %q, %v, want %q", got, err, want)
+	}
+}
+
+func TestJellyfinEpisodesAreReadWhenTheServerGivesNoPaths(t *testing.T) {
+	t.Parallel()
+	url := jellyfinWithEpisodes(t, func(int, int) string { return jellyfinItems(2, jellyfinEpisodes(1, 2)...) })
+
+	shows, err := httpadapter.NewJellyfinServer("1.2.3").ShowsWithFiles(context.Background(), url, recordedSignIn, "1")
+
+	want := map[string][]string{"episode-1": nil, "episode-2": nil}
+	if got := filesByItem(shows, func(c media.Copy) []string { return c.Files }); err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("got %q, %v, want %q", got, err, want)
 	}
 }
@@ -211,7 +267,7 @@ func TestPlexDetailsAreReadAgainWhenTheLibraryChangesBetweenPages(t *testing.T) 
 	}
 }
 
-func TestJellyfinDetailsAreRefusedWhenTheVersionsCannotBeRead(t *testing.T) {
+func TestJellyfinFilesAreRefusedWhenTheVersionsCannotBeRead(t *testing.T) {
 	t.Parallel()
 	versions := jellyfinItem{"MediaSources": []jellyfinItem{{"Path": "/a.mkv"}, {"Path": "/b.mkv"}}}
 	first, second := jellyfinEpisode(1, versions), jellyfinEpisode(2, versions)
@@ -244,10 +300,12 @@ func TestJellyfinDetailsAreRefusedWhenTheVersionsCannotBeRead(t *testing.T) {
 			}))
 			t.Cleanup(srv.Close)
 
-			shows, err := httpadapter.NewJellyfinServer("1.2.3").DetailedShows(context.Background(), srv.URL, recordedSignIn, "1")
+			client := httpadapter.NewJellyfinServer("1.2.3")
+			detailed, detailedErr := client.DetailedShows(context.Background(), srv.URL, recordedSignIn, "1")
+			withFiles, withFilesErr := client.ShowsWithFiles(context.Background(), srv.URL, recordedSignIn, "1")
 
-			if !errors.Is(err, c.want) || shows != nil {
-				t.Errorf("got %+v, %v, want %v", shows, err, c.want)
+			if !errors.Is(detailedErr, c.want) || detailed != nil || !errors.Is(withFilesErr, c.want) || withFiles != nil {
+				t.Errorf("got %+v, %v and %+v, %v, want %v", detailed, detailedErr, withFiles, withFilesErr, c.want)
 			}
 		})
 	}

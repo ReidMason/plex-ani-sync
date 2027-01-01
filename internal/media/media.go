@@ -27,7 +27,7 @@ type Library struct {
 // Copy is one item on the server holding an Episode. One item can hold several Episodes.
 type Copy struct {
 	ItemID string
-	// Files are only given by servers that list a file holding several Episodes as an item for each.
+	// Files has the path of every version the item has. Shows only gives them when they cost nothing extra to read.
 	Files       []string
 	ExternalIDs ExternalIDs
 	Watched     bool
@@ -91,6 +91,8 @@ type Source interface {
 	Libraries(ctx context.Context, c Connection) ([]Library, error)
 	// Shows includes specials.
 	Shows(ctx context.Context, c Connection, libraryKey string) ([]Show, error)
+	// ShowsWithFiles is Shows with the Files of every Copy.
+	ShowsWithFiles(ctx context.Context, c Connection, libraryKey string) ([]Show, error)
 	// DetailedShows is Shows with the Details of every Copy, and fails if the Library keeps changing while it is read.
 	DetailedShows(ctx context.Context, c Connection, libraryKey string) ([]Show, error)
 }

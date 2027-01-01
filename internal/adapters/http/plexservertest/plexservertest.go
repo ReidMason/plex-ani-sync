@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -79,7 +80,8 @@ type Episode struct {
 	WithoutNumber bool
 	// GUIDs are external IDs, such as "tvdb://123".
 	GUIDs []string
-	// File defaults to one of its own. Episodes with the same one share it, but stay separate items.
+	// File defaults to one of its own, which no other server has.
+	// Episodes with the same one share it, but stay separate items.
 	File        string
 	WithoutFile bool
 }
@@ -145,6 +147,11 @@ func (s *Server) misbehave(next http.Handler) http.Handler {
 // Shutdown stops the server so later requests fail to connect.
 func (s *Server) Shutdown() { s.close() }
 
+// DefaultFile is the path of an episode added without one, by its rating key.
+func (s *Server) DefaultFile(ratingKey string) string {
+	return "/media/" + strings.TrimPrefix(s.URL, "http://") + "/" + ratingKey + ".mkv"
+}
+
 func (s *Server) AddEpisode(libraryKey string, e Episode) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -152,7 +159,7 @@ func (s *Server) AddEpisode(libraryKey string, e Episode) {
 	out := episode{
 		RatingKey: key, GrandparentRatingKey: "show-" + e.Show, GrandparentTitle: e.Show, ParentIndex: e.Season,
 		Title: e.Title, ViewCount: e.ViewCount, LastViewedAt: e.LastViewedAt, ViewOffset: e.ViewOffset, PlexGUID: "plex://episode/" + key,
-		Media: []file{{Part: []part{{File: cmp.Or(e.File, "/media/"+key+".mkv")}}}},
+		Media: []file{{Part: []part{{File: cmp.Or(e.File, s.DefaultFile(key))}}}},
 	}
 	if e.WithoutFile {
 		out.Media = nil
