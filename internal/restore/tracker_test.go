@@ -189,27 +189,27 @@ func TestAPlannedChangeIsOnlyStillRightForTheStateItWasPlannedFrom(t *testing.T)
 	renewed := edited(fullEntry(), func(e *backup.Entry) { e.EntryID = 99 })
 	moved := edited(fullEntry(), func(e *backup.Entry) { e.Progress = 6 })
 	for name, c := range map[string]struct {
-		change    restore.EntryChange
-		now       *backup.Entry
-		notNeeded bool
-		doubt     bool
+		change   restore.EntryChange
+		now      *backup.Entry
+		isNeeded bool
+		doubt    bool
 	}{
-		"update, as planned":       {update, new(fullEntry()), false, false},
-		"update, already restored": {update, &saved, true, false},
+		"update, as planned":       {update, new(fullEntry()), true, false},
+		"update, already restored": {update, &saved, false, false},
 		"update, changed since":    {update, &moved, false, true},
 		"update, gone":             {update, nil, false, true},
 		"update, added again":      {update, &renewed, false, true},
-		"add, as planned":          {add, nil, false, false},
-		"add, already restored":    {add, &saved, true, false},
+		"add, as planned":          {add, nil, true, false},
+		"add, already restored":    {add, &saved, false, false},
 		"add, there otherwise":     {add, &moved, false, true},
-		"delete, as planned":       {remove, new(fullEntry()), false, false},
-		"delete, gone":             {remove, nil, true, false},
+		"delete, as planned":       {remove, new(fullEntry()), true, false},
+		"delete, gone":             {remove, nil, false, false},
 		"delete, changed since":    {remove, &moved, false, true},
 		"delete, added again":      {remove, &renewed, false, true},
 	} {
-		notNeeded, doubt := c.change.Recheck(c.now)
-		if notNeeded != c.notNeeded || (doubt != "") != c.doubt {
-			t.Errorf("%s: not needed %v, doubt %q", name, notNeeded, doubt)
+		isNeeded, doubt := c.change.Recheck(c.now)
+		if isNeeded != c.isNeeded || (doubt != "") != c.doubt {
+			t.Errorf("%s: needed %v, doubt %q", name, isNeeded, doubt)
 		}
 	}
 }

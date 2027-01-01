@@ -63,16 +63,16 @@ func (w *entryWrites) writeChunk(ctx context.Context, chunk []*approvedEntry) (s
 	}
 	var writable []*approvedEntry
 	for _, a := range chunk {
-		notNeeded, doubt := a.change.Recheck(now[a.change.MediaID])
-		if doubt == "" && !notNeeded {
+		isNeeded, doubt := a.change.Recheck(now[a.change.MediaID])
+		if isNeeded {
 			doubt = a.change.CanStillBeWrittenTo(w.target.account())
 		}
 		a.change.Failure = doubt
 		switch {
-		case notNeeded:
-			a.outcome = entryNotNeeded
-		case doubt == "":
+		case isNeeded && doubt == "":
 			writable = append(writable, a)
+		case doubt == "":
+			a.outcome = entryNotNeeded
 		}
 	}
 	if len(writable) == 0 {

@@ -330,17 +330,18 @@ func (c *EntryChange) compare() {
 	}
 }
 
-// Recheck compares the Entry as it is now, or nil when it isn't on the list, with what the User approved a change to. The doubt says why the change must not be made.
-func (c EntryChange) Recheck(now *backup.Entry) (notNeeded bool, doubt string) {
+// Recheck compares the Entry as it is now, or nil when it isn't on the list, with what the User approved a change to. It says whether the change is still
+// needed, or why it must not be made, and then isNeeded is false.
+func (c EntryChange) Recheck(now *backup.Entry) (isNeeded bool, doubt string) {
 	switch {
 	case now == nil && c.Restored == nil:
-		return true, ""
+		return false, ""
 	case now == nil && c.Current != nil:
 		return false, doubtRemoved
 	case now == nil:
-		return false, ""
-	case c.Restored != nil && len(c.Missing(*now)) == 0:
 		return true, ""
+	case c.Restored != nil && len(c.Missing(*now)) == 0:
+		return false, ""
 	case c.Current == nil:
 		return false, doubtChanged
 	case now.EntryID != c.EntryID:
@@ -348,7 +349,7 @@ func (c EntryChange) Recheck(now *backup.Entry) (notNeeded bool, doubt string) {
 	case len(differences(valuesOf(*now), *c.Current)) > 0:
 		return false, doubtChanged
 	}
-	return false, ""
+	return true, ""
 }
 
 // Missing has the fields of a saved Entry that aren't what was to be restored.

@@ -76,7 +76,7 @@ func (sy *syncer) showIDs(ctx context.Context, servers ...backup.MediaSource) (r
 	return out, nil
 }
 
-// matchRecheck says whether an item is still to be changed, or why that is in doubt.
+// matchRecheck is MediaSourceChanges.Recheck.
 type matchRecheck func(itemID string) (isNeeded bool, doubt string)
 
 // matchAgain compares the whole Backup with the server as it is now, if the plan was made by matching. An item can still hold the Episode it did, and no
