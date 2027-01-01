@@ -10,6 +10,7 @@ const navLinks = [
   { to: "/", label: "Overview", exact: true },
   { to: "/sync", label: "Sync" },
   { to: "/mirror", label: "Mirror" },
+  { to: "/backups", label: "Backups" },
   { to: "/mappings", label: "Mappings" },
   { to: "/audit", label: "Audit log" },
   { to: "/media-sources", label: "Media sources" },

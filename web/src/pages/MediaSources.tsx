@@ -90,8 +90,8 @@ function RemoveServer({ source, disabled, onRemove }: { source: ListedMediaSourc
       title={`Remove this ${kindNames[source.kind]} server?`}
       description={
         <>
-          <span className="font-mono break-all">{source.url}</span> will stop syncing, and its library choices will be lost. Your AniList list stays as
-          it is.
+          <span className="font-mono break-all">{source.url}</span> will stop syncing, and its library choices will be lost. Your AniList list and
+          Backups stay as they are.
         </>
       }
       confirmLabel="Remove server"

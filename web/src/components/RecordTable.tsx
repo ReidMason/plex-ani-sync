@@ -11,6 +11,7 @@ import {
   TableBody,
   TableCell,
   TableEmpty,
+  TableHead,
   TableHeader,
   TableRow,
 } from "@reidmason/ui";
@@ -19,7 +20,8 @@ const rowFade = "motion-safe:animate-[swap-in_350ms_cubic-bezier(0.22,1,0.36,1)_
 
 export interface RecordColumn<T> {
   label: string;
-  compare: (a: T, b: T) => number;
+  /** Without this, the column can't be sorted by. */
+  compare?: (a: T, b: T) => number;
   cell: (record: T) => ReactNode;
   className?: string;
 }
@@ -41,9 +43,10 @@ export function RecordTable<T extends { id: number }>({ name, records, columns, 
 
   const sorted = (data: T[]) => {
     const column = columns.find(({ label }) => label === sort?.label);
-    if (!column) return data;
+    const compare = column?.compare;
+    if (!compare) return data;
     const order = sort?.direction === "descending" ? -1 : 1;
-    return [...data].sort((a, b) => order * column.compare(a, b));
+    return [...data].sort((a, b) => order * compare(a, b));
   };
 
   if (records.isError) return <Alert variant="destructive">{loadError}</Alert>;
@@ -52,11 +55,15 @@ export function RecordTable<T extends { id: number }>({ name, records, columns, 
       <Table aria-label={name}>
         <TableHeader>
           <TableRow>
-            {columns.map(({ label }) => (
-              <SortableHead key={label} sort={sort?.label === label ? sort.direction : undefined} onSort={() => toggleSort(label)}>
-                {label}
-              </SortableHead>
-            ))}
+            {columns.map(({ label, compare }) =>
+              compare ? (
+                <SortableHead key={label} sort={sort?.label === label ? sort.direction : undefined} onSort={() => toggleSort(label)}>
+                  {label}
+                </SortableHead>
+              ) : (
+                <TableHead key={label}>{label}</TableHead>
+              ),
+            )}
           </TableRow>
         </TableHeader>
         <TableBody>

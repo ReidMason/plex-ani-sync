@@ -20,6 +20,11 @@ const pages = [
     description: "Mark episodes watched on one media source as played on the others.",
   },
   {
+    path: "/backups",
+    title: "Backups",
+    description: "Copies of what you've watched, kept in case a server loses it.",
+  },
+  {
     path: "/mappings",
     title: "Mappings",
     description: "Shows in your anime libraries and how they map to AniList.",

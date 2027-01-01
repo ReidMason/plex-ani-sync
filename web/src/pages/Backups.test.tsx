@@ -1,0 +1,163 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import type { FakeRoutes } from "@/test/fakeApi";
+import { renderApp } from "@/test/renderApp";
+
+const plex = { id: 1, url: "http://plex.local:32400", kind: "plex", needsSignIn: false, includedInMirror: false };
+const jellyfin = { id: 2, url: "http://jellyfin.local:8096", kind: "jellyfin", needsSignIn: false, includedInMirror: false };
+const startedAt = "2026-01-02T03:04:05Z";
+
+const backup = (id: number, { url, kind }: typeof plex, items: number, trigger = "manual") => ({
+  id,
+  madeAt: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+  trigger,
+  origin: { kind, address: url },
+  items,
+});
+
+const openBackups = (routes: FakeRoutes = {}) => renderApp({ "GET /api/media-sources": [plex, jellyfin], ...routes }, "/backups");
+
+const rows = async () => within(await screen.findByRole("table", { name: "Backups" })).getAllByRole("row").slice(1);
+
+describe("Backups page", () => {
+  it("is in the navigation", async () => {
+    await openBackups();
+
+    expect(await screen.findByRole("link", { name: "Backups" })).toHaveAttribute("href", "/backups");
+  });
+
+  it("lists each backup's origin, when and how it was made and how much it holds", async () => {
+    await openBackups({ "GET /api/backups": [backup(2, jellyfin, 1, "daily"), backup(1, plex, 1204)] });
+    await screen.findByText("http://jellyfin.local:8096", { selector: "td *" });
+
+    const [first, second] = await rows();
+    for (const text of ["2 hours ago", "Jellyfin", "http://jellyfin.local:8096", "Daily", "1 episode"]) expect(first).toHaveTextContent(text);
+    for (const text of ["Plex", "http://plex.local:32400", "By hand", "1,204 episodes"]) expect(second).toHaveTextContent(text);
+  });
+
+  it("says when there are none", async () => {
+    await openBackups();
+    expect(await screen.findByText("No backups yet.")).toBeVisible();
+  });
+
+  it("says when backups can't be loaded", async () => {
+    await openBackups({ "GET /api/backups": { status: 500 } });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load your backups");
+  });
+
+  it.each([
+    { button: "Back up all", body: {} },
+    { button: "Back up http://jellyfin.local:8096", body: { mediaSourceId: 2 } },
+  ])("$button makes backups and lists them", async ({ button, body }) => {
+    let made = false;
+    let finish = () => {};
+    const { api, user } = await openBackups({
+      "GET /api/backups": () => (made ? [backup(1, jellyfin, 7)] : []),
+      "POST /api/backups": () =>
+        new Promise((resolve) => {
+          finish = () => {
+            made = true;
+            resolve({ backups: [backup(1, jellyfin, 7)], unavailableMediaSources: [] });
+          };
+        }),
+    });
+
+    await user.click(await screen.findByRole("button", { name: button }));
+
+    expect(await screen.findByText(/Backing up\./)).toBeVisible();
+    for (const other of screen.getAllByRole("button", { name: /^Back up/ })) expect(other).toBeDisabled();
+    finish();
+    expect(await screen.findByText("7 episodes")).toBeVisible();
+    expect(screen.queryByText(/Backing up\./)).not.toBeInTheDocument();
+    expect(await api.requestsTo("POST", "/api/backups")[0].json()).toEqual(body);
+  });
+
+  it("shows why a server couldn't be backed up, next to it", async () => {
+    await openBackups({
+      "GET /api/media-sources": [plex, { ...jellyfin, needsSignIn: true }],
+      "GET /api/backups/status": {
+        run: null,
+        unavailableMediaSources: [
+          { ...plex, reason: "It could not be reached" },
+          { ...jellyfin, needsSignIn: true, reason: "Its sign-in no longer works" },
+        ],
+      },
+    });
+
+    const unreachable = (await screen.findByText(/It could not be reached/)).closest("li")!;
+    const expired = screen.getByText(/Its sign-in no longer works/).closest("li")!;
+    expect(unreachable).toHaveTextContent("http://plex.local:32400");
+    expect(within(unreachable).queryByRole("link")).not.toBeInTheDocument();
+    expect(expired).toHaveTextContent("http://jellyfin.local:8096");
+    expect(within(expired).getByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/media-sources");
+  });
+
+  it("explains when a sync is running", async () => {
+    const { user } = await openBackups({ "POST /api/backups": { status: 409, body: { error: "sync_in_progress" } } });
+
+    await user.click(await screen.findByRole("button", { name: "Back up all" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("A sync, Mirror or backup is already running");
+  });
+
+  it("shows a backup already running when opened, then its result", async () => {
+    let ended = false;
+    await openBackups({
+      "GET /api/backups": () => (ended ? [backup(1, plex, 7)] : []),
+      "GET /api/backups/status": () =>
+        ended
+          ? { run: null, unavailableMediaSources: [{ ...jellyfin, reason: "It could not be reached" }] }
+          : { run: { startedAt }, unavailableMediaSources: [] },
+    });
+
+    expect(await screen.findByText(/Backing up\./)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Back up all" })).toBeDisabled();
+    ended = true;
+
+    expect(await screen.findByText("7 episodes", {}, { timeout: 4000 })).toBeVisible();
+    expect(screen.getByText(/It could not be reached/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Back up all" })).toBeEnabled();
+  });
+
+  it("deletes a backup only once confirmed", async () => {
+    let deleted = false;
+    const { api, user } = await openBackups({
+      "GET /api/backups": () => (deleted ? [] : [backup(5, plex, 7)]),
+      "DELETE /api/backups/5": () => {
+        deleted = true;
+        return null;
+      },
+    });
+
+    await user.click(await screen.findByRole("button", { name: /^Delete/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("http://plex.local:32400");
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(api.requestsTo("DELETE", "/api/backups/5")).toHaveLength(0);
+
+    await user.click(await screen.findByRole("button", { name: /^Delete/ }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete backup" }));
+
+    expect(await screen.findByText("No backups yet.")).toBeVisible();
+    expect(api.requestsTo("DELETE", "/api/backups/5")).toHaveLength(1);
+  });
+
+  it("says when deleting failed and keeps the backup", async () => {
+    const { user } = await openBackups({ "GET /api/backups": [backup(5, plex, 7)], "DELETE /api/backups/5": { status: 500, body: { error: "internal" } } });
+
+    await user.click(await screen.findByRole("button", { name: /^Delete/ }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete backup" }));
+
+    expect(await screen.findByText("Deleting the backup failed (500)")).toBeVisible();
+    expect(screen.getByText("7 episodes")).toBeInTheDocument();
+  });
+
+  it("asks for a server when there are none, and still lists backups", async () => {
+    await openBackups({ "GET /api/media-sources": [], "GET /api/backups": [backup(1, plex, 7)] });
+
+    expect(await screen.findByText("7 episodes")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Add a server" })).toHaveAttribute("href", "/media-sources/add");
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Back up/ })).not.toBeInTheDocument());
+  });
+});

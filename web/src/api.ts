@@ -397,7 +397,7 @@ export function useStoredSyncPlan() {
   });
 }
 
-const runInProgress = "A sync or Mirror is already running";
+const runInProgress = "A sync, Mirror or backup is already running";
 
 const syncErrors: Record<string, string> = {
   anilist_not_linked: "Link your AniList username in Settings first",
@@ -494,14 +494,14 @@ export interface MirrorRun {
   startedAt: string;
 }
 
-const mirrorRunPollMs = 2000;
+const runPollMs = 2000;
 
 /** The Mirror plan being made or applied, wherever that was started from, or null. */
 export function useMirrorRun() {
   return useQuery({
     queryKey: ["mirror-run"],
     queryFn: (): Promise<MirrorRun | null> => requestJSON("/api/mirror/run", { failure: "Could not check whether Mirror is running" }),
-    refetchInterval: ({ state }) => (state.data ? mirrorRunPollMs : false),
+    refetchInterval: ({ state }) => (state.data ? runPollMs : false),
   });
 }
 
@@ -652,4 +652,54 @@ const maintenanceRequests: Record<MaintenanceAction, { method: string; url: stri
 export async function runMaintenance(action: MaintenanceAction): Promise<void> {
   const { method, url, failure } = maintenanceRequests[action];
   await request(url, { method, failure });
+}
+
+export interface Backup {
+  id: number;
+  madeAt: string;
+  trigger: "manual" | "daily" | "before_restore" | "uploaded";
+  origin: { kind: MediaSource["kind"]; address: string };
+  items: number;
+}
+
+interface FailedBackup extends MediaSourceStatus {
+  reason: string;
+}
+
+interface BackupStatus {
+  run: { startedAt: string; mediaSourceId?: number } | null;
+  unavailableMediaSources: FailedBackup[];
+}
+
+export function useBackups() {
+  return useQuery({
+    queryKey: ["backups"],
+    queryFn: (): Promise<Backup[]> => requestJSON("/api/backups", { failure: "Could not load your backups" }),
+  });
+}
+
+/** The run making Backups, wherever it was started from, and why each Media Source's last one failed. */
+export function useBackupStatus() {
+  return useQuery({
+    queryKey: ["backup-status"],
+    queryFn: (): Promise<BackupStatus> => requestJSON("/api/backups/status", { failure: "Could not check whether a backup is running" }),
+    refetchInterval: ({ state }) => (state.data?.run ? runPollMs : false),
+  });
+}
+
+const backupErrors: Record<string, string> = {
+  sync_in_progress: runInProgress,
+  no_media_sources: "Add a media source first",
+  not_found: "That server is no longer one of your media sources. Reload the page",
+};
+
+/** Backs up every Media Source without an ID. */
+export async function makeBackups(mediaSourceId?: number): Promise<void> {
+  const failure = "Backing up failed";
+  await request("/api/backups", { method: "POST", body: { mediaSourceId }, failure, explain: explainWith(backupErrors, failure) });
+}
+
+export async function deleteBackup(id: number): Promise<void> {
+  const failure = "Deleting the backup failed";
+  await request(`/api/backups/${id}`, { method: "DELETE", failure, explain: explainWith({ not_found: "That backup was already deleted" }, failure) });
 }
