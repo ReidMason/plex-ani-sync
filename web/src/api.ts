@@ -1,4 +1,4 @@
-import { type QueryClient, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { refreshSignIn } from "@/refresh";
@@ -350,6 +350,31 @@ export async function setMirrorDirection(mediaSourceId: number, direction: Mirro
     method: "PUT",
     body: { direction },
     failure: "Saving the Mirror choice failed",
+  });
+}
+
+export interface Webhook {
+  /** Null when the stored address can't be read, and then only replacing it helps. */
+  url: string | null;
+  lastMessageAt: string | null;
+}
+
+const webhookKey = (mediaSourceId: number) => ["webhook", mediaSourceId];
+
+export function useWebhook(mediaSourceId: number, { watching }: { watching: boolean }) {
+  return useQuery({
+    queryKey: webhookKey(mediaSourceId),
+    queryFn: (): Promise<Webhook> => requestJSON(`/api/media-sources/${mediaSourceId}/webhook`, { failure: "Could not load the webhook address" }),
+    refetchInterval: watching && 5000,
+  });
+}
+
+export function useReplaceWebhook(mediaSourceId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (): Promise<Webhook> => requestJSON(`/api/media-sources/${mediaSourceId}/webhook`, { method: "POST", failure: "Replacing the address failed" }),
+    onMutate: () => queryClient.cancelQueries({ queryKey: webhookKey(mediaSourceId) }),
+    onSuccess: (webhook) => queryClient.setQueryData(webhookKey(mediaSourceId), webhook),
   });
 }
 

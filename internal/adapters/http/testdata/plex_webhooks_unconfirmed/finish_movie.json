@@ -1,0 +1,29 @@
+{
+  "unconfirmed": "Made up, not recorded from Plex. The fields of a film.",
+  "payload": {
+    "event": "media.scrobble",
+    "user": true,
+    "owner": true,
+    "Account": {
+      "id": 1,
+      "thumb": "https://plex.example/users/1/avatar",
+      "title": "test-user"
+    },
+    "Server": {
+      "title": "test-server",
+      "uuid": "0000000000000000000000000000000000000001"
+    },
+    "Player": {
+      "local": false,
+      "publicAddress": "192.0.2.10",
+      "title": "Example Player",
+      "uuid": "example-player"
+    },
+    "Metadata": {
+      "librarySectionType": "movie",
+      "ratingKey": "2001",
+      "type": "movie",
+      "title": "Example Film"
+    }
+  }
+}

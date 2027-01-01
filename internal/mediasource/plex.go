@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ReidMason/plex-ani-sync/internal/media"
+	"github.com/ReidMason/plex-ani-sync/internal/plex"
 	"github.com/ReidMason/plex-ani-sync/internal/plexaccount"
 	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
@@ -48,6 +49,9 @@ type PlexServers interface {
 type plexConnector struct {
 	account *plexaccount.Service
 	servers PlexServers
+	// Both are by token.
+	accountIDs *answers[string]
+	accessible *answers[[]plex.Server]
 }
 
 func (p plexConnector) open(ctx context.Context, userID int64, src store.MediaSource) (OpenSource, error) {

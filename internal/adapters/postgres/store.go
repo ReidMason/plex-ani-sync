@@ -649,3 +649,28 @@ func (s *Store) TrackerToken(ctx context.Context, userID int64, kind string) ([]
 func (s *Store) DeleteTracker(ctx context.Context, userID int64, kind string) error {
 	return s.q.DeleteTracker(ctx, dbgen.DeleteTrackerParams{UserID: userID, Kind: kind})
 }
+
+func (s *Store) InsertWebhookAddressIfMissing(ctx context.Context, mediaSourceID, userID int64, hash, encrypted []byte) error {
+	return s.q.InsertWebhookAddressIfMissing(ctx, dbgen.InsertWebhookAddressIfMissingParams{MediaSourceID: mediaSourceID, UserID: userID, AddressHash: hash, AddressEncrypted: encrypted})
+}
+
+func (s *Store) ReplaceWebhookAddress(ctx context.Context, mediaSourceID, userID int64, hash, encrypted []byte) (bool, error) {
+	n, err := s.q.ReplaceWebhookAddress(ctx, dbgen.ReplaceWebhookAddressParams{MediaSourceID: mediaSourceID, UserID: userID, AddressHash: hash, AddressEncrypted: encrypted})
+	return n > 0, err
+}
+
+func (s *Store) WebhookAddress(ctx context.Context, mediaSourceID, userID int64) (store.WebhookAddress, error) {
+	r, err := s.q.GetWebhookAddress(ctx, dbgen.GetWebhookAddressParams{MediaSourceID: mediaSourceID, UserID: userID})
+	return found(store.WebhookAddress{Encrypted: r.AddressEncrypted, LastMessageAt: timePtr(r.LastMessageAt)}, err)
+}
+
+func (s *Store) MediaSourceByWebhookAddress(ctx context.Context, hash []byte) (store.OwnedMediaSource, error) {
+	r, err := s.q.FindWebhookSource(ctx, hash)
+	src := store.MediaSource{ID: r.ID, URL: r.Url, Kind: r.Kind, MirrorDirection: store.MirrorDirection(r.MirrorDirection)}
+	return found(store.OwnedMediaSource{MediaSource: src, UserID: r.UserID}, err)
+}
+
+func (s *Store) RecordWebhookMessage(ctx context.Context, hash []byte, arrivedAt time.Time) (bool, error) {
+	n, err := s.q.RecordWebhookMessage(ctx, dbgen.RecordWebhookMessageParams{AddressHash: hash, ArrivedAt: ts(arrivedAt)})
+	return n > 0, err
+}

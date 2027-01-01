@@ -19,6 +19,7 @@ const fakeMediaSource = {
 const defaultRoutes: FakeRoutes = {
   "GET /api/me": fakeMe(),
   "GET /api/media-sources": [fakeMediaSource],
+  ...Object.fromEntries([1, 2, 3].map((id) => [`GET /api/media-sources/${id}/webhook`, { url: `https://app.example/api/webhooks/secret-${id}`, lastMessageAt: null }])),
   "GET /api/mirror/run": null,
   "GET /api/mirror/last-run": null,
   "GET /api/backups": [],

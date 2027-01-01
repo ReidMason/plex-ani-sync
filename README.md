@@ -98,7 +98,7 @@ Once you have checked the result and no longer need it, delete it with `docker c
 | `OIDC_ISSUER_URL` | OIDC issuer URL; discovery runs at startup and the app exits if it fails (required). It must be reachable from inside the container, so not `localhost` |
 | `OIDC_CLIENT_ID` | OIDC client ID (required) |
 | `OIDC_CLIENT_SECRET` | OIDC client secret (required) |
-| `APP_ENCRYPTION_KEY` | Base64 of 32 random bytes; encrypts Plex, Jellyfin and AniList tokens and the contents of Backups at rest (required). Losing it means everyone has to sign in to Plex and Jellyfin, and authorise AniList, again, and existing Backups can't be read |
+| `APP_ENCRYPTION_KEY` | Base64 of 32 random bytes; encrypts Plex, Jellyfin and AniList tokens, webhook addresses and the contents of Backups at rest (required). Losing it means everyone has to sign in to Plex and Jellyfin, and authorise AniList, again, and existing Backups can't be read |
 | `LISTEN_ADDR` | Listen address, default `:8080` |
 | `ANILIST_CLIENT_ID` | AniList API client ID. Optional, but must be set together with `ANILIST_CLIENT_SECRET`; enables authorising Trackers on AniList. See [AniList setup](#anilist-setup) |
 | `ANILIST_CLIENT_SECRET` | AniList API client secret. Optional, but must be set together with `ANILIST_CLIENT_ID` |
@@ -137,6 +137,16 @@ Backups, Restores and AniList syncs ignore this choice.
 A plan only shows what it would change. **Mirror now** reads the servers again and makes every change it finds, without asking.
 
 Each plan and run has its own `run_id` on all its log lines. They show what started it, how long each server took to read, and the changes and skips by reason. To also log each Episode changed or skipped, set `LOG_LEVEL=debug` in `.env` and run `docker compose up -d`. These lines then hold show titles, but never tokens, server addresses or file paths.
+
+## Webhooks
+
+Plex and Jellyfin can send a message when an Episode is finished, and Jellyfin also when one is marked by hand. Each server's card on the Media Sources page has its own address, the setup steps and when the last message arrived. Nothing acts on these messages yet.
+
+- Plex needs the server owner's Plex Pass. Jellyfin needs its Webhook plugin, which only an administrator can set up.
+- The server must be able to reach `PUBLIC_BASE_URL`. If a login page is in front of the app, let `/api/webhooks/` through.
+- The address is the only thing that protects it, so keep it private, and replace it on the card if it leaks. The app never logs it, but a reverse proxy may, and Jellyfin does when a message fails.
+
+Each message is logged with its `media_source_id`, event and whether it was passed on or why not. `LOG_LEVEL=debug` adds the names of the fields received, never their values.
 
 ## Backups
 

@@ -109,6 +109,20 @@ func (s *Server) AddUser(name, password string) {
 	s.users[name] = user{id: fmt.Sprintf("jellyfin-user-%d", len(s.users)+1), password: password}
 }
 
+// AddUserWithID adds one with an ID from a recording.
+func (s *Server) AddUserWithID(name, password, id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.users[name] = user{id: id, password: password}
+}
+
+// SetID changes the server's own ID, as when another server takes over its address.
+func (s *Server) SetID(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.id = id
+}
+
 func (s *Server) SetVersion(version string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -268,13 +282,13 @@ func writeJSON(w http.ResponseWriter, v any) {
 
 func (s *Server) publicInfo(w http.ResponseWriter, _ *http.Request) {
 	s.mu.Lock()
-	version, setupUnfinished := s.version, s.setupUnfinished
+	version, setupUnfinished, id := s.version, s.setupUnfinished, s.id
 	s.mu.Unlock()
 	if setupUnfinished {
-		writeJSON(w, map[string]any{"serverName": "Test Server", "version": version, "productName": "Jellyfin Server", "id": s.id, "startupWizardCompleted": false})
+		writeJSON(w, map[string]any{"serverName": "Test Server", "version": version, "productName": "Jellyfin Server", "id": id, "startupWizardCompleted": false})
 		return
 	}
-	writeJSON(w, map[string]any{"ServerName": "Test Server", "Version": version, "ProductName": "Jellyfin Server", "Id": s.id, "StartupWizardCompleted": true})
+	writeJSON(w, map[string]any{"ServerName": "Test Server", "Version": version, "ProductName": "Jellyfin Server", "Id": id, "StartupWizardCompleted": true})
 }
 
 var authorizationField = regexp.MustCompile(`(\w+)="([^"]*)"`)
