@@ -253,6 +253,35 @@ func TestJellyfinDetailsAreRefusedWhenTheVersionsCannotBeRead(t *testing.T) {
 	}
 }
 
+func TestJellyfinVersionsAreReadWhenAnItemIsReturnedTwice(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch q := r.URL.Query(); {
+		case q.Has("ids") && q.Get("fields") == "Path,MediaSources":
+			item := jellyfinEpisode(1, jellyfinItem{"MediaSources": []jellyfinItem{{"Path": "/a.mkv"}, {"Path": "/b.mkv"}}})
+			_, _ = w.Write([]byte(jellyfinItems(2, item, item)))
+		case q.Get("includeItemTypes") == "Episode":
+			_, _ = w.Write([]byte(jellyfinItems(1, jellyfinEpisode(1, jellyfinItem{"MediaSourceCount": 2}))))
+		default:
+			_, _ = w.Write([]byte(jellyfinItems(1, jellyfinItem{"Id": "series-1", "Name": "One Piece", "Type": "Series"})))
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	shows, err := httpadapter.NewJellyfinServer("1.2.3").DetailedShows(context.Background(), srv.URL, recordedSignIn, "1")
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	var files [][]string
+	for _, details := range detailsByItem(shows) {
+		files = append(files, details.Files)
+	}
+	if want := [][]string{{"/a.mkv", "/b.mkv"}}; !reflect.DeepEqual(files, want) {
+		t.Errorf("files %v, want %v", files, want)
+	}
+}
+
 func TestDetailedReadsFailLikeOtherReads(t *testing.T) {
 	t.Parallel()
 	client := httpadapter.NewJellyfinServer("1.2.3")

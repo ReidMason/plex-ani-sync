@@ -174,11 +174,13 @@ func (c *JellyfinServer) shows(ctx context.Context, serverURL string, s jellyfin
 // A bulk read with MediaSources is several times slower, so only items with several versions are asked for them.
 func (c *JellyfinServer) readVersions(ctx context.Context, serverURL string, s jellyfin.SignIn, items []jellyfinItem) error {
 	var ids []string
-	at := map[string]int{}
+	at := map[string][]int{}
 	for i, item := range items {
 		if item.MediaSourceCount > 1 {
-			ids = append(ids, item.ID)
-			at[item.ID] = i
+			if at[item.ID] == nil {
+				ids = append(ids, item.ID)
+			}
+			at[item.ID] = append(at[item.ID], i)
 		}
 	}
 	g, gctx := errgroup.WithContext(ctx)
@@ -195,6 +197,7 @@ func (c *JellyfinServer) readVersions(ctx context.Context, serverURL string, s j
 			}
 			asked := slices.Sorted(slices.Values(batch))
 			slices.Sort(returned)
+			returned = slices.Compact(returned)
 			if !slices.Equal(asked, returned) {
 				return fmt.Errorf("%w: asked for %d items by ID and got %d, or others", jellyfin.ErrNotJellyfin, len(asked), len(returned))
 			}
@@ -202,7 +205,9 @@ func (c *JellyfinServer) readVersions(ctx context.Context, serverURL string, s j
 				if len(item.MediaSources) == 0 {
 					return fmt.Errorf("%w: an item with several versions was returned without them", jellyfin.ErrNotJellyfin)
 				}
-				items[at[item.ID]].MediaSources = item.MediaSources
+				for _, i := range at[item.ID] {
+					items[i].MediaSources = item.MediaSources
+				}
 			}
 			return nil
 		})
