@@ -136,6 +136,8 @@ Backups, Restores and AniList syncs ignore this choice.
 
 A plan only shows what it would change. **Mirror now** reads the servers again and makes every change it finds, without asking. An Episode marked unwatched on one server since the last run is marked unwatched on the others, which clears its play date, play count and resume position there. Each server is backed up first, and nothing is marked unwatched on one that can't be. An unwatch waits for a server that is unavailable, and the Episode isn't marked as played again meanwhile. Playing it again, or restoring it as played, cancels the unwatch.
 
+A file holding several Episodes is one item on Jellyfin and one per Episode on Plex. Marking the Jellyfin item unwatched does the same to each of its Episodes on Plex. The other way round, the Jellyfin item is skipped with a reason until all of them are unwatched. Playing or restoring any Episode in the file cancels the unwatch for all of it.
+
 Each plan and run has its own `run_id` on all its log lines. They show what started it, how long each server took to read, and the changes and skips by reason. To also log each Episode changed or skipped, set `LOG_LEVEL=debug` in `.env` and run `docker compose up -d`. These lines then hold show titles, but never tokens, server addresses or file paths.
 
 ## Webhooks
