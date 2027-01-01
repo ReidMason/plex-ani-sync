@@ -1,0 +1,54 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/Items/00000000000000000000000000000407",
+    "query": {
+      "userId": "00000000000000000000000000000002"
+    }
+  },
+  "status": 200,
+  "contentType": "application/json; charset=utf-8",
+  "body": {
+    "Name": "Episode 2",
+    "ServerId": "00000000000000000000000000000001",
+    "Id": "00000000000000000000000000000407",
+    "DateCreated": "2021-04-10T10:20:30.1234567Z",
+    "MediaSources": [
+      {
+        "Id": "00000000000000000000000000000407",
+        "Path": "/media/Show 1/Season 01/Show 1 S01E02 - 720p.mkv",
+        "Type": "Default",
+        "Name": "720p"
+      },
+      {
+        "Id": "00000000000000000000000000000406",
+        "Path": "/media/Show 1/Season 01/Show 1 S01E02 - 1080p.mkv",
+        "Type": "Default",
+        "Name": "1080p"
+      }
+    ],
+    "Path": "/media/Show 1/Season 01/Show 1 S01E02 - 720p.mkv",
+    "IndexNumber": 2,
+    "ParentIndexNumber": 1,
+    "ProviderIds": {
+      "Imdb": "tt9000306",
+      "Tmdb": "9000307",
+      "Tvdb": "9000308"
+    },
+    "IsFolder": false,
+    "Type": "Episode",
+    "UserData": {
+      "PlaybackPositionTicks": 0,
+      "PlayCount": 0,
+      "IsFavorite": false,
+      "Played": true,
+      "ItemId": "00000000000000000000000000000407"
+    },
+    "SeriesName": "Show 1",
+    "SeriesId": "00000000000000000000000000000401",
+    "SeasonId": "00000000000000000000000000000404",
+    "SeasonName": "Season 1",
+    "MediaSourceCount": 2,
+    "LocationType": "FileSystem"
+  }
+}

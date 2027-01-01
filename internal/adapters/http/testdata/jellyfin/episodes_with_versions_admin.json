@@ -1,0 +1,255 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/Items",
+    "query": {
+      "userId": "00000000000000000000000000000400",
+      "parentId": "00000000000000000000000000000007",
+      "includeItemTypes": "Episode",
+      "recursive": "true",
+      "isMissing": "false",
+      "fields": "ProviderIds,Path,MediaSources,DateCreated",
+      "enableUserData": "true",
+      "sortBy": "SortName,DateCreated",
+      "startIndex": "0",
+      "limit": "1000"
+    }
+  },
+  "status": 200,
+  "contentType": "application/json; charset=utf-8",
+  "body": {
+    "Items": [
+      {
+        "Name": "Special 1",
+        "ServerId": "00000000000000000000000000000001",
+        "Id": "00000000000000000000000000000403",
+        "DateCreated": "2021-01-10T10:20:30.1234567Z",
+        "MediaSources": [
+          {
+            "Id": "00000000000000000000000000000403",
+            "Path": "/media/Show 1/Season 00/Show 1 S00E01.mkv",
+            "Type": "Default",
+            "Name": "Show 1 S00E01"
+          }
+        ],
+        "Path": "/media/Show 1/Season 00/Show 1 S00E01.mkv",
+        "IndexNumber": 1,
+        "ParentIndexNumber": 0,
+        "ProviderIds": {
+          "Imdb": "tt9000300",
+          "Tmdb": "9000301",
+          "Tvdb": "9000302"
+        },
+        "IsFolder": false,
+        "Type": "Episode",
+        "UserData": {
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 0,
+          "IsFavorite": false,
+          "Played": false,
+          "ItemId": "00000000000000000000000000000403"
+        },
+        "SeriesName": "Show 1",
+        "SeriesId": "00000000000000000000000000000401",
+        "SeasonId": "00000000000000000000000000000402",
+        "SeasonName": "Specials",
+        "LocationType": "FileSystem"
+      },
+      {
+        "Name": "Episode 1",
+        "ServerId": "00000000000000000000000000000001",
+        "Id": "00000000000000000000000000000405",
+        "DateCreated": "2021-02-10T10:20:30.1234567Z",
+        "MediaSources": [
+          {
+            "Id": "00000000000000000000000000000405",
+            "Path": "/media/Show 1/Season 01/Show 1 S01E01.mkv",
+            "Type": "Default",
+            "Name": "Show 1 S01E01"
+          }
+        ],
+        "Path": "/media/Show 1/Season 01/Show 1 S01E01.mkv",
+        "IndexNumber": 1,
+        "ParentIndexNumber": 1,
+        "ProviderIds": {
+          "Imdb": "tt9000303",
+          "Tmdb": "9000304",
+          "Tvdb": "9000305"
+        },
+        "IsFolder": false,
+        "Type": "Episode",
+        "UserData": {
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 0,
+          "IsFavorite": false,
+          "Played": false,
+          "ItemId": "00000000000000000000000000000405"
+        },
+        "SeriesName": "Show 1",
+        "SeriesId": "00000000000000000000000000000401",
+        "SeasonId": "00000000000000000000000000000404",
+        "SeasonName": "Season 1",
+        "LocationType": "FileSystem"
+      },
+      {
+        "Name": "Episode 2",
+        "ServerId": "00000000000000000000000000000001",
+        "Id": "00000000000000000000000000000406",
+        "DateCreated": "2021-03-10T10:20:30.1234567Z",
+        "MediaSources": [
+          {
+            "Id": "00000000000000000000000000000406",
+            "Path": "/media/Show 1/Season 01/Show 1 S01E02 - 1080p.mkv",
+            "Type": "Default",
+            "Name": "1080p"
+          },
+          {
+            "Id": "00000000000000000000000000000407",
+            "Path": "/media/Show 1/Season 01/Show 1 S01E02 - 720p.mkv",
+            "Type": "Default",
+            "Name": "720p"
+          }
+        ],
+        "Path": "/media/Show 1/Season 01/Show 1 S01E02 - 1080p.mkv",
+        "IndexNumber": 2,
+        "ParentIndexNumber": 1,
+        "ProviderIds": {
+          "Imdb": "tt9000306",
+          "Tmdb": "9000307",
+          "Tvdb": "9000308"
+        },
+        "IsFolder": false,
+        "Type": "Episode",
+        "UserData": {
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 0,
+          "IsFavorite": false,
+          "Played": false,
+          "ItemId": "00000000000000000000000000000406"
+        },
+        "SeriesName": "Show 1",
+        "SeriesId": "00000000000000000000000000000401",
+        "SeasonId": "00000000000000000000000000000404",
+        "SeasonName": "Season 1",
+        "LocationType": "FileSystem"
+      },
+      {
+        "Name": "Episode 3",
+        "ServerId": "00000000000000000000000000000001",
+        "Id": "00000000000000000000000000000408",
+        "DateCreated": "2021-05-10T10:20:30.1234567Z",
+        "MediaSources": [
+          {
+            "Id": "00000000000000000000000000000408",
+            "Path": "/media/Show 1/Season 01/Show 1 S01E03-E04.mkv",
+            "Type": "Default",
+            "Name": "Show 1 S01E03-E04"
+          }
+        ],
+        "Path": "/media/Show 1/Season 01/Show 1 S01E03-E04.mkv",
+        "IndexNumber": 3,
+        "IndexNumberEnd": 4,
+        "ParentIndexNumber": 1,
+        "ProviderIds": {
+          "Imdb": "tt9000309",
+          "Tmdb": "9000310",
+          "Tvdb": "9000311"
+        },
+        "IsFolder": false,
+        "Type": "Episode",
+        "UserData": {
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 0,
+          "IsFavorite": false,
+          "Played": false,
+          "ItemId": "00000000000000000000000000000408"
+        },
+        "SeriesName": "Show 1",
+        "SeriesId": "00000000000000000000000000000401",
+        "SeasonId": "00000000000000000000000000000404",
+        "SeasonName": "Season 1",
+        "LocationType": "FileSystem"
+      },
+      {
+        "Name": "Episode 5",
+        "ServerId": "00000000000000000000000000000001",
+        "Id": "00000000000000000000000000000409",
+        "DateCreated": "2021-06-10T10:20:30.1234567Z",
+        "MediaSources": [
+          {
+            "Id": "00000000000000000000000000000409",
+            "Path": "/media/Show 1/Season 01/Show 1 S01E05 - Disc.mkv",
+            "Type": "Default",
+            "Name": "Disc"
+          },
+          {
+            "Id": "0000000000000000000000000000040a",
+            "Path": "/media/Show 1/Season 01/Show 1 S01E05 - Web.mkv",
+            "Type": "Default",
+            "Name": "Web"
+          }
+        ],
+        "Path": "/media/Show 1/Season 01/Show 1 S01E05 - Disc.mkv",
+        "IndexNumber": 5,
+        "ParentIndexNumber": 1,
+        "ProviderIds": {
+          "Imdb": "tt9000312",
+          "Tmdb": "9000313",
+          "Tvdb": "9000314"
+        },
+        "IsFolder": false,
+        "Type": "Episode",
+        "UserData": {
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 0,
+          "IsFavorite": false,
+          "Played": false,
+          "ItemId": "00000000000000000000000000000409"
+        },
+        "SeriesName": "Show 1",
+        "SeriesId": "00000000000000000000000000000401",
+        "SeasonId": "00000000000000000000000000000404",
+        "SeasonName": "Season 1",
+        "LocationType": "FileSystem"
+      },
+      {
+        "Name": "Episode 6",
+        "ServerId": "00000000000000000000000000000001",
+        "Id": "0000000000000000000000000000040b",
+        "DateCreated": "2021-08-10T10:20:30.1234567Z",
+        "MediaSources": [
+          {
+            "Id": "0000000000000000000000000000040b",
+            "Path": "/media/Show 1/Season 01/Show 1 S01E06.mkv",
+            "Type": "Default",
+            "Name": "Show 1 S01E06"
+          }
+        ],
+        "Path": "/media/Show 1/Season 01/Show 1 S01E06.mkv",
+        "IndexNumber": 6,
+        "ParentIndexNumber": 1,
+        "ProviderIds": {
+          "Imdb": "tt9000315",
+          "Tmdb": "9000316",
+          "Tvdb": "9000317"
+        },
+        "IsFolder": false,
+        "Type": "Episode",
+        "UserData": {
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 0,
+          "IsFavorite": false,
+          "Played": false,
+          "ItemId": "0000000000000000000000000000040b"
+        },
+        "SeriesName": "Show 1",
+        "SeriesId": "00000000000000000000000000000401",
+        "SeasonId": "00000000000000000000000000000404",
+        "SeasonName": "Season 1",
+        "LocationType": "FileSystem"
+      }
+    ],
+    "TotalRecordCount": 6,
+    "StartIndex": 0
+  }
+}
