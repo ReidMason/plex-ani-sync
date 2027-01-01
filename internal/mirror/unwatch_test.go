@@ -526,3 +526,21 @@ func TestAnUnwatchInAFileTheServersListDifferentlyIsSkippedAndNothingInItIsPlaye
 		})
 	}
 }
+
+func BenchmarkUnwatchingALongShow(b *testing.B) {
+	first, second := media.Season{Number: 1}, media.Season{Number: 1}
+	remembered := map[string]mirror.Remembered{}
+	for n := range 1500 {
+		about := fmt.Sprintf("1x%d tvdb=%d", n+1, n+1)
+		id := fmt.Sprintf("a%d", n)
+		remembered[id] = seenWatched()
+		first.Episodes = append(first.Episodes, episode(id, about, unwatched).Episodes...)
+		second.Episodes = append(second.Episodes, episode(fmt.Sprintf("b%d", n), about, watched).Episodes...)
+	}
+	servers := numbered(on(remembered, first), on(nil, second))
+	for b.Loop() {
+		if got := len(mirror.NewPlan(servers).Unwatches); got != 1500 {
+			b.Fatalf("%d unwatches, want 1500", got)
+		}
+	}
+}

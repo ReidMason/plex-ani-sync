@@ -439,7 +439,8 @@ type Store interface {
 	SaveMirrorRun(ctx context.Context, userID int64, r MirrorRun) error
 	LastMirrorRun(ctx context.Context, userID int64) (MirrorRun, error)
 	ListMirrorItems(ctx context.Context, userID int64) ([]MirrorItem, error)
-	// SaveMirrorItems keeps what was read from one server through any of these Media Sources, for each that still mirrors the item's Library.
+	// SaveMirrorItems keeps what was read from one server through any of these Media Sources, for each that still mirrors the item's Library. One that can't be copied
+	// from now keeps no unwatches, whatever it allowed when it was read.
 	SaveMirrorItems(ctx context.Context, serverIdentity string, mediaSourceIDs []int64, items []MirrorItemState) error
 	ForgetMirrorItems(ctx context.Context, items []MirrorItemKey) error
 	ForgetMirrorItemsOf(ctx context.Context, mediaSourceID int64) error

@@ -465,3 +465,37 @@ func TestAnUnwatchFromWhileAServerCouldNotBeCopiedFromIsNeverProposed(t *testing
 		})
 	}
 }
+
+func TestAnUnwatchIsFoundWhenAnyAddressOfTheServerCanBeCopiedFrom(t *testing.T) {
+	t.Parallel()
+	_, b, plex, jellyfin := plexToJellyfin(t)
+	b.includeInMirror(b.mustAdd(otherAddress(plex.URL)), "2")
+	b.setMirrorDirection(b.sourceAt(plex.URL).ID, copyTo)
+	b.mustMirror().assertCounts(t, 3, 0, 0)
+	plex.Unwatch(plexItem(0))
+
+	b.mustMakeMirrorPlan().assertToUnwatch(t, jellyfin.URL, "Frieren 1x1")
+	if run := b.mustMirror(); run.Waiting != 1 {
+		t.Errorf("%d unwatches waiting, want 1", run.Waiting)
+	}
+	b.mustMakeMirrorPlan().assertToUnwatch(t, jellyfin.URL, "Frieren 1x1")
+}
+
+func TestADirectionChangedWhileAServerIsReadStillGivesItANewStartingPoint(t *testing.T) {
+	t.Parallel()
+	_, b, plex, jellyfin := mirroredToJellyfin(t)
+	arrived, release := jellyfin.HoldResponses("/Items")
+	defer release()
+	done := b.mirrorInBackground()
+	<-arrived
+	b.setMirrorDirection(b.sourceAt(plex.URL).ID, copyTo)
+	release()
+	<-done
+	plex.Unwatch(plexItem(0))
+	b.setMirrorDirection(b.sourceAt(plex.URL).ID, bothWays)
+
+	plan := b.mustMakeMirrorPlan()
+
+	plan.assertToUnwatch(t, jellyfin.URL)
+	plan.assertProposed(t, plex.URL, "Frieren 1x1")
+}

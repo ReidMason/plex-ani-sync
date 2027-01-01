@@ -31,7 +31,9 @@ type rememberedServer struct {
 
 func (s *rememberedServer) add(item store.MirrorItem) {
 	s.rows = append(s.rows, item)
-	if known, isKnown := s.items[item.ItemID]; !isKnown || known.ReadAt.Before(item.ReadAt) {
+	known, isKnown := s.items[item.ItemID]
+	isAsRecent := known.ReadAt.Equal(item.ReadAt)
+	if !isKnown || known.ReadAt.Before(item.ReadAt) || isAsRecent && item.CopiedFrom && !known.CopiedFrom {
 		s.items[item.ItemID] = item
 	}
 	if !slices.Contains(s.sourceIDs, item.MediaSourceID) {
