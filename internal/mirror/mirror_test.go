@@ -175,6 +175,13 @@ func TestMatchingWithinAWholeShow(t *testing.T) {
 			},
 			proposed: []string{"b2"},
 		},
+		"an ID of an episode in another file says nothing about how the servers number the show": {
+			servers: [][]media.Season{
+				{episode("a1", "1x1 tvdb=2", unwatched, "/tv/S1/f.mkv"), episode("a2", "1x3", watched)},
+				{episode("b1", "1x1 tvdb=1", unwatched, "/tv/S1/f.mkv"), episode("b2", "1x2 tvdb=2", unwatched, "/tv/S1/g.mkv"), episode("b3", "1x3", unwatched)},
+			},
+			proposed: []string{"b3"},
+		},
 		"an episode without a number says nothing about how a server numbers the show": {
 			servers: [][]media.Season{
 				{episode("a1", "1x1 tvdb=1", unwatched), episode("a2", "1x2", watched)},

@@ -58,6 +58,8 @@ const (
 	sameEpisode
 	anotherEpisode
 	conflictingIDs
+	// sameFile is for Episodes in a file the servers list differently, which doesn't say which of them is which.
+	sameFile
 )
 
 // compareIDs ignores a differing ID when another is the same and so is the number, because a wrong ID on one server is likelier than two Episodes sharing both.
@@ -136,92 +138,6 @@ func filesAt(paths []string) []file {
 
 func isDrive(folder string) bool { return len(folder) == 2 && folder[1] == ':' }
 
-// fileOn is a file's path or name on one server.
-type fileOn struct {
-	server int
-	file   string
-}
-
-type fileBetween struct {
-	servers serverPair
-	name    string
-}
-
-// files says which Episodes are held by the same file of a Show.
-type files struct {
-	// sharing has the other Episodes with a file of each.
-	sharing map[*heldEpisode][]*heldEpisode
-	// holdSeveral has the names of files with several Episodes in them, which don't show which of those is which.
-	holdSeveral map[string]bool
-	// pathOf has the last path each name was seen at, and hasPaths the servers that gave any.
-	pathOf   map[fileOn]string
-	hasPaths map[int]bool
-	// ambiguous has names that fit different files on that server.
-	ambiguous map[fileOn]bool
-	// split has files of one item that another server has as different Episodes.
-	split map[fileBetween]bool
-}
-
-func findFiles(episodes []*heldEpisode, servers int) files {
-	f := files{sharing: map[*heldEpisode][]*heldEpisode{}, holdSeveral: map[string]bool{}, pathOf: map[fileOn]string{}, hasPaths: map[int]bool{}, ambiguous: map[fileOn]bool{}, split: map[fileBetween]bool{}}
-	byPath, byName := map[fileOn][]*heldEpisode{}, map[string][]*heldEpisode{}
-	for _, e := range episodes {
-		for _, held := range e.files {
-			f.hasPaths[e.source] = true
-			if held.name == "" {
-				continue
-			}
-			at := fileOn{e.source, held.path}
-			if slices.ContainsFunc(byPath[at], func(other *heldEpisode) bool { return !isListedAgain(e, other) }) {
-				f.holdSeveral[held.name] = true
-			}
-			byPath[at] = append(byPath[at], e)
-			byName[held.name] = append(byName[held.name], e)
-			named := fileOn{e.source, held.name}
-			if known, seen := f.pathOf[named]; seen && known != held.path {
-				f.ambiguous[named] = true
-			}
-			f.pathOf[named] = held.path
-		}
-	}
-	split := map[fileBetween]bool{}
-	for _, e := range episodes {
-		for server := range servers {
-			if !areOneEpisode(f.holdersOn(server, e, byName)) {
-				for _, held := range e.files {
-					split[fileBetween{pairOf(e.source, server), held.name}] = true
-				}
-			}
-		}
-	}
-	f.split = split
-	for _, e := range episodes {
-		for server := range servers {
-			f.sharing[e] = append(f.sharing[e], f.holdersOn(server, e, byName)...)
-		}
-	}
-	return f
-}
-
-func (f files) holdersOn(server int, e *heldEpisode, byName map[string][]*heldEpisode) []*heldEpisode {
-	var out []*heldEpisode
-	for _, held := range e.files {
-		if !f.isUsable(held, e.source, server) {
-			continue
-		}
-		for _, other := range byName[held.name] {
-			if other != e && other.source == server && !slices.Contains(out, other) {
-				out = append(out, other)
-			}
-		}
-	}
-	return out
-}
-
-func (f files) isUsable(held file, a, b int) bool {
-	return held.name != "" && !f.holdSeveral[held.name] && !f.ambiguous[fileOn{a, held.name}] && !f.ambiguous[fileOn{b, held.name}] && !f.split[fileBetween{pairOf(a, b), held.name}]
-}
-
 // isListedAgain is for two items with one file on a server, which are otherwise different Episodes in it.
 func isListedAgain(a, b *heldEpisode) bool {
 	isNumberedAlike := !a.unnumbered && a.at == b.at && !b.unnumbered && compareIDs(a, b) == nothingInCommon
@@ -262,75 +178,17 @@ func areOneEpisode(onServer []*heldEpisode) bool {
 	return true
 }
 
-// compareFiles has nothing in common when neither server has the other's file.
-func (f files) compareFiles(a, b *heldEpisode) comparison {
-	if slices.Contains(f.sharing[a], b) {
-		return sameEpisode
-	}
-	if a.source == b.source {
-		return f.compareFilesOnServer(a, b)
-	}
-	ofA, hasA := f.compareWithHolders(a, b)
-	ofB, hasB := f.compareWithHolders(b, a)
-	switch {
-	case hasA && ofA == anotherEpisode, hasB && ofB == anotherEpisode:
-		return anotherEpisode
-	case !hasA && !hasB, hasA && ofA != sameEpisode, hasB && ofB != sameEpisode:
-		return nothingInCommon
-	}
-	return sameEpisode
-}
-
-// compareWithHolders compares c with the items that have a file of e on c's server, as c can be a copy of one in another file.
-func (f files) compareWithHolders(e, c *heldEpisode) (compared comparison, isHeld bool) {
-	compared = anotherEpisode
-	for _, holder := range f.sharing[e] {
-		if holder.source != c.source {
-			continue
-		}
-		isHeld = true
-		switch compareOnServer(holder, c) {
-		case sameEpisode:
-			return sameEpisode, true
-		case nothingInCommon:
-			compared = nothingInCommon
-		}
-	}
-	return compared, isHeld
-}
-
-// compareFilesOnServer finds two items with the same ID that another server has as different Episodes.
-func (f files) compareFilesOnServer(a, b *heldEpisode) comparison {
-	if compareOnServer(a, b) != anotherEpisode {
-		return nothingInCommon
-	}
-	for _, x := range f.sharing[a] {
-		for _, y := range f.sharing[b] {
-			if x.source == y.source && x.source != a.source && areDifferentOnServer(x, y) {
-				return anotherEpisode
-			}
-		}
-	}
-	return nothingInCommon
-}
-
-type serverPair struct{ a, b int }
-
-func pairOf(a, b int) serverPair { return serverPair{min(a, b), max(a, b)} }
-
 type matcher struct {
 	files
-	servers             int
-	byID                map[externalID][]*heldEpisode
-	byPosition          map[position][]*heldEpisode
-	alike               map[serverPair]bool
-	numberedDifferently map[serverPair]bool
+	numberings
+	servers    int
+	byID       map[externalID][]*heldEpisode
+	byPosition map[position][]*heldEpisode
 }
 
 func newMatcher(episodes []*heldEpisode, servers int) matcher {
 	m := matcher{
 		files: findFiles(episodes, servers), servers: servers, byID: map[externalID][]*heldEpisode{}, byPosition: map[position][]*heldEpisode{},
-		alike: map[serverPair]bool{}, numberedDifferently: map[serverPair]bool{},
 	}
 	for _, e := range episodes {
 		e.played = e.watched
@@ -341,37 +199,8 @@ func newMatcher(episodes []*heldEpisode, servers int) matcher {
 			m.byPosition[e.at] = append(m.byPosition[e.at], e)
 		}
 	}
-	for _, sharing := range m.byID {
-		for i, a := range sharing {
-			for _, b := range sharing[i+1:] {
-				if a.unnumbered || b.unnumbered || compareIDs(a, b) != sameEpisode {
-					continue
-				}
-				if a.at == b.at {
-					m.alike[pairOf(a.source, b.source)] = true
-				} else {
-					m.numberedDifferently[pairOf(a.source, b.source)] = true
-				}
-			}
-		}
-	}
+	m.numberings = findNumberings(episodes, m.files, m.byID)
 	return m
-}
-
-func (m matcher) isNumberedAlike(a, b int) bool {
-	switch pair := pairOf(a, b); {
-	case m.numberedDifferently[pair]:
-		return false
-	case a == b || m.alike[pair]:
-		return true
-	}
-	// Without IDs to compare, a server could be numbered like either of two others that differ.
-	for other := range m.servers {
-		if m.numberedDifferently[pairOf(a, other)] != m.numberedDifferently[pairOf(b, other)] {
-			return false
-		}
-	}
-	return true
 }
 
 // candidates leaves out what the files show to be another Episode.
@@ -443,6 +272,19 @@ func (m matcher) isPlayedOnItsServer(e *heldEpisode) bool {
 }
 
 func (m matcher) lastPlayedAt(e *heldEpisode) *time.Time {
+	latest := m.lastPlayedAlone(e)
+	for _, l := range m.otherListings(e) {
+		if !m.judgeListing(e, l).isWatched {
+			continue
+		}
+		for _, h := range l.holders {
+			latest = media.Later(latest, m.lastPlayedAlone(h))
+		}
+	}
+	return latest
+}
+
+func (m matcher) lastPlayedAlone(e *heldEpisode) *time.Time {
 	latest := e.lastPlayedAt
 	for _, c := range m.candidates(e) {
 		if c.watched && m.isMatch(e, c) {
@@ -467,7 +309,8 @@ func (m matcher) isPlacedDespite(conflicting, e *heldEpisode) bool {
 	})
 }
 
-func (m matcher) judge(e *heldEpisode) verdict {
+// judgeAlone goes by what is known of this Episode, rather than of the whole file it is in.
+func (m matcher) judgeAlone(e *heldEpisode) verdict {
 	if e.watched {
 		return verdict{isWatched: true}
 	}
@@ -476,7 +319,11 @@ func (m matcher) judge(e *heldEpisode) verdict {
 		if !c.watched {
 			continue
 		}
-		if m.compare(e, c) == conflictingIDs {
+		compared := m.compare(e, c)
+		if compared == sameFile {
+			continue
+		}
+		if compared == conflictingIDs {
 			// A wrong ID can be the one of a neighbouring Episode.
 			if m.isPlacedDespite(c, e) {
 				continue

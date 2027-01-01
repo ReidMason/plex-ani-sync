@@ -93,8 +93,8 @@ func (q *Queries) InsertMirrorRecord(ctx context.Context, arg InsertMirrorRecord
 }
 
 const listFalsePlays = `-- name: ListFalsePlays :many
-SELECT p.media_source_identity, p.item_id, p.attempted_at, p.show_tvdb_id, p.season, p.episode_number, p.last_episode_number, p.episode_tvdb_id, p.episode_tmdb_id,
-    p.episode_imdb_id, p.shown_played_at, p.real_played_at, unwatched.at::timestamptz AS unwatched_at
+SELECT p.media_source_identity, p.item_id, p.attempted_at, p.show_tvdb_id, p.season, p.episode_number, p.last_episode_number, p.episode_title, p.episode_tvdb_id,
+    p.episode_tmdb_id, p.episode_imdb_id, p.shown_played_at, p.real_played_at, unwatched.at::timestamptz AS unwatched_at
 FROM mirror_records p
 LEFT JOIN LATERAL (
     SELECT min(u.attempted_at) AS at
@@ -114,6 +114,7 @@ type ListFalsePlaysRow struct {
 	Season              int32
 	EpisodeNumber       pgtype.Int4
 	LastEpisodeNumber   pgtype.Int4
+	EpisodeTitle        string
 	EpisodeTvdbID       string
 	EpisodeTmdbID       string
 	EpisodeImdbID       string
@@ -139,6 +140,7 @@ func (q *Queries) ListFalsePlays(ctx context.Context, userID int64) ([]ListFalse
 			&i.Season,
 			&i.EpisodeNumber,
 			&i.LastEpisodeNumber,
+			&i.EpisodeTitle,
 			&i.EpisodeTvdbID,
 			&i.EpisodeTmdbID,
 			&i.EpisodeImdbID,

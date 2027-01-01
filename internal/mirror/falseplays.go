@@ -137,6 +137,9 @@ func (p FalsePlay) likenessTo(c readCopy) likeness {
 		case conflictingIDs:
 			return doubtful
 		case nothingInCommon:
+			if isSameItem && isSameServer && p.isSameWithoutNumber(c.season, c.episode) {
+				return samePlace
+			}
 			if !p.holds(c.season, c.episode) {
 				break
 			}
@@ -158,4 +161,9 @@ func (r EpisodeRef) holds(season int, e media.Episode) bool {
 		return false
 	}
 	return e.Number >= *r.Number && e.Number < *r.Number+r.Count()
+}
+
+// isSameWithoutNumber is for an item with the same ID, which can have been identified as another Episode since.
+func (r EpisodeRef) isSameWithoutNumber(season int, e media.Episode) bool {
+	return r.Season == season && r.Number == nil && e.Unnumbered && r.Title != "" && r.Title == e.Title
 }

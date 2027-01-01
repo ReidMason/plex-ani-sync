@@ -525,7 +525,7 @@ func (s *Store) ListFalsePlays(ctx context.Context, userID int64) ([]store.False
 				ShowTVDBID: r.ShowTvdbID, Season: int(r.Season), Number: intPtr(r.EpisodeNumber), LastNumber: intPtr(r.LastEpisodeNumber),
 				TVDBID: r.EpisodeTvdbID, TMDBID: r.EpisodeTmdbID, IMDBID: r.EpisodeImdbID,
 			},
-			ShownPlayedAt: timePtr(r.ShownPlayedAt), RealPlayedAt: timePtr(r.RealPlayedAt), UnwatchedAt: timePtr(r.UnwatchedAt),
+			EpisodeTitle: r.EpisodeTitle, ShownPlayedAt: timePtr(r.ShownPlayedAt), RealPlayedAt: timePtr(r.RealPlayedAt), UnwatchedAt: timePtr(r.UnwatchedAt),
 		}
 	}
 	return out, nil
