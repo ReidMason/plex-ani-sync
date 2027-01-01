@@ -20,6 +20,8 @@ type MediaSource struct {
 type Source struct {
 	MediaSource MediaSource
 	Shows       []Show
+	// ListsFilesWhole means a file holding several Episodes is one item there, so marking an item never marks another with its file.
+	ListsFilesWhole bool
 }
 
 // Show has no TVDBID when none could be found, and then NoTVDBIDReason says why.
@@ -217,7 +219,7 @@ func (p *pooledShow) add(source int, s Show) {
 		for _, e := range season.Episodes {
 			for _, held := range e.Copies {
 				p.itemOf(source, held).hold(heldEpisode{
-					source: source, at: position{season.Number, e.Number}, unnumbered: e.Unnumbered, title: e.Title, ids: held.ExternalIDs, watched: held.Watched, lastPlayedAt: held.LastWatchedAt,
+					source: source, at: position{season.Number, e.Number}, unnumbered: e.Unnumbered, title: e.Title, ids: held.ExternalIDs, files: filesAt(held.Files), watched: held.Watched, lastPlayedAt: held.LastWatchedAt,
 				})
 			}
 		}
@@ -250,7 +252,7 @@ func (p *pooledShow) episodes() []*heldEpisode {
 
 func (p *pooledShow) compare(pool []Source) ([]SourceChanges, []Skipped) {
 	p.matcher = newMatcher(p.episodes(), len(pool))
-	p.sharingFile = groupByFile(p.items)
+	p.sharingFile = groupByFile(p.items, pool)
 	outdated := slices.DeleteFunc(slices.Clone(p.items), p.isUpToDate)
 	// An Episode about to be marked can link servers that share no provider with each other.
 	for {
@@ -349,7 +351,7 @@ func (p *pooledShow) judge(i *item) verdict {
 	return out
 }
 
-func groupByFile(items []*item) map[*item][]*item {
+func groupByFile(items []*item, pool []Source) map[*item][]*item {
 	type fileOnServer struct {
 		source int
 		path   string
@@ -358,6 +360,9 @@ func groupByFile(items []*item) map[*item][]*item {
 	firstIn := map[fileOnServer]*item{}
 	for _, i := range items {
 		groups[i] = []*item{i}
+		if pool[i.source].ListsFilesWhole {
+			continue
+		}
 		for _, path := range i.files {
 			file := fileOnServer{i.source, path}
 			if firstIn[file] == nil {
