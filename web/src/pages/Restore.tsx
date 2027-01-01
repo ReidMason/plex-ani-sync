@@ -285,7 +285,7 @@ function Plan({ plan, applying, onApprove }: PlanProps) {
       )}
       <Changes
         title="Mark as watched"
-        description={`Watched in the backup, but not on the server now.${target.kind === "plex" ? " Plex will show these as watched today. AniList syncs use the real dates instead." : ""}`}
+        description={`Watched in the backup, but not on the server now. Marking these as watched can also clear their resume positions on the server.${target.kind === "plex" ? " Plex will show these as watched today. AniList syncs use the real dates instead." : ""}`}
         shows={additions}
         matches={matches}
         ticks={ticks}
