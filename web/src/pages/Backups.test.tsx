@@ -120,6 +120,60 @@ describe("Backups page", () => {
     expect(screen.getByRole("button", { name: "Back up all" })).toBeEnabled();
   });
 
+  it("downloads each backup, and says that files aren't encrypted", async () => {
+    await openBackups({ "GET /api/backups": [backup(5, plex, 7)] });
+
+    const download = await screen.findByRole("link", { name: "Download" });
+    expect(download).toHaveAttribute("href", "/api/backups/5/file");
+    expect(download).toHaveAttribute("download");
+    expect(screen.getByText(/Downloaded files aren't encrypted/)).toBeVisible();
+  });
+
+  it("uploads a file as it is and lists it, even without a server", async () => {
+    let uploaded = false;
+    const { api, user } = await openBackups({
+      "GET /api/media-sources": [],
+      "GET /api/backups": () => (uploaded ? [backup(1, plex, 7, "uploaded")] : []),
+      "POST /api/backups/file": () => {
+        uploaded = true;
+        return backup(1, plex, 7, "uploaded");
+      },
+    });
+
+    await user.upload(await screen.findByLabelText("Backup file"), new File(["contents"], "backup.json.gz"));
+
+    const [row] = await waitFor(async () => {
+      const listed = await rows();
+      expect(listed[0]).toHaveTextContent("7 episodes");
+      return listed;
+    });
+    expect(row).toHaveTextContent("Uploaded");
+    expect(await api.requestsTo("POST", "/api/backups/file")[0].text()).toBe("contents");
+  });
+
+  it.each([
+    [400, "backup_unrecognised", "This file isn't a backup"],
+    [400, "backup_damaged", "This file is damaged or incomplete"],
+    [400, "backup_newer_version", "made by a newer version"],
+    [400, "backup_unknown_kind", "something this version can't back up"],
+    [400, "backup_invalid", "holds values that can't be right"],
+    [413, "body_too_large", "This file is too large"],
+  ])("says why a file was refused (%i %s)", async (status, error, message) => {
+    const { user } = await openBackups({ "POST /api/backups/file": { status, body: { error } } });
+
+    await user.upload(await screen.findByLabelText("Backup file"), new File(["contents"], "backup.json.gz"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+  });
+
+  it("says when the upload was cut off", async () => {
+    const { user } = await openBackups({ "POST /api/backups/file": () => Promise.reject(new TypeError("Failed to fetch")) });
+
+    await user.upload(await screen.findByLabelText("Backup file"), new File(["contents"], "backup.json.gz"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("The upload was cut off. The file may be too large");
+  });
+
   it("deletes a backup only once confirmed", async () => {
     let deleted = false;
     const { api, user } = await openBackups({

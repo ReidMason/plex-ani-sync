@@ -98,15 +98,18 @@ const jellyfinErrors: Record<string, string> = {
 interface RequestOptions {
   method?: string;
   body?: unknown;
+  /** Sent as it is, instead of a body. */
+  file?: Blob;
   signal?: AbortSignal;
   failure: string;
   explain?: (res: Response) => Promise<Error>;
 }
 
-async function request(url: string, { method, body, signal, failure, explain }: RequestOptions): Promise<Response> {
+async function request(url: string, { method, body, file, signal, failure, explain }: RequestOptions): Promise<Response> {
   const res = await fetch(url, {
     method,
     signal,
+    ...(file && { headers: { "Content-Type": "application/gzip" }, body: file }),
     ...(body !== undefined && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
   });
   if (res.ok) return res;
@@ -698,6 +701,25 @@ export async function makeBackups(mediaSourceId?: number): Promise<void> {
   const failure = "Backing up failed";
   await request("/api/backups", { method: "POST", body: { mediaSourceId }, failure, explain: explainWith(backupErrors, failure) });
 }
+
+const uploadErrors: Record<string, string> = {
+  backup_unrecognised: "This file isn't a backup. Choose one downloaded from this page",
+  backup_damaged: "This file is damaged or incomplete. Download it again if you still can",
+  backup_newer_version: "This backup was made by a newer version. Update, then upload it again",
+  backup_unknown_kind: "This is a backup of something this version can't back up. Update, then upload it again",
+  backup_invalid: "This file holds values that can't be right, so it isn't safe to restore from",
+  body_too_large: "This file is too large to be read",
+};
+
+export async function uploadBackup(file: File): Promise<void> {
+  const failure = "Uploading the backup failed";
+  await request("/api/backups/file", { method: "POST", file, failure, explain: explainWith(uploadErrors, failure) }).catch((err: unknown) => {
+    // The server stops reading a file that is too large, which a browser can report as a lost connection.
+    throw err instanceof TypeError ? new Error("The upload was cut off. The file may be too large, or the connection was lost") : err;
+  });
+}
+
+export const backupFileURL = (id: number) => `/api/backups/${id}/file`;
 
 export async function deleteBackup(id: number): Promise<void> {
   const failure = "Deleting the backup failed";

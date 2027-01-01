@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
-import { type Backup, type MediaSource, deleteBackup, makeBackups, useBackupStatus, useBackups, useMediaSources } from "@/api";
+import { type Backup, type MediaSource, backupFileURL, deleteBackup, makeBackups, uploadBackup, useBackupStatus, useBackups, useMediaSources } from "@/api";
 import { AppLink } from "@/components/AppLink";
 import { MediaSourceKind, kindNames } from "@/components/MediaSourceKind";
 import { type RecordColumn, RecordTable } from "@/components/RecordTable";
@@ -43,7 +43,16 @@ const columns: RecordColumn<Backup>[] = [
   },
   {
     label: "Actions",
-    cell: (b) => <DeleteBackup backup={b} />,
+    cell: (b) => (
+      <div className="flex items-start gap-2">
+        <Button variant="outline" size="sm" asChild>
+          <a href={backupFileURL(b.id)} download>
+            Download
+          </a>
+        </Button>
+        <DeleteBackup backup={b} />
+      </div>
+    ),
   },
 ];
 
@@ -179,11 +188,56 @@ function BackUpNow() {
   );
 }
 
+function UploadBackup() {
+  const queryClient = useQueryClient();
+  const input = useRef<HTMLInputElement>(null);
+  const upload = useMutation({
+    mutationFn: uploadBackup,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["backups"] }),
+  });
+
+  return (
+    <Card size="sm">
+      <CardContent className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <Heading level={2} size={3}>
+              Backup files
+            </Heading>
+            <Text tone="muted">
+              Download a backup to keep it somewhere else, and upload it here to get it back. Downloaded files aren't encrypted. They hold no passwords or
+              sign-ins, but anyone who has one can read everything in the backup.
+            </Text>
+          </div>
+          <input
+            ref={input}
+            type="file"
+            aria-label="Backup file"
+            accept=".gz,application/gzip"
+            className="hidden"
+            onChange={({ currentTarget }) => {
+              const file = currentTarget.files?.[0];
+              if (file) upload.mutate(file);
+              // choosing the same file again must upload it again
+              currentTarget.value = "";
+            }}
+          />
+          <Button variant="outline" loading={upload.isPending} disabled={upload.isPending} onClick={() => input.current?.click()}>
+            Upload a backup
+          </Button>
+        </div>
+        {upload.isError && <Alert variant="destructive">{upload.error.message}</Alert>}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function Backups() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title="Backups" description="Copies of what you've watched, kept in case a server loses it." />
       <BackUpNow />
+      <UploadBackup />
       <RecordTable name="Backups" records={useBackups()} columns={columns} empty="No backups yet." loadError="Could not load your backups" />
     </div>
   );
