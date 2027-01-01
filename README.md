@@ -110,6 +110,8 @@ Addresses must be reachable from inside the container, so not `localhost`.
 
 The Backups page saves what each User has watched on a media server: the watched state, last played date, play count and resume position of every Episode in every show library. They are kept when the server is removed from the app. They don't protect against losing the app's own database, so back that up too.
 
+From a Backup, a User can make a Restore Plan: what would bring the same server back to it. Making one only reads the server, and it can't be applied yet.
+
 ## AniList setup
 
 Optional. Without it Users can still link an AniList username and read their Sync Plan, but cannot authorise the app to change their list.

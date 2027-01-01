@@ -1,7 +1,8 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 
-import { type Backup, type MediaSource, deleteBackup, makeBackups, useBackupStatus, useBackups, useMediaSources } from "@/api";
+import { type Backup, type MediaSource, deleteBackup, makeBackups, useBackupStatus, useBackups, useMediaSources, useRestorePlan } from "@/api";
 import { AppLink } from "@/components/AppLink";
 import { MediaSourceKind, kindNames } from "@/components/MediaSourceKind";
 import { type RecordColumn, RecordTable } from "@/components/RecordTable";
@@ -43,7 +44,16 @@ const columns: RecordColumn<Backup>[] = [
   },
   {
     label: "Actions",
-    cell: (b) => <DeleteBackup backup={b} />,
+    cell: (b) => (
+      <div className="flex flex-wrap items-start gap-2">
+        <Button asChild variant="outline" size="sm">
+          <Link to="/backups/restore" search={{ backup: b.id }}>
+            Restore
+          </Link>
+        </Button>
+        <DeleteBackup backup={b} />
+      </div>
+    ),
   },
 ];
 
@@ -179,11 +189,22 @@ function BackUpNow() {
   );
 }
 
+function StoredRestorePlan() {
+  const plan = useRestorePlan().data;
+  if (!plan) return null;
+  return (
+    <Text tone="muted">
+      A restore plan was made <Time value={plan.madeAt} />. <AppLink to="/backups/restore">View the restore plan</AppLink>
+    </Text>
+  );
+}
+
 export function Backups() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title="Backups" description="Copies of what you've watched, kept in case a server loses it." />
       <BackUpNow />
+      <StoredRestorePlan />
       <RecordTable name="Backups" records={useBackups()} columns={columns} empty="No backups yet." loadError="Could not load your backups" />
     </div>
   );

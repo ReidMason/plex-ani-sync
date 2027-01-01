@@ -703,3 +703,85 @@ export async function deleteBackup(id: number): Promise<void> {
   const failure = "Deleting the backup failed";
   await request(`/api/backups/${id}`, { method: "DELETE", failure, explain: explainWith({ not_found: "That backup was already deleted" }, failure) });
 }
+
+export interface RestoreEpisode extends MirrorEpisode {
+  itemId: string;
+  /** From the backup for an addition, and from the server for a removal. */
+  lastPlayedAt?: string;
+}
+
+export interface RestoreShow {
+  title: string;
+  library: string;
+  episodes: RestoreEpisode[];
+}
+
+export interface RestoreSkipped {
+  title: string;
+  library: string;
+  reason: string;
+  episodes: (MirrorEpisode & { watched: boolean })[];
+}
+
+export interface RestorePlan {
+  madeAt: string;
+  /** It may have been deleted since. */
+  backup: Pick<Backup, "id" | "madeAt" | "origin">;
+  mediaSource: {
+    target: MediaSource;
+    /** Whether the backup was made with the account the server is read with now. */
+    account: "same" | "different" | "unknown";
+    additions: RestoreShow[];
+    removals: RestoreShow[];
+    skipped: RestoreSkipped[];
+  };
+}
+
+export function useRestorePlan() {
+  return useQuery({
+    queryKey: ["restore-plan"],
+    queryFn: async (): Promise<RestorePlan | null> => {
+      const res = await fetch("/api/restore/plan");
+      if (res.status === 404) return null;
+      if (!res.ok) throw new Error(`Could not load the restore plan (${res.status})`);
+      return res.json();
+    },
+  });
+}
+
+/** The Restore Plan being made, wherever that was started from, or null. */
+export function useRestoreRun() {
+  return useQuery({
+    queryKey: ["restore-run"],
+    queryFn: (): Promise<{ kind: "plan"; startedAt: string } | null> =>
+      requestJSON("/api/restore/run", { failure: "Could not check whether a restore plan is being made" }),
+    refetchInterval: ({ state }) => (state.data ? runPollMs : false),
+  });
+}
+
+export class RestoreTargetUnavailable extends Error {
+  constructor(readonly unavailable: FailedBackup[]) {
+    super("No plan was made.");
+  }
+}
+
+const restoreErrors: Record<string, string> = {
+  sync_in_progress: runInProgress,
+  not_found: "That backup was deleted. Choose another",
+  backup_unreadable: "That backup can't be read. It is damaged, or the app's encryption key has changed since",
+  backup_not_restorable: "That backup can't be restored to a media server",
+  restore_target_missing: "The server this backup was made of isn't one of your media sources. On Jellyfin, you must also be signed in as the same user",
+};
+
+export function makeRestorePlan(backupId: number): Promise<RestorePlan> {
+  const failure = "Making the plan failed";
+  return requestJSON("/api/restore/plan", {
+    method: "POST",
+    body: { backupId },
+    failure,
+    explain: async (res) => {
+      const body = await res.clone().json().catch(() => ({}));
+      return body.error === "restore_target_unavailable" ? new RestoreTargetUnavailable(body.unavailableMediaSources) : explainWith(restoreErrors, failure)(res);
+    },
+  });
+}
