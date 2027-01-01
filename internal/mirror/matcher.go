@@ -178,23 +178,17 @@ func areOneEpisode(onServer []*heldEpisode) bool {
 	return true
 }
 
-type serverPair struct{ a, b int }
-
-func pairOf(a, b int) serverPair { return serverPair{min(a, b), max(a, b)} }
-
 type matcher struct {
 	files
-	servers             int
-	byID                map[externalID][]*heldEpisode
-	byPosition          map[position][]*heldEpisode
-	alike               map[serverPair]bool
-	numberedDifferently map[serverPair]bool
+	numberings
+	servers    int
+	byID       map[externalID][]*heldEpisode
+	byPosition map[position][]*heldEpisode
 }
 
 func newMatcher(episodes []*heldEpisode, servers int) matcher {
 	m := matcher{
 		files: findFiles(episodes, servers), servers: servers, byID: map[externalID][]*heldEpisode{}, byPosition: map[position][]*heldEpisode{},
-		alike: map[serverPair]bool{}, numberedDifferently: map[serverPair]bool{},
 	}
 	for _, e := range episodes {
 		e.played = e.watched
@@ -205,37 +199,8 @@ func newMatcher(episodes []*heldEpisode, servers int) matcher {
 			m.byPosition[e.at] = append(m.byPosition[e.at], e)
 		}
 	}
-	for _, sharing := range m.byID {
-		for i, a := range sharing {
-			for _, b := range sharing[i+1:] {
-				if a.unnumbered || b.unnumbered || compareIDs(a, b) != sameEpisode {
-					continue
-				}
-				if a.at == b.at {
-					m.alike[pairOf(a.source, b.source)] = true
-				} else {
-					m.numberedDifferently[pairOf(a.source, b.source)] = true
-				}
-			}
-		}
-	}
+	m.numberings = findNumberings(episodes, m.files, m.byID)
 	return m
-}
-
-func (m matcher) isNumberedAlike(a, b int) bool {
-	switch pair := pairOf(a, b); {
-	case m.numberedDifferently[pair]:
-		return false
-	case a == b || m.alike[pair]:
-		return true
-	}
-	// Without IDs to compare, a server could be numbered like either of two others that differ.
-	for other := range m.servers {
-		if m.numberedDifferently[pairOf(a, other)] != m.numberedDifferently[pairOf(b, other)] {
-			return false
-		}
-	}
-	return true
 }
 
 // candidates leaves out what the files show to be another Episode.

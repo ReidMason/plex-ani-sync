@@ -85,18 +85,28 @@ func (c *comparison) compareByMatching(unfound []located) {
 		m.unfound[item.ItemID] = true
 	}
 	var ofCurrent mirror.ServerMatches
-	m.ofSaved, ofCurrent = mirror.Match(c.how.ShowIDs.showsOf(c.saved), c.how.ShowIDs.showsOf(c.current))
+	var numberings []mirror.Numbering
+	m.ofSaved, ofCurrent, numberings = mirror.Match(c.how.ShowIDs.showsOf(c.saved), c.how.ShowIDs.showsOf(c.current))
 	for _, item := range c.current {
 		if episodes := ofCurrent[item.ItemID]; m.isFree(item.ItemID) && m.holdUnfound(episodes) {
 			m.compare(item, episodes)
 		}
 	}
+	m.reportNumberings(numberings, unfound)
 	shows := map[int64]bool{}
 	for _, item := range c.current {
 		shows[c.how.ShowIDs.of(item.show).TVDB] = true
 	}
 	for _, item := range unfound {
 		m.explain(item, shows)
+	}
+}
+
+func (m matches) reportNumberings(numberings []mirror.Numbering, unfound []located) {
+	for _, n := range numberings {
+		if slices.ContainsFunc(unfound, func(item located) bool { return m.how.ShowIDs.of(item.show).TVDB == n.TVDBID }) {
+			m.report.Numberings = append(m.report.Numberings, n)
+		}
 	}
 }
 

@@ -246,7 +246,7 @@ func TestMatchingAWholeShowByItsFiles(t *testing.T) {
 		"an episode with the number of two different ones is not guessed": {
 			servers: [][]media.Season{
 				{episode("a1", "1x1", watched, f)},
-				{episode("b1", "1x2", unwatched, f), episode("b2", "1x1", unwatched, g)},
+				{episode("b1", "1x?", unwatched, f), episode("b2", "1x1", unwatched, g)},
 				{episode("c", "1x1", unwatched, h)},
 			},
 			proposed: []string{"b1"},

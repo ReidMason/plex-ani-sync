@@ -1,6 +1,7 @@
 package syncing
 
 import (
+	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
@@ -31,6 +32,13 @@ func logMatching(logger *slog.Logger, report mirror.Report) {
 	}
 	for _, f := range report.WholeFiles {
 		logger.Debug("file compared as a whole", append(describeEpisode(f.ReportedEpisode), slog.Group("stopped_by", describeStopping(f.StoppedBy)...))...)
+	}
+	for _, n := range report.Numberings {
+		about := []any{"show", n.ShowTitle, "tvdb_id", n.TVDBID}
+		if n.MediaSourceIDs != [2]int64{} {
+			about = append(about, "between", fmt.Sprintf("%d,%d", n.MediaSourceIDs[0], n.MediaSourceIDs[1]))
+		}
+		logger.Debug("show numbering compared", append(about, "alike", n.IsAlike, "files_alike", n.Alike.Files, "ids_alike", n.Alike.IDs, "files_different", n.Different.Files, "ids_different", n.Different.IDs)...)
 	}
 	for _, s := range report.SkippedShows {
 		logger.Debug("show skipped", "show", s.Title, "media_source_id", s.MediaSourceID, "reason", s.Reason)

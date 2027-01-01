@@ -257,6 +257,7 @@ func (p *pooledShow) episodes() []*heldEpisode {
 
 func (p *pooledShow) compare(pool []Source) ([]SourceChanges, []Skipped) {
 	p.matcher = newMatcher(p.episodes(), len(pool))
+	p.reportNumbering(pool)
 	p.sharingFile = groupByFile(p.items, pool)
 	outdated := slices.DeleteFunc(slices.Clone(p.items), p.isUpToDate)
 	// An Episode about to be marked can link servers that share no provider with each other.

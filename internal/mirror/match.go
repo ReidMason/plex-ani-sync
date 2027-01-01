@@ -1,6 +1,7 @@
 package mirror
 
 import (
+	"maps"
 	"slices"
 	"strings"
 )
@@ -36,8 +37,11 @@ type EpisodeMatch struct {
 type ServerMatches map[string][]EpisodeMatch
 
 // Match finds the Episodes two servers both hold by the same rules as a Mirror, whether or not they are Watched. Shows without a TVDB ID are left out.
-func Match(a, b []Show) (ofA, ofB ServerMatches) {
-	return matchOnto(b, a), matchOnto(a, b)
+// The numberings are of each Show on both servers.
+func Match(a, b []Show) (ofA, ofB ServerMatches, numberings []Numbering) {
+	ofA, numberings = matchOnto(b, a)
+	ofB, _ = matchOnto(a, b)
+	return ofA, ofB, numberings
 }
 
 const (
@@ -46,7 +50,7 @@ const (
 	matchedServers
 )
 
-func matchOnto(others, own []Show) ServerMatches {
+func matchOnto(others, own []Show) (out ServerMatches, numberings []Numbering) {
 	pooled := map[int64]*pooledShow{}
 	for source, shows := range [matchedServers][]Show{otherServer: others, ownServer: own} {
 		for _, s := range shows {
@@ -59,11 +63,15 @@ func matchOnto(others, own []Show) ServerMatches {
 			pooled[s.TVDBID].add(source, s)
 		}
 	}
-	out := ServerMatches{}
-	for _, p := range pooled {
+	out = ServerMatches{}
+	for _, tvdbID := range slices.Sorted(maps.Keys(pooled)) {
+		p := pooled[tvdbID]
 		p.matchOwn(out)
+		if p.isHeldOn(otherServer) && p.isHeldOn(ownServer) {
+			numberings = append(numberings, p.numberingOf(otherServer, ownServer, [2]int64{}))
+		}
 	}
-	return out
+	return out, numberings
 }
 
 // matchOwn judges as if everything on the other server was Watched and nothing on its own, so that a Mirror would propose whatever matches.

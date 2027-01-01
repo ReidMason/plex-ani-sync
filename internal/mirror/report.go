@@ -47,6 +47,7 @@ type Report struct {
 	Skipped      []SkippedEpisode
 	SkippedShows []SkippedShow
 	WholeFiles   []WholeFile
+	Numberings   []Numbering
 }
 
 // ReportedEpisode is on the Media Source it would be marked on, which a Restore leaves out.
@@ -97,6 +98,7 @@ func (r *Report) add(other Report) {
 	r.Matched = append(r.Matched, other.Matched...)
 	r.Skipped = append(r.Skipped, other.Skipped...)
 	r.WholeFiles = append(r.WholeFiles, other.WholeFiles...)
+	r.Numberings = append(r.Numberings, other.Numberings...)
 }
 
 // reportWholeFile leaves out a file of which nothing is Watched.
@@ -140,8 +142,7 @@ func (p *pooledShow) reportMatched(pool []Source, i *item) {
 func (p *pooledShow) reportSkipped(pool []Source, i *item, reason string) {
 	skipped := SkippedEpisode{ReportedEpisode: p.reported(pool, i, i.ref()), Reason: reason}
 	for other := range pool {
-		isHeldThere := slices.ContainsFunc(p.items, func(held *item) bool { return held.source == other })
-		if other != i.source && isHeldThere {
+		if other != i.source && p.isHeldOn(other) {
 			skipped.Files = append(skipped.Files, FileNote{MediaSourceID: pool[other].MediaSource.ID, Note: p.matcher.noteOn(other, i.holds[0])})
 		}
 	}
