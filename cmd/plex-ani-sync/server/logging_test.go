@@ -33,6 +33,14 @@ func withCapturedLogs() (appOption, *logBuffer) {
 	}), logs
 }
 
+func (l *logBuffer) assertOneFailedBackup(t *testing.T) {
+	t.Helper()
+	out := l.String()
+	if got := strings.Count(out, "could not be backed up") + strings.Count(out, "could not be read to restore to"); got != 1 {
+		t.Errorf("the failure was logged %d times, want once:\n%s", got, out)
+	}
+}
+
 func applyItems(n int) []applyItem {
 	items := make([]applyItem, n)
 	for i := range items {

@@ -508,7 +508,8 @@ func TestNothingIsRestoredToAniListUnlessItIsBackedUpFirst(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			p, b, made := backedUpList(t)
+			captured, logs := withCapturedLogs()
+			p, b, made := backedUpList(t, captured)
 			p.anilist.SetUserList("alice_anime", anilisttest.ListEntry{MediaID: 30, Status: "PLANNING"}, addedSince(p, 40))
 			plan := b.mustPlanAniList(made)
 			c.fail(p, b)
@@ -523,6 +524,12 @@ func TestNothingIsRestoredToAniListUnlessItIsBackedUpFirst(t *testing.T) {
 			}
 			if stored := readJSON[aniListPlan](b, "/api/restore/plan"); !reflect.DeepEqual(stored, plan) {
 				t.Errorf("the plan became %+v", stored)
+			}
+			if c.reason != "" {
+				logs.assertOneFailedBackup(t)
+				if failed := b.backupStatus().Trackers; len(failed) != 1 || failed[0].Reason != c.reason {
+					t.Errorf("backups page shows %+v", failed)
+				}
 			}
 		})
 	}
