@@ -82,7 +82,7 @@ const addServerErrors: Record<string, string> = {
 };
 
 const jellyfinErrors: Record<string, string> = {
-  not_found: "That server is no longer one of your media sources. Reload the page",
+  not_found: "That server or AniList account is no longer linked. Reload the page",
   invalid_url: "Enter an http or https address, such as 192.168.1.5:8096",
   unreachable: "Could not reach that server. Check the address and that Jellyfin is running",
   not_jellyfin_server: "That address answered, but not as a Jellyfin server. If it redirects, enter the address it leads to",
@@ -661,8 +661,10 @@ export interface Backup {
   id: number;
   madeAt: string;
   trigger: "manual" | "daily" | "before_restore" | "uploaded";
-  origin: { kind: MediaSource["kind"]; address: string };
+  origin: { kind: MediaSource["kind"] | "anilist"; address: string };
   items: number;
+  /** Absent for a whole one. */
+  incompleteReason?: string;
 }
 
 interface FailedBackup extends MediaSourceStatus {
@@ -670,8 +672,9 @@ interface FailedBackup extends MediaSourceStatus {
 }
 
 interface BackupStatus {
-  run: { startedAt: string; mediaSourceId?: number } | null;
+  run: { startedAt: string; mediaSourceId?: number; tracker?: string } | null;
   unavailableMediaSources: FailedBackup[];
+  failedTrackers: { kind: string; username: string; reason: string }[];
 }
 
 export function useBackups() {
@@ -681,7 +684,7 @@ export function useBackups() {
   });
 }
 
-/** The run making Backups, wherever it was started from, and why each Media Source's last one failed. */
+/** The run making Backups, wherever it was started from, and why the last one of each Media Source and Tracker failed. */
 export function useBackupStatus() {
   return useQuery({
     queryKey: ["backup-status"],
@@ -692,14 +695,14 @@ export function useBackupStatus() {
 
 const backupErrors: Record<string, string> = {
   sync_in_progress: runInProgress,
-  no_media_sources: "Add a media source first",
+  no_media_sources: "Add a server or link AniList first",
   not_found: "That server is no longer one of your media sources. Reload the page",
 };
 
-/** Backs up every Media Source without an ID. */
-export async function makeBackups(mediaSourceId?: number): Promise<void> {
+/** Backs up everything without a target. */
+export async function makeBackups(target: { mediaSourceId?: number; tracker?: "anilist" } = {}): Promise<void> {
   const failure = "Backing up failed";
-  await request("/api/backups", { method: "POST", body: { mediaSourceId }, failure, explain: explainWith(backupErrors, failure) });
+  await request("/api/backups", { method: "POST", body: target, failure, explain: explainWith(backupErrors, failure) });
 }
 
 const uploadErrors: Record<string, string> = {

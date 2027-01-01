@@ -16,6 +16,9 @@ const backup = (id: number, { url, kind }: typeof plex, items: number, trigger =
   items,
 });
 
+const linked = { username: "alice_anime", authorised: true, authorisationAvailable: true, previousUsername: null };
+const aniListBackup = { ...backup(3, plex, 412), origin: { kind: "anilist", address: "alice_anime" } };
+
 const openBackups = (routes: FakeRoutes = {}) => renderApp({ "GET /api/media-sources": [plex, jellyfin], ...routes }, "/backups");
 
 const rows = async () => within(await screen.findByRole("table", { name: "Backups" })).getAllByRole("row").slice(1);
@@ -58,7 +61,7 @@ describe("Backups page", () => {
         new Promise((resolve) => {
           finish = () => {
             made = true;
-            resolve({ backups: [backup(1, jellyfin, 7)], unavailableMediaSources: [] });
+            resolve({ backups: [backup(1, jellyfin, 7)], unavailableMediaSources: [], failedTrackers: [] });
           };
         }),
     });
@@ -82,6 +85,7 @@ describe("Backups page", () => {
           { ...plex, reason: "It could not be reached" },
           { ...jellyfin, needsSignIn: true, reason: "Its sign-in no longer works" },
         ],
+        failedTrackers: [],
       },
     });
 
@@ -107,8 +111,8 @@ describe("Backups page", () => {
       "GET /api/backups": () => (ended ? [backup(1, plex, 7)] : []),
       "GET /api/backups/status": () =>
         ended
-          ? { run: null, unavailableMediaSources: [{ ...jellyfin, reason: "It could not be reached" }] }
-          : { run: { startedAt }, unavailableMediaSources: [] },
+          ? { run: null, unavailableMediaSources: [{ ...jellyfin, reason: "It could not be reached" }], failedTrackers: [] }
+          : { run: { startedAt }, unavailableMediaSources: [], failedTrackers: [] },
     });
 
     expect(await screen.findByText(/Backing up\./)).toBeVisible();
@@ -213,5 +217,66 @@ describe("Backups page", () => {
     expect(await screen.findByText("7 episodes")).toBeVisible();
     expect(screen.getByRole("link", { name: "Add a server" })).toHaveAttribute("href", "/media-sources/add");
     await waitFor(() => expect(screen.queryByRole("button", { name: /^Back up/ })).not.toBeInTheDocument());
+  });
+
+  it("lists AniList's backups by their entries, and says why one is incomplete", async () => {
+    const incompleteReason = "AniList wasn't authorised, so only what is public was saved";
+    await openBackups({ "GET /api/backups": [{ ...aniListBackup, incompleteReason }, { ...aniListBackup, id: 2, items: 1 }] });
+    await screen.findByText("412 entries");
+
+    const [incomplete, whole] = await rows();
+    for (const text of ["AniList", "alice_anime", "412 entries", "Incomplete", incompleteReason]) expect(incomplete).toHaveTextContent(text);
+    expect(whole).toHaveTextContent("1 entry");
+    expect(whole).not.toHaveTextContent("Incomplete");
+  });
+
+  it("backs up AniList alone", async () => {
+    const { api, user } = await openBackups({
+      "GET /api/trackers/anilist": linked,
+      "POST /api/backups": { backups: [aniListBackup], unavailableMediaSources: [], failedTrackers: [] },
+    });
+
+    await user.click(await screen.findByRole("button", { name: "Back up AniList" }));
+
+    await waitFor(() => expect(api.requestsTo("POST", "/api/backups")).toHaveLength(1));
+    expect(await api.requestsTo("POST", "/api/backups")[0].json()).toEqual({ tracker: "anilist" });
+  });
+
+  it("shows why AniList couldn't be backed up, next to it", async () => {
+    await openBackups({
+      "GET /api/trackers/anilist": linked,
+      "GET /api/backups/status": {
+        run: null,
+        unavailableMediaSources: [],
+        failedTrackers: [{ kind: "anilist", username: "alice_anime", reason: "Its list is private" }],
+      },
+    });
+
+    expect((await screen.findByText(/Its list is private/)).closest("li")).toHaveTextContent("alice_anime");
+  });
+
+  it("warns before backing up AniList that an unauthorised one will be incomplete", async () => {
+    await openBackups({ "GET /api/trackers/anilist": { ...linked, authorised: false } });
+
+    const row = (await screen.findByRole("button", { name: "Back up AniList" })).closest("li")!;
+    expect(row).toHaveTextContent("only what is public");
+    expect(within(row).getByRole("link", { name: "Authorise AniList" })).toHaveAttribute("href", "/settings");
+  });
+
+  it("can back up AniList without any servers", async () => {
+    await openBackups({ "GET /api/media-sources": [], "GET /api/trackers/anilist": linked });
+
+    expect(await screen.findByRole("button", { name: "Back up AniList" })).toBeEnabled();
+    expect(screen.queryByText(/nothing to back up/)).not.toBeInTheDocument();
+  });
+
+  it("names the list when deleting its backup", async () => {
+    const { user } = await openBackups({ "GET /api/backups": [aniListBackup] });
+
+    await user.click(await screen.findByRole("button", { name: /^Delete/ }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("alice_anime");
+    expect(dialog).toHaveTextContent("The list itself stays as it is");
   });
 });

@@ -1,14 +1,14 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 
-import { type Backup, type MediaSource, backupFileURL, deleteBackup, makeBackups, uploadBackup, useBackupStatus, useBackups, useMediaSources } from "@/api";
+import { type Backup, backupFileURL, deleteBackup, makeBackups, uploadBackup, useAniListStatus, useBackupStatus, useBackups, useMediaSources } from "@/api";
 import { AppLink } from "@/components/AppLink";
 import { MediaSourceKind, kindNames } from "@/components/MediaSourceKind";
 import { type RecordColumn, RecordTable } from "@/components/RecordTable";
 import { Time } from "@/components/Time";
 import { countOf } from "@/format";
 import { refreshSignIn } from "@/refresh";
-import { Alert, Button, Card, CardContent, ConfirmDialog, DialogTrigger, Heading, PageHeader, Text } from "@reidmason/ui";
+import { Alert, Badge, Button, Card, CardContent, ConfirmDialog, DialogTrigger, Heading, PageHeader, Text } from "@reidmason/ui";
 
 const triggers: Record<Backup["trigger"], string> = {
   manual: "By hand",
@@ -27,7 +27,7 @@ const columns: RecordColumn<Backup>[] = [
   {
     label: "Backup of",
     compare: (a, b) => a.origin.address.localeCompare(b.origin.address),
-    cell: ({ origin }) => <Server kind={origin.kind} url={origin.address} />,
+    cell: ({ origin }) => <Origin {...origin} />,
   },
   {
     label: "Made",
@@ -38,8 +38,7 @@ const columns: RecordColumn<Backup>[] = [
   {
     label: "Holds",
     compare: (a, b) => a.items - b.items,
-    cell: (b) => countOf(b.items, "episode"),
-    className: "whitespace-nowrap",
+    cell: (b) => <Holds backup={b} />,
   },
   {
     label: "Actions",
@@ -56,16 +55,33 @@ const columns: RecordColumn<Backup>[] = [
   },
 ];
 
-function Server({ kind, url }: Pick<MediaSource, "kind" | "url">) {
+function Origin({ kind, address }: Backup["origin"]) {
   return (
     <div className="flex min-w-0 flex-col items-start gap-1">
       <MediaSourceKind kind={kind} />
-      <span className="min-w-48 font-mono text-sm break-all">{url}</span>
+      <span className="min-w-48 font-mono text-sm break-all">{address}</span>
+    </div>
+  );
+}
+
+function Holds({ backup: { items, origin, incompleteReason } }: { backup: Backup }) {
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <span className="whitespace-nowrap">{origin.kind === "anilist" ? countOf(items, "entry", "entries") : countOf(items, "episode")}</span>
+      {incompleteReason && (
+        <>
+          <Badge variant="warning">Incomplete</Badge>
+          <Text as="span" size="sm" tone="muted" className="min-w-48 whitespace-normal">
+            {incompleteReason}
+          </Text>
+        </>
+      )}
     </div>
   );
 }
 
 function DeleteBackup({ backup }: { backup: Backup }) {
+  const ofAniList = backup.origin.kind === "anilist";
   const queryClient = useQueryClient();
   const remove = useMutation({
     mutationFn: () => deleteBackup(backup.id),
@@ -79,8 +95,8 @@ function DeleteBackup({ backup }: { backup: Backup }) {
         title="Delete this backup?"
         description={
           <>
-            The backup of {kindNames[backup.origin.kind]} at <span className="font-mono break-all">{backup.origin.address}</span> made on{" "}
-            {new Date(backup.madeAt).toLocaleString()} will be lost for good. The server itself stays as it is.
+            The backup of {kindNames[backup.origin.kind]} {ofAniList ? "for" : "at"} <span className="font-mono break-all">{backup.origin.address}</span> made on{" "}
+            {new Date(backup.madeAt).toLocaleString()} will be lost for good. The {ofAniList ? "list" : "server"} itself stays as it is.
           </>
         }
         confirmLabel="Delete backup"
@@ -116,9 +132,41 @@ function useRefreshWhenRunEnds(running: boolean | undefined) {
   }, [running, queryClient]);
 }
 
+interface BackUpOneProps {
+  origin: Backup["origin"];
+  name: string;
+  disabled: boolean;
+  onBackUp: () => void;
+  failure?: string;
+  fix?: ReactNode;
+  children?: ReactNode;
+}
+
+function BackUpOne({ origin, name, disabled, onBackUp, failure, fix, children }: BackUpOneProps) {
+  return (
+    <li className="flex flex-col gap-2 py-3 last:pb-0">
+      <div className="flex items-center justify-between gap-4">
+        <Origin {...origin} />
+        <Button variant="outline" size="sm" aria-label={`Back up ${name}`} disabled={disabled} onClick={onBackUp}>
+          Back up
+        </Button>
+      </div>
+      {children}
+      {failure && (
+        <Alert variant="warning">
+          <span>
+            The last backup was not made. {failure}. {fix}
+          </span>
+        </Alert>
+      )}
+    </li>
+  );
+}
+
 function BackUpNow() {
   const queryClient = useQueryClient();
   const sources = useMediaSources(true).data ?? [];
+  const aniList = useAniListStatus().data;
   const status = useBackupStatus();
   const make = useMutation({
     mutationFn: makeBackups,
@@ -131,11 +179,12 @@ function BackUpNow() {
   const running = make.isPending || !!status.data?.run;
   const disabled = running || status.isPending;
   const failures = running ? [] : (status.data?.unavailableMediaSources ?? []);
+  const aniListFailure = running ? undefined : status.data?.failedTrackers.find((f) => f.kind === "anilist");
 
-  if (sources.length === 0) {
+  if (sources.length === 0 && !aniList?.username) {
     return (
       <Text tone="muted">
-        There is nothing to back up. <AppLink to="/media-sources/add">Add a server</AppLink>
+        There is nothing to back up. <AppLink to="/media-sources/add">Add a server</AppLink> or <AppLink to="/settings">link AniList</AppLink>
       </Text>
     );
   }
@@ -147,9 +196,9 @@ function BackUpNow() {
             <Heading level={2} size={3}>
               Back up now
             </Heading>
-            <Text tone="muted">Saves what is watched in every show library. Backing up only reads your servers.</Text>
+            <Text tone="muted">Saves what is watched in every show library, and your AniList anime list. Backing up only reads them.</Text>
           </div>
-          <Button disabled={disabled} loading={running} onClick={() => make.mutate(undefined)}>
+          <Button disabled={disabled} loading={running} onClick={() => make.mutate({})}>
             Back up all
           </Button>
         </div>
@@ -164,24 +213,32 @@ function BackUpNow() {
           {sources.map((source) => {
             const failed = failures.find((f) => f.id === source.id);
             return (
-              <li key={source.id} className="flex flex-col gap-2 py-3 last:pb-0">
-                <div className="flex items-center justify-between gap-4">
-                  <Server kind={source.kind} url={source.url} />
-                  <Button variant="outline" size="sm" aria-label={`Back up ${source.url}`} disabled={disabled} onClick={() => make.mutate(source.id)}>
-                    Back up
-                  </Button>
-                </div>
-                {failed && (
-                  <Alert variant="warning">
-                    <span>
-                      The last backup was not made. {failed.reason}.{" "}
-                      {failed.needsSignIn && source.needsSignIn && <AppLink to="/media-sources">Sign in again</AppLink>}
-                    </span>
-                  </Alert>
-                )}
-              </li>
+              <BackUpOne
+                key={source.id}
+                origin={{ kind: source.kind, address: source.url }}
+                name={source.url}
+                disabled={disabled}
+                onBackUp={() => make.mutate({ mediaSourceId: source.id })}
+                failure={failed?.reason}
+                fix={failed?.needsSignIn && source.needsSignIn && <AppLink to="/media-sources">Sign in again</AppLink>}
+              />
             );
           })}
+          {aniList?.username && (
+            <BackUpOne
+              origin={{ kind: "anilist", address: aniList.username }}
+              name="AniList"
+              disabled={disabled}
+              onBackUp={() => make.mutate({ tracker: "anilist" })}
+              failure={aniListFailure?.reason}
+            >
+              {!aniList.authorised && (
+                <Text size="sm" tone="muted">
+                  Not authorised, so only what is public will be saved. <AppLink to="/settings">Authorise AniList</AppLink>
+                </Text>
+              )}
+            </BackUpOne>
+          )}
         </ul>
       </CardContent>
     </Card>
@@ -235,7 +292,7 @@ function UploadBackup() {
 export function Backups() {
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title="Backups" description="Copies of what you've watched, kept in case a server loses it." />
+      <PageHeader title="Backups" description="Copies of what you've watched and of your AniList list, kept in case either is lost." />
       <BackUpNow />
       <UploadBackup />
       <RecordTable name="Backups" records={useBackups()} columns={columns} empty="No backups yet." loadError="Could not load your backups" />

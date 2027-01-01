@@ -21,7 +21,8 @@ const defaultRoutes: FakeRoutes = {
   "GET /api/media-sources": [fakeMediaSource],
   "GET /api/mirror/run": null,
   "GET /api/backups": [],
-  "GET /api/backups/status": { run: null, unavailableMediaSources: [] },
+  "GET /api/backups/status": { run: null, unavailableMediaSources: [], failedTrackers: [] },
+  "GET /api/trackers/anilist": { username: null, authorised: false, authorisationAvailable: true, previousUsername: null },
 };
 
 export interface FakeApi {
