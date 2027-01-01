@@ -49,9 +49,11 @@ type episode struct {
 	ViewCount            int    `json:"viewCount,omitempty"`
 	LastViewedAt         int64  `json:"lastViewedAt,omitempty"`
 	ViewOffset           int64  `json:"viewOffset,omitempty"`
+	AddedAt              int64  `json:"addedAt,omitempty"`
 	PlexGUID             string `json:"guid"`
 	Guid                 []guid `json:"Guid,omitempty"`
 	Media                []file `json:"Media"`
+	missing              bool
 }
 
 type guid struct {
@@ -158,7 +160,7 @@ func (s *Server) AddEpisode(libraryKey string, e Episode) {
 	out := episode{
 		RatingKey: key, GrandparentRatingKey: "show-" + e.Show, GrandparentTitle: e.Show, ParentIndex: e.Season,
 		Title: e.Title, ViewCount: e.ViewCount, LastViewedAt: e.LastViewedAt, ViewOffset: e.ViewOffset, PlexGUID: "plex://episode/" + key,
-		Media: []file{{Part: []part{{File: cmp.Or(e.File, s.DefaultFile(key))}}}},
+		AddedAt: defaultAddedAt, Media: []file{{Part: []part{{File: cmp.Or(e.File, s.DefaultFile(key))}}}},
 	}
 	if e.WithoutFile {
 		out.Media = nil
@@ -215,7 +217,7 @@ func (s *Server) allLeaves(w http.ResponseWriter, r *http.Request) {
 	key := r.PathValue("key")
 	known := slices.ContainsFunc(s.libraries, func(l library) bool { return l.Key == key })
 	failing := s.failing[key]
-	all := append([]episode{}, s.episodes[key]...)
+	all := slices.DeleteFunc(slices.Clone(s.episodes[key]), func(e episode) bool { return e.missing })
 	s.mu.Unlock()
 	if r.URL.Query().Get("includeGuids") != "1" {
 		for i := range all {

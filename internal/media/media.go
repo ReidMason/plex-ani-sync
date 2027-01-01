@@ -33,6 +33,8 @@ type Copy struct {
 	Watched     bool
 	// LastWatchedAt is only set when Watched.
 	LastWatchedAt *time.Time
+	// AddedAt is when the server says it was added, or nil when it doesn't. ShowsWithFiles always asks for it.
+	AddedAt *time.Time
 	// Mirrored means its play came from a Mirror or a Restore, and LastWatchedAt was corrected.
 	Mirrored bool
 	// Details are only given by DetailedShows.
@@ -83,6 +85,8 @@ type Show struct {
 	Title       string
 	ExternalIDs ExternalIDs
 	Seasons     []Season
+	// LibraryKey is only set for a Mirror.
+	LibraryKey string
 }
 
 // Source reads libraries and watch history from one kind of media server.
@@ -91,7 +95,7 @@ type Source interface {
 	Libraries(ctx context.Context, c Connection) ([]Library, error)
 	// Shows includes specials.
 	Shows(ctx context.Context, c Connection, libraryKey string) ([]Show, error)
-	// ShowsWithFiles is Shows with the Files of every Copy.
+	// ShowsWithFiles is Shows with the Files and AddedAt of every Copy.
 	ShowsWithFiles(ctx context.Context, c Connection, libraryKey string) ([]Show, error)
 	// DetailedShows is Shows with the Details of every Copy, and fails if the Library keeps changing while it is read.
 	DetailedShows(ctx context.Context, c Connection, libraryKey string) ([]Show, error)

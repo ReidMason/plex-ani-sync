@@ -41,6 +41,9 @@ type Episode struct {
 	WithoutPath bool
 	// OtherVersions has the paths of any further versions of the file.
 	OtherVersions []string
+
+	addedAt                 time.Time
+	withoutAddedAt, missing bool
 }
 
 // AddLibrary adds a library of the given Jellyfin collection type, such as "tvshows" or "movies". An empty type is left out, as for mixed content.
@@ -219,7 +222,7 @@ func fieldsOf(q url.Values) []string { return strings.Split(q.Get("fields"), ","
 // Jellyfin only returns these when fields has them.
 func keepRequested(items []map[string]any, fields []string) {
 	for _, item := range items {
-		for _, name := range []string{"Path", "MediaSources", "MediaSourceCount"} {
+		for _, name := range []string{"Path", "DateCreated", "MediaSources", "MediaSourceCount"} {
 			if !slices.Contains(fields, name) {
 				delete(item, name)
 			}
@@ -277,7 +280,7 @@ func (l *library) seriesItems() []map[string]any {
 func (s *Server) episodeItems(l *library, username string, withoutVirtual bool) []map[string]any {
 	var items []map[string]any
 	for i, e := range l.episodes {
-		if e.Virtual && withoutVirtual {
+		if e.missing || e.Virtual && withoutVirtual {
 			continue
 		}
 		item := map[string]any{
@@ -287,6 +290,9 @@ func (s *Server) episodeItems(l *library, username string, withoutVirtual bool) 
 		}
 		if e.ProviderIDs == nil {
 			item["ProviderIds"] = map[string]string{}
+		}
+		if !e.withoutAddedAt {
+			item["DateCreated"] = cmp.Or(e.addedAt, defaultAddedAt).UTC().Format("2006-01-02T15:04:05.0000000Z")
 		}
 		if !e.WithoutPath {
 			path := cmp.Or(e.Path, s.DefaultPath(l.itemID(i)))
