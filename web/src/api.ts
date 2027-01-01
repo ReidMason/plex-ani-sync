@@ -670,12 +670,13 @@ export interface Backup {
 
 interface FailedBackup extends MediaSourceStatus {
   reason: string;
+  failedAt?: string;
 }
 
 interface BackupStatus {
   run: { startedAt: string; mediaSourceId?: number; tracker?: string } | null;
   unavailableMediaSources: FailedBackup[];
-  failedTrackers: { kind: string; username: string; reason: string }[];
+  failedTrackers: { kind: string; username: string; reason: string; failedAt?: string }[];
 }
 
 export function useBackups() {
@@ -692,6 +693,22 @@ export function useBackupStatus() {
     queryFn: (): Promise<BackupStatus> => requestJSON("/api/backups/status", { failure: "Could not check whether a backup is running" }),
     refetchInterval: ({ state }) => (state.data?.run ? runPollMs : false),
   });
+}
+
+interface DailyBackups {
+  enabled: boolean;
+  timezone: string;
+}
+
+export function useDailyBackups() {
+  return useQuery({
+    queryKey: ["daily-backups"],
+    queryFn: (): Promise<DailyBackups> => requestJSON("/api/backups/daily", { failure: "Could not check whether daily backups are on" }),
+  });
+}
+
+export async function setDailyBackups(enabled: boolean): Promise<void> {
+  await request("/api/backups/daily", { method: "PUT", body: { enabled }, failure: "Saving failed" });
 }
 
 const backupErrors: Record<string, string> = {
@@ -757,8 +774,10 @@ export interface RestorePlan {
   backup: Pick<Backup, "id" | "madeAt" | "origin">;
   mediaSource: {
     target: MediaSource;
-    /** Whether the backup was made with the account the server is read with now. */
-    account: "same" | "different" | "unknown";
+    /** Whether the backup was made of the target, at any address. */
+    sameServer: boolean;
+    /** Whether the backup was made with the account the server is read with now. "separate" when the two servers have no accounts in common to compare. */
+    account: "same" | "different" | "unknown" | "separate";
     additions: RestoreShow[];
     removals: RestoreShow[];
     skipped: RestoreSkipped[];
@@ -801,7 +820,7 @@ const restoreErrors: Record<string, string> = {
   not_found: "That backup was deleted. Choose another",
   backup_unreadable: "That backup can't be read. It is damaged, or the app's encryption key has changed since",
   backup_not_restorable: "That backup can't be restored to a media server",
-  restore_target_missing: "The server this backup was made of isn't one of your media sources. On Jellyfin, you must also be signed in as the same user",
+  restore_target_missing: "The server this backup was made of isn't one of your media sources. On Jellyfin, you must also be signed in as the same user. Choose one of your servers to restore to instead",
 };
 
 const explainRestore = (errors: Record<string, string>, targetUnavailable: string, failure: string) => async (res: Response) => {
@@ -809,9 +828,10 @@ const explainRestore = (errors: Record<string, string>, targetUnavailable: strin
   return body.error === "restore_target_unavailable" ? new RestoreTargetUnavailable(targetUnavailable, body.unavailableMediaSources) : explainWith(errors, failure)(res);
 };
 
-export function makeRestorePlan(backupId: number): Promise<RestorePlan> {
+/** Restores to the server the backup was made of without a mediaSourceId. */
+export function makeRestorePlan(request: { backupId: number; mediaSourceId?: number }): Promise<RestorePlan> {
   const failure = "Making the plan failed";
-  return requestJSON("/api/restore/plan", { method: "POST", body: { backupId }, failure, explain: explainRestore(restoreErrors, "No plan was made.", failure) });
+  return requestJSON("/api/restore/plan", { method: "POST", body: request, failure, explain: explainRestore(restoreErrors, "No plan was made.", failure) });
 }
 
 /** Names the plan the User saw, as the same episode can be in another one too. */

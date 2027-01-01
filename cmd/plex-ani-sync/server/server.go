@@ -44,6 +44,7 @@ type Config struct {
 	AniListListTTL         time.Duration
 	Clock                  Clock
 	UsernameTTL            time.Duration
+	DailyBackupLimit       time.Duration
 }
 
 // ExternalURLs locate the external services the app calls; all are required.
@@ -162,6 +163,7 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 		AniListPollInterval:    cfg.AniListPollInterval,
 		ShowsTTL:               cfg.ShowsTTL,
 		AniListListTTL:         cfg.AniListListTTL,
+		DailyBackupLimit:       cfg.DailyBackupLimit,
 	})
 	if err != nil {
 		return nil, nil, err

@@ -1,11 +1,9 @@
 package syncing
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"sync"
 	"time"
 
@@ -21,6 +19,7 @@ type backupTrigger string
 
 const (
 	backupManual        backupTrigger = "manual"
+	backupDaily         backupTrigger = "daily"
 	backupBeforeRestore backupTrigger = "before_restore"
 )
 
@@ -51,7 +50,9 @@ func backupOf(b store.Backup) Backup {
 
 type failedBackupJSON struct {
 	unavailableJSON
-	Reason string `json:"reason"`
+	Reason   string    `json:"reason"`
+	FailedAt time.Time `json:"failedAt,omitzero"`
+	failure  backupFailure
 }
 
 // BackupTarget is the one Media Source or Tracker, named by its kind, to back up; without either it is all of them.
@@ -67,7 +68,7 @@ type BackupsMade struct {
 	FailedTrackers []failedTrackerJSON `json:"failedTrackers"`
 }
 
-// BackupStatus has no Run when none are being made. Unavailable and FailedTrackers have each one whose last attempt failed since the app started.
+// BackupStatus has no Run when none are being made. Unavailable and FailedTrackers have each one whose last attempt failed.
 type BackupStatus struct {
 	Run            *BackupRun          `json:"run"`
 	Unavailable    []failedBackupJSON  `json:"unavailableMediaSources"`
@@ -97,15 +98,8 @@ func (sy *syncer) DeleteBackup(ctx context.Context, userID, id int64) (deleted b
 }
 
 func (sy *syncer) BackupStatus(ctx context.Context, userID int64) (BackupStatus, error) {
-	sources, err := sy.db.ListMediaSources(ctx, userID)
-	if err != nil {
-		return BackupStatus{}, err
-	}
-	username, err := sy.trackers.Username(ctx, userID)
-	if err != nil {
-		return BackupStatus{}, err
-	}
-	return BackupStatus{Run: sy.coordinator.reported(userID).backup, Unavailable: sy.failedBackups.of(sources), FailedTrackers: sy.failedBackups.ofTracker(userID, username)}, nil
+	sources, trackers, err := sy.lastFailures(ctx, userID)
+	return BackupStatus{Run: sy.coordinator.reported(userID).backup, Unavailable: sources, FailedTrackers: trackers}, err
 }
 
 // MakeBackups backs up what target says. Each Backup succeeds or fails on its own. It returns store.ErrNotFound when target is not the user's, ErrNoMediaSources, or ErrSyncInProgress while another run is active.
@@ -156,11 +150,12 @@ func (sy *syncer) originsToBackUp(ctx context.Context, userID int64, target Back
 // backUp needs the caller to hold the User's run.
 func (sy *syncer) backUp(ctx context.Context, userID int64, origins backupOrigins, trigger backupTrigger, madeAt time.Time) (BackupsMade, error) {
 	var ofAniList *Backup
+	var aniListFailed *failedTrackerJSON
 	var aniListErr error
 	var aniListDone sync.WaitGroup
 	if origins.aniListUsername != nil {
 		aniListDone.Go(func() {
-			ofAniList, aniListErr = sy.backUpAniList(ctx, userID, *origins.aniListUsername, trigger, madeAt)
+			ofAniList, aniListFailed, aniListErr = sy.backUpAniList(ctx, userID, *origins.aniListUsername, trigger, madeAt)
 		})
 	}
 	made, err := sy.backUpSources(ctx, userID, origins.sources, trigger, madeAt)
@@ -168,36 +163,47 @@ func (sy *syncer) backUp(ctx context.Context, userID int64, origins backupOrigin
 	if ofAniList != nil {
 		made.Backups = append(made.Backups, *ofAniList)
 	}
-	made.FailedTrackers = sy.failedBackups.ofTracker(userID, origins.aniListUsername)
+	made.FailedTrackers = []failedTrackerJSON{}
+	if aniListFailed != nil {
+		made.FailedTrackers = append(made.FailedTrackers, *aniListFailed)
+	}
 	return made, errors.Join(err, aniListErr)
 }
 
 func (sy *syncer) backUpSources(ctx context.Context, userID int64, sources []store.MediaSource, trigger backupTrigger, madeAt time.Time) (BackupsMade, error) {
+	before, err := sy.db.MediaSourceBackupAttempts(ctx, userID)
+	if err != nil {
+		return BackupsMade{}, err
+	}
 	saved := make([]*Backup, len(sources))
 	causes, errs := make([]error, len(sources)), make([]error, len(sources))
 	var all sync.WaitGroup
 	for i, source := range sources {
-		all.Go(func() { saved[i], causes[i], errs[i] = sy.backUpSource(ctx, userID, source, trigger, madeAt) })
+		all.Go(func() {
+			saved[i], causes[i], errs[i] = sy.backUpSource(ctx, userID, source, trigger, madeAt)
+			causes[i], errs[i] = asTooSlow(causes[i], errs[i])
+		})
 	}
 	all.Wait()
 
-	out := BackupsMade{Backups: []Backup{}}
+	out := BackupsMade{Backups: []Backup{}, Unavailable: []failedBackupJSON{}}
+	// How it went is kept even when time ran out.
+	recordCtx := context.WithoutCancel(ctx)
 	var unavailable []unavailableSource
 	for i, source := range sources {
 		switch {
 		case saved[i] != nil:
 			out.Backups = append(out.Backups, *saved[i])
-			sy.failedBackups.clear(source.ID)
+			errs = append(errs, sy.db.RecordMediaSourceBackedUp(recordCtx, source.ID, madeAt))
 		case causes[i] != nil:
-			sy.logger.Warn("media source could not be backed up", "user_id", userID, "media_source_id", source.ID, "error", causes[i])
 			unavailable = append(unavailable, unavailableSource{source: source, cause: causes[i]})
 		}
 	}
 	errs = append(errs, sy.findExpiredSignIns(ctx, userID, unavailable))
 	for _, u := range unavailable {
-		sy.failedBackups.set(u.source.ID, failedBackupJSON{unavailableJSON: toUnavailableJSON([]unavailableSource{u})[0], Reason: whyNotBackedUp(u)})
+		failed, err := sy.recordSourceFailure(recordCtx, userID, u, trigger, before[u.source.ID])
+		out.Unavailable, errs = append(out.Unavailable, failed), append(errs, err)
 	}
-	out.Unavailable = sy.failedBackups.of(sources)
 	return out, errors.Join(errs...)
 }
 
@@ -313,65 +319,10 @@ func (sy *syncer) storeBackup(ctx context.Context, userID int64, document backup
 	if err != nil {
 		return Backup{}, err
 	}
-	origin := store.BackupOrigin{Kind: document.Origin.Kind, Address: document.Origin.Address, Identity: document.Origin.Identity}
+	origin := store.BackupOrigin{Kind: document.Origin.Kind, Address: document.Origin.Address, Identity: document.Origin.Identity, AccountID: document.Origin.AccountID}
 	row := store.Backup{MadeAt: document.MadeAt, Trigger: string(trigger), Origin: origin, Items: document.Items(), Incomplete: string(document.Incomplete)}
 	row.ID, err = sy.db.InsertBackup(ctx, store.NewBackup{
 		UserID: userID, MadeAt: row.MadeAt, Trigger: row.Trigger, Origin: row.Origin, Items: row.Items, Incomplete: row.Incomplete, ContentsEncrypted: sealed,
 	})
 	return backupOf(row), err
-}
-
-func whyNotBackedUp(u unavailableSource) string {
-	switch {
-	case u.needsSignIn:
-		return "Its sign-in no longer works"
-	case errors.Is(u.cause, errNothingToBackUp):
-		return "It has no episodes to back up"
-	case errors.Is(u.cause, backup.ErrTooLarge):
-		return "It has more episodes than a backup can hold"
-	case errors.Is(u.cause, media.ErrNoAccess):
-		return "It refused access to its libraries"
-	case errors.Is(u.cause, media.ErrUnreachable):
-		return "It could not be reached"
-	case isUnknownKind(u.cause):
-		return "This version can't read this kind of server"
-	default:
-		return "Its answer could not be read"
-	}
-}
-
-// failedBackups remembers why the last attempt at each Media Source and Tracker failed, for a User who wasn't on the page when it ended.
-type failedBackups struct {
-	mu            sync.Mutex
-	bySource      map[int64]failedBackupJSON
-	aniListByUser map[int64]failedTrackerJSON
-}
-
-func newFailedBackups() *failedBackups {
-	return &failedBackups{bySource: map[int64]failedBackupJSON{}, aniListByUser: map[int64]failedTrackerJSON{}}
-}
-
-func (f *failedBackups) set(sourceID int64, failed failedBackupJSON) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.bySource[sourceID] = failed
-}
-
-func (f *failedBackups) clear(sourceID int64) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	delete(f.bySource, sourceID)
-}
-
-func (f *failedBackups) of(sources []store.MediaSource) []failedBackupJSON {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	out := []failedBackupJSON{}
-	for _, source := range sources {
-		if failed, ok := f.bySource[source.ID]; ok {
-			out = append(out, failed)
-		}
-	}
-	slices.SortFunc(out, func(a, b failedBackupJSON) int { return cmp.Compare(a.ID, b.ID) })
-	return out
 }

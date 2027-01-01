@@ -136,10 +136,14 @@ _Avoid_: History, log line
 A copy of one Media Source's watched state, or of one Tracker's list, as it was at one moment. A Media Source's covers every Library on it, not only Anime or Mirrored ones; a Tracker's covers everything saved on each Entry. It never holds this project's own settings, Mappings or records, nor any credentials.
 _Avoid_: Snapshot, export, archive
 
+**Daily Backup**:
+A Backup the project makes of each Media Source and Tracker that has none from that day yet, after midnight and before the Scheduled Sync. On for every User until they switch it off. It is deleted after 30 days, unless it is the newest of its Media Source or Tracker, or the newest that isn't incomplete.
+_Avoid_: Scheduled backup, auto backup
+
 **Restore**:
-Bringing a Media Source or Tracker back towards a Backup by writing chosen changes from a Restore Plan. What it writes to is backed up just before, and nothing is written if that fails.
+Bringing a Media Source or Tracker back towards a Backup by writing chosen changes from a Restore Plan. A Media Source's Backup can go to any of the User's Media Sources, of either kind. What it writes to is backed up just before, and nothing is written if that fails.
 _Avoid_: Import, rollback, revert
 
 **Restore Plan**:
-The changes that would bring a Media Source or Tracker back to a Backup, split into those that add history back and those that remove history gained since. The User approves which to write; removals are never chosen for them. Nothing is chosen for them when the Backup isn't known to be of the Plex Account linked now, as it can be another person's history.
+The changes that would bring a Media Source or Tracker back to a Backup, split into those that add history back and those that remove history gained since. The User approves which to write; removals are never chosen for them. Nothing is chosen for them when the Backup is of another Jellyfin user on the same server, or when both are Plex servers and it isn't known to be of the Plex Account linked now, as it can be another person's history. Servers without accounts in common, such as Plex and Jellyfin, can't be compared, so there the plan only names both.
 _Avoid_: Sync Plan, Mirror Plan

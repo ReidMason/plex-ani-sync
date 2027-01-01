@@ -78,7 +78,12 @@ func (q *Queries) GetTrackerUsername(ctx context.Context, arg GetTrackerUsername
 
 const upsertAuthorisedTracker = `-- name: UpsertAuthorisedTracker :exec
 INSERT INTO trackers (user_id, kind, username, token_encrypted) VALUES ($1, $2, $3, $4)
-ON CONFLICT (user_id, kind) DO UPDATE SET username = EXCLUDED.username, token_encrypted = EXCLUDED.token_encrypted
+ON CONFLICT (user_id, kind) DO UPDATE SET
+    username = EXCLUDED.username,
+    token_encrypted = EXCLUDED.token_encrypted,
+    backed_up_at = CASE WHEN trackers.username = EXCLUDED.username THEN trackers.backed_up_at END,
+    backup_failure = CASE WHEN trackers.username = EXCLUDED.username THEN trackers.backup_failure ELSE '' END,
+    backup_failed_at = CASE WHEN trackers.username = EXCLUDED.username THEN trackers.backup_failed_at END
 `
 
 type UpsertAuthorisedTrackerParams struct {
@@ -103,7 +108,10 @@ INSERT INTO trackers (user_id, kind, username) VALUES ($1, $2, $3)
 ON CONFLICT (user_id, kind) DO UPDATE SET
     username = EXCLUDED.username,
     -- a token authorises one AniList account, so changing the username invalidates it
-    token_encrypted = CASE WHEN trackers.username = EXCLUDED.username THEN trackers.token_encrypted END
+    token_encrypted = CASE WHEN trackers.username = EXCLUDED.username THEN trackers.token_encrypted END,
+    backed_up_at = CASE WHEN trackers.username = EXCLUDED.username THEN trackers.backed_up_at END,
+    backup_failure = CASE WHEN trackers.username = EXCLUDED.username THEN trackers.backup_failure ELSE '' END,
+    backup_failed_at = CASE WHEN trackers.username = EXCLUDED.username THEN trackers.backup_failed_at END
 `
 
 type UpsertTrackerParams struct {

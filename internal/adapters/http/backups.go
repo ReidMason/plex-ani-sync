@@ -63,3 +63,26 @@ func (h *handlers) deleteBackup(w http.ResponseWriter, r *http.Request, s store.
 	}
 	h.noContent(w, err)
 }
+
+func (h *handlers) dailyBackups(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
+	daily, err := h.Sync.DailyBackups(r.Context(), s.UserID)
+	if err != nil {
+		internalError(w, h.Logger, err)
+		return
+	}
+	writeJSON(w, daily)
+}
+
+func (h *handlers) setDailyBackups(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
+	var body struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if !decodeJSON(w, r, &body, maxSmallBodyBytes, codeInvalidBody) {
+		return
+	}
+	if body.Enabled == nil {
+		writeError(w, http.StatusBadRequest, codeInvalidBody)
+		return
+	}
+	h.noContent(w, h.Sync.SetDailyBackups(r.Context(), s.UserID, *body.Enabled))
+}

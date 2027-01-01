@@ -40,6 +40,42 @@ type ScheduleView struct {
 type scheduler struct {
 	loc  *time.Location
 	runs sync.WaitGroup
+
+	mu sync.Mutex
+	// checking has the Users being checked, and whether another check fell due meanwhile.
+	checking map[int64]bool
+}
+
+func newScheduler(loc *time.Location) *scheduler {
+	return &scheduler{loc: loc, checking: map[int64]bool{}}
+}
+
+// check runs fn in the background, never twice at once for a User. A call during a run makes it run once more afterwards.
+func (s *scheduler) check(userID int64, fn func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, running := s.checking[userID]; running {
+		s.checking[userID] = true
+		return
+	}
+	s.checking[userID] = false
+	s.runs.Go(func() {
+		fn()
+		for s.dueAgain(userID) {
+			fn()
+		}
+	})
+}
+
+func (s *scheduler) dueAgain(userID int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.checking[userID] {
+		s.checking[userID] = false
+		return true
+	}
+	delete(s.checking, userID)
+	return false
 }
 
 type schedule struct {
@@ -52,6 +88,9 @@ type schedule struct {
 	db          store.Store
 	logger      *slog.Logger
 	now         func() time.Time
+	backupLimit time.Duration
+	// backingUp holds a value for each User whose daily Backup is being made.
+	backingUp chan struct{}
 }
 
 var ErrInvalidSchedule = errors.New("invalid schedule")
@@ -96,25 +135,51 @@ func (sc *schedule) PutSchedule(ctx context.Context, userID int64, enabled bool,
 	return ScheduleView{Enabled: enabled, Mode: m, Timezone: sc.scheduler.loc.String(), NextRun: sc.nextScheduledRun(enabled)}, nil
 }
 
-func (sc *schedule) runDueSyncs(ctx context.Context) {
-	rows, err := sc.db.ListEnabledSchedules(ctx)
+// isToday is false for a time after today, which a clock that was wrong can have left behind.
+func (sc *schedule) isToday(at *time.Time) bool {
+	return at != nil && !at.Before(sc.midnight(0)) && at.Before(sc.midnight(1))
+}
+
+func (sc *schedule) runDailyWork(ctx context.Context) {
+	sc.deleteExpiredBackups(ctx)
+	users, err := sc.db.ListUsersWithDailyWork(ctx)
 	if err != nil {
-		sc.logger.Error("list scheduled syncs failed", "error", err)
+		sc.logger.Error("list users with daily work failed", "error", err)
 		return
 	}
-	midnight := sc.midnight(0)
-	for _, row := range rows {
-		enabledBefore := row.EnabledAt != nil && row.EnabledAt.Before(midnight)
-		ranSince := row.LastSucceededAt != nil && !row.LastSucceededAt.Before(midnight)
-		if enabledBefore && !ranSince && ctx.Err() == nil {
-			sc.scheduler.runs.Go(func() {
-				sc.runScheduled(ctx, row.UserID, row.Username, syncMode(row.Mode))
-			})
-		}
+	for _, userID := range users {
+		sc.scheduler.check(userID, func() { sc.runDailyWorkOf(ctx, userID) })
 	}
 }
 
+func (sc *schedule) runDailyWorkOf(ctx context.Context, userID int64) {
+	limit := dailyBackupLimitWithoutSync
+	if _, due := sc.dueSync(ctx, userID); due {
+		limit = sc.backupLimit
+	}
+	if mayWrite := sc.backUpIfDue(ctx, userID, limit); !mayWrite || ctx.Err() != nil {
+		return
+	}
+	// Read again, as the User may have changed it during the Backup.
+	if row, due := sc.dueSync(ctx, userID); due {
+		sc.runScheduled(ctx, userID, row.Username, syncMode(row.Mode))
+	}
+}
+
+func (sc *schedule) dueSync(ctx context.Context, userID int64) (row store.EnabledSchedule, due bool) {
+	row, err := sc.db.EnabledSchedule(ctx, userID)
+	if err != nil {
+		if !errors.Is(err, store.ErrNotFound) && ctx.Err() == nil {
+			sc.logger.Error("read scheduled sync failed", "user_id", userID, "error", err)
+		}
+		return row, false
+	}
+	enabledBefore := row.EnabledAt != nil && row.EnabledAt.Before(sc.midnight(0))
+	return row, enabledBefore && !sc.isToday(row.LastSucceededAt)
+}
+
 func (sc *schedule) runScheduled(ctx context.Context, userID int64, username string, mode syncMode) {
+	startedAt := sc.now()
 	var applied appliedRun
 	log := sc.logger.With("user_id", userID, "mode", mode)
 	plan, ok, err := sc.coordinator.tryCompute(userID, func() (SyncPlan, error) {
@@ -154,7 +219,7 @@ func (sc *schedule) runScheduled(ctx context.Context, userID int64, username str
 	if applied.retry {
 		return
 	}
-	if err := sc.db.MarkScheduleSucceeded(ctx, userID, at); err != nil {
+	if err := sc.db.MarkScheduleSucceeded(ctx, userID, startedAt); err != nil {
 		sc.logger.Error("mark scheduled sync succeeded", "error", err)
 	}
 }

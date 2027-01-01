@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -346,7 +347,7 @@ func TestAnimeLibrariesReplaceWithinTransaction(t *testing.T) {
 	}
 }
 
-func TestEnabledSchedulesJoinTrackerAndKeepAbsentTimes(t *testing.T) {
+func TestAnEnabledScheduleJoinsTheTrackerAndKeepsAbsentTimes(t *testing.T) {
 	ctx := context.Background()
 	s := newStore(t)
 	uid := newUser(t, s)
@@ -357,25 +358,25 @@ func TestEnabledSchedulesJoinTrackerAndKeepAbsentTimes(t *testing.T) {
 	if err := s.UpsertSchedule(ctx, uid, true, "apply", now); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.ListEnabledSchedules(ctx)
-	if err != nil || len(got) != 1 {
-		t.Fatalf("schedules = %+v, %v", got, err)
+	got, err := s.EnabledSchedule(ctx, uid)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got[0].Username != "ann" || got[0].Mode != "apply" || got[0].EnabledAt == nil || !got[0].EnabledAt.Equal(now) || got[0].LastSucceededAt != nil {
-		t.Errorf("schedule = %+v", got[0])
+	if got.Username != "ann" || got.Mode != "apply" || got.EnabledAt == nil || !got.EnabledAt.Equal(now) || got.LastSucceededAt != nil {
+		t.Errorf("schedule = %+v", got)
 	}
 	if err := s.MarkScheduleSucceeded(ctx, uid, now.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	got, _ = s.ListEnabledSchedules(ctx)
-	if got[0].LastSucceededAt == nil || !got[0].LastSucceededAt.Equal(now.Add(time.Minute)) {
-		t.Errorf("LastSucceededAt = %v", got[0].LastSucceededAt)
+	got, _ = s.EnabledSchedule(ctx, uid)
+	if got.LastSucceededAt == nil || !got.LastSucceededAt.Equal(now.Add(time.Minute)) {
+		t.Errorf("LastSucceededAt = %v", got.LastSucceededAt)
 	}
 	if err := s.UpsertSchedule(ctx, uid, false, "apply", now); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := s.ListEnabledSchedules(ctx); len(got) != 0 {
-		t.Errorf("disabled schedule still listed: %+v", got)
+	if got, err := s.EnabledSchedule(ctx, uid); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("disabled schedule still found: %+v, %v", got, err)
 	}
 	if sch, err := s.Schedule(ctx, uid); err != nil || sch != (store.Schedule{Enabled: false, Mode: "apply"}) {
 		t.Errorf("Schedule = %+v, %v", sch, err)
@@ -486,5 +487,133 @@ func TestPlexAccountTokenIsReplaced(t *testing.T) {
 	}
 	if got, _ := s.Setting(ctx, "k"); got != "first" {
 		t.Errorf("setting = %q; want first", got)
+	}
+}
+
+func TestOnlyExpiredBackupsWithNewerOnesOfTheSameOriginAreDeleted(t *testing.T) {
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	plex := store.BackupOrigin{Kind: "plex", Address: "http://plex", Identity: "plex:1", AccountID: "5001"}
+	moved, otherAccount, unknownAccount, otherServer := plex, plex, plex, plex
+	moved.Address = "http://elsewhere"
+	otherAccount.AccountID, unknownAccount.AccountID = "5002", ""
+	otherServer.Identity = "plex:2"
+	type row struct {
+		name       string
+		daysOld    float64
+		trigger    string
+		origin     store.BackupOrigin
+		incomplete bool
+		empty      bool
+	}
+	for name, c := range map[string]struct {
+		rows    []row
+		deleted []string
+	}{
+		"only daily ones and those made before a restore": {
+			rows: []row{
+				{name: "new", trigger: "daily"},
+				{name: "daily", daysOld: 31, trigger: "daily"}, {name: "restore", daysOld: 31, trigger: "before_restore"},
+				{name: "manual", daysOld: 31, trigger: "manual"}, {name: "uploaded", daysOld: 31, trigger: "uploaded"},
+			},
+			deleted: []string{"daily", "restore"},
+		},
+		"only after 30 days": {
+			rows:    []row{{name: "new", trigger: "daily"}, {name: "30 days", daysOld: 30, trigger: "daily"}, {name: "older", daysOld: 30.01, trigger: "daily"}},
+			deleted: []string{"older"},
+		},
+		"not the newest, however old": {
+			rows:    []row{{name: "newest", daysOld: 400, trigger: "daily"}, {name: "older", daysOld: 401, trigger: "daily"}},
+			deleted: []string{"older"},
+		},
+		"not the newest when made before a restore": {
+			rows:    []row{{name: "newest", daysOld: 400, trigger: "before_restore"}, {name: "older", daysOld: 401, trigger: "daily"}},
+			deleted: []string{"older"},
+		},
+		"once a newer one was made by hand": {
+			rows:    []row{{name: "manual", daysOld: 40, trigger: "manual"}, {name: "daily", daysOld: 41, trigger: "daily"}},
+			deleted: []string{"daily"},
+		},
+		"not for a newer upload, which can be anyone's": {
+			rows: []row{{name: "uploaded", trigger: "uploaded"}, {name: "daily", daysOld: 41, trigger: "daily"}},
+		},
+		"not for a newer one of another server or account": {
+			rows: []row{
+				{name: "server", trigger: "daily", origin: otherServer}, {name: "account", trigger: "daily", origin: otherAccount},
+				{name: "unknown account", trigger: "daily", origin: unknownAccount}, {name: "daily", daysOld: 41, trigger: "daily"},
+			},
+		},
+		"for a newer one of the same server at another address": {
+			rows:    []row{{name: "moved", trigger: "daily", origin: moved}, {name: "daily", daysOld: 41, trigger: "daily"}},
+			deleted: []string{"daily"},
+		},
+		"not the newest whole one": {
+			rows: []row{
+				{name: "incomplete", trigger: "daily", incomplete: true}, {name: "old incomplete", daysOld: 31, trigger: "daily", incomplete: true},
+				{name: "whole", daysOld: 50, trigger: "daily"}, {name: "older whole", daysOld: 51, trigger: "daily"},
+			},
+			deleted: []string{"old incomplete", "older whole"},
+		},
+		"all but the newest when none is whole": {
+			rows:    []row{{name: "newest", daysOld: 40, trigger: "daily", incomplete: true}, {name: "older", daysOld: 41, trigger: "daily", incomplete: true}},
+			deleted: []string{"older"},
+		},
+		"not for one dated in the future, left by a clock that was wrong": {
+			rows: []row{{name: "future", daysOld: -3000, trigger: "daily"}, {name: "daily", daysOld: 41, trigger: "daily"}},
+		},
+		"not for a newer empty one, made before restoring a lost list": {
+			rows:    []row{{name: "empty", trigger: "before_restore", empty: true}, {name: "older empty", daysOld: 40, trigger: "before_restore", empty: true}, {name: "last with entries", daysOld: 41, trigger: "daily"}},
+			deleted: []string{"older empty"},
+		},
+		"all but one of those made at the same moment": {
+			rows:    []row{{name: "first", daysOld: 41, trigger: "daily"}, {name: "second", daysOld: 41, trigger: "daily"}},
+			deleted: []string{"first"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			s := newStore(t)
+			uid, other := newUser(t, s), newUser(t, s)
+			names := map[int64]string{}
+			insert := func(userID int64, r row) int64 {
+				if r.origin == (store.BackupOrigin{}) {
+					r.origin = plex
+				}
+				b := store.NewBackup{UserID: userID, MadeAt: now.Add(-time.Duration(r.daysOld * 24 * float64(time.Hour))), Trigger: r.trigger, Origin: r.origin, Items: 1, ContentsEncrypted: []byte("sealed")}
+				if r.empty {
+					b.Items = 0
+				}
+				if r.incomplete {
+					b.Incomplete = "not_authorised"
+				}
+				id, err := s.InsertBackup(ctx, b)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return id
+			}
+			for _, r := range c.rows {
+				names[insert(uid, r)] = r.name
+			}
+			insert(other, row{daysOld: 500, trigger: "daily"})
+
+			deleted, err := s.DeleteExpiredBackups(ctx, now.AddDate(0, 0, -30), now)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			var got []string
+			for _, d := range deleted {
+				got = append(got, names[d.ID])
+				if d.UserID != uid {
+					t.Errorf("deleted %+v, want only the first user's", d)
+				}
+			}
+			slices.Sort(got)
+			left, _ := s.ListBackups(ctx, uid)
+			others, _ := s.ListBackups(ctx, other)
+			if !slices.Equal(got, c.deleted) || len(left) != len(c.rows)-len(c.deleted) || len(others) != 1 {
+				t.Errorf("deleted %v leaving %d and %d of another user, want %v deleted", got, len(left), len(others), c.deleted)
+			}
+		})
 	}
 }

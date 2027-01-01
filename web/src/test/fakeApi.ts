@@ -23,6 +23,7 @@ const defaultRoutes: FakeRoutes = {
   "GET /api/backups": [],
   "GET /api/restore/plan": { status: 404, body: { error: "no_plan" } },
   "GET /api/restore/run": null,
+  "GET /api/backups/daily": { enabled: true, timezone: "UTC" },
   "GET /api/backups/status": { run: null, unavailableMediaSources: [], failedTrackers: [] },
   "GET /api/trackers/anilist": { username: null, authorised: false, authorisationAvailable: true, previousUsername: null },
 };

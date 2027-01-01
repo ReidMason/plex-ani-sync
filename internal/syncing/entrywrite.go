@@ -35,7 +35,7 @@ func (sy *syncer) newEntryWrites(userID int64, target aniListTarget) *entryWrite
 }
 
 func (w *entryWrites) writeAll(ctx context.Context, approved []*approvedEntry) {
-	defer w.lists.invalidate(context.WithoutCancel(ctx), aniListListKey(w.target.list.Username))
+	defer w.lists.invalidate(context.WithoutCancel(ctx), aniListListKey(w.target.username))
 	var stopped string
 	for chunk := range slices.Chunk(approved, anilist.MaxEntryChanges) {
 		if stopped == "" {
@@ -228,6 +228,6 @@ func whyEntriesNotWritten(cause error) string {
 	case errors.Is(cause, anilist.ErrUnauthorised):
 		return "AniList no longer accepts its authorisation. Authorise it again"
 	default:
-		return whyAniListNotBackedUp(cause)
+		return aniListFailure(cause).reason()
 	}
 }

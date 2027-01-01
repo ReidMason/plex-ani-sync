@@ -13,38 +13,42 @@ import (
 var errNoEntries = errors.New("anilist list has no entries")
 
 type failedTrackerJSON struct {
-	Kind     string `json:"kind"`
-	Username string `json:"username"`
-	Reason   string `json:"reason"`
+	Kind     string    `json:"kind"`
+	Username string    `json:"username"`
+	Reason   string    `json:"reason"`
+	FailedAt time.Time `json:"failedAt"`
 }
 
-// backUpAniList saves nothing unless the whole list, or all that is public of it, was read. It returns nil and remembers why when it wasn't.
-func (sy *syncer) backUpAniList(ctx context.Context, userID int64, username string, trigger backupTrigger, madeAt time.Time) (*Backup, error) {
-	list, incomplete, unreadable, err := sy.readAniList(ctx, userID, username)
+// backUpAniList saves nothing unless the whole list, or all that is public of it, was read. It returns either the Backup or why there is none.
+func (sy *syncer) backUpAniList(ctx context.Context, userID int64, username string, trigger backupTrigger, madeAt time.Time) (*Backup, *failedTrackerJSON, error) {
+	row, unreadable, err := sy.saveAniList(ctx, userID, username, trigger, madeAt)
+	unreadable, err = asTooSlow(unreadable, err)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if unreadable == nil && len(list.Entries) == 0 {
-		unreadable = errNoEntries
-	}
-	var row Backup
-	if unreadable == nil {
-		row, err = sy.saveBackup(ctx, userID, backup.OfAniList(madeAt, list, incomplete), trigger)
-		switch {
-		case errors.Is(err, backup.ErrInvalid), errors.Is(err, backup.ErrTooLarge):
-			unreadable = err
-		case err != nil:
-			return nil, err
-		}
-	}
+	// How it went is kept even when time ran out.
+	recordCtx := context.WithoutCancel(ctx)
 	if unreadable != nil {
-		sy.logger.Warn("anilist could not be backed up", "user_id", userID, "error", unreadable)
-		sy.failedBackups.setAniList(userID, failedTrackerJSON{Kind: backup.KindAniList, Username: username, Reason: whyAniListNotBackedUp(unreadable)})
-		return nil, nil
+		failed, err := sy.recordAniListFailure(recordCtx, userID, username, unreadable, trigger)
+		return nil, failed, err
 	}
-	sy.failedBackups.clearAniList(userID)
-	sy.logger.Info("backup made", "user_id", userID, "backup_id", row.ID, "tracker", backup.KindAniList, "trigger", trigger, "items", row.Items, "incomplete", string(incomplete))
-	return &row, nil
+	sy.logger.Info("backup made", "user_id", userID, "backup_id", row.ID, "tracker", backup.KindAniList, "trigger", trigger, "items", row.Items, "whole", row.IncompleteReason == "")
+	return &row, nil, sy.db.RecordTrackerBackedUp(recordCtx, userID, backup.KindAniList, username, madeAt)
+}
+
+func (sy *syncer) saveAniList(ctx context.Context, userID int64, username string, trigger backupTrigger, madeAt time.Time) (row Backup, unreadable, err error) {
+	list, incomplete, unreadable, err := sy.readAniList(ctx, userID, username)
+	if err != nil || unreadable != nil {
+		return Backup{}, unreadable, err
+	}
+	if len(list.Entries) == 0 {
+		return Backup{}, errNoEntries, nil
+	}
+	row, err = sy.saveBackup(ctx, userID, backup.OfAniList(madeAt, list, incomplete), trigger)
+	if errors.Is(err, backup.ErrInvalid) || errors.Is(err, backup.ErrTooLarge) {
+		return Backup{}, err, nil
+	}
+	return row, nil, err
 }
 
 func (sy *syncer) readAniList(ctx context.Context, userID int64, username string) (list anilist.DetailedList, incomplete backup.Incompleteness, unreadable, err error) {
@@ -74,49 +78,4 @@ func whyIncomplete(incomplete backup.Incompleteness) string {
 	default:
 		return "Some of it may be missing"
 	}
-}
-
-func whyAniListNotBackedUp(cause error) string {
-	var limited *anilist.RateLimitedError
-	switch {
-	case anilist.IsThrottled(cause), errors.As(cause, &limited):
-		return "AniList is limiting requests. Try again in a few minutes"
-	case errors.Is(cause, anilist.ErrPrivateList):
-		return "Its list is private"
-	case errors.Is(cause, anilist.ErrUserNotFound):
-		return "AniList has no user with this name"
-	case errors.Is(cause, anilist.ErrOtherAccount):
-		return "AniList was authorised as a different account. Authorise it again"
-	case errors.Is(cause, anilist.ErrListTooLong), errors.Is(cause, backup.ErrTooLarge):
-		return "Its list is too long to be read whole"
-	case errors.Is(cause, errNoEntries):
-		return "It has no entries to back up"
-	case errors.Is(cause, anilist.ErrUnavailable):
-		return "AniList could not be reached"
-	default:
-		return "AniList's answer could not be read"
-	}
-}
-
-func (f *failedBackups) setAniList(userID int64, failed failedTrackerJSON) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.aniListByUser[userID] = failed
-}
-
-func (f *failedBackups) clearAniList(userID int64) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	delete(f.aniListByUser, userID)
-}
-
-// ofTracker has nothing for an account that is no longer the one linked.
-func (f *failedBackups) ofTracker(userID int64, username *string) []failedTrackerJSON {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	failed, ok := f.aniListByUser[userID]
-	if !ok || username == nil || failed.Username != *username {
-		return []failedTrackerJSON{}
-	}
-	return []failedTrackerJSON{failed}
 }

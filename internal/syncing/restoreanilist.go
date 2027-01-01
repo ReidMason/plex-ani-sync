@@ -16,7 +16,10 @@ import (
 var ErrAniListNotLinked = errors.New("anilist is not linked")
 
 // RestoreTrackerUnavailableError says why the Tracker to restore to couldn't be read or backed up.
-type RestoreTrackerUnavailableError struct{ Failed failedTrackerJSON }
+type RestoreTrackerUnavailableError struct {
+	Failed failedTrackerJSON
+	cause  error
+}
 
 func (e RestoreTrackerUnavailableError) Error() string {
 	return "the tracker to restore to could not be backed up"
@@ -33,9 +36,11 @@ type aniListRestoreJSON struct {
 
 // aniListTarget is the list as it was read with token, which every write uses too, so linking another account midway can't redirect them.
 type aniListTarget struct {
-	token   string
-	list    anilist.DetailedList
-	current backup.Document
+	// username is as the User linked it, which AniList can write differently.
+	username string
+	token    string
+	list     anilist.DetailedList
+	current  backup.Document
 }
 
 func (t aniListTarget) account() restore.Account {
@@ -64,14 +69,14 @@ func (sy *syncer) readAniListToRestore(ctx context.Context, userID int64) (aniLi
 	case errors.Is(err, anilist.ErrUnauthorised):
 		return aniListTarget{}, trackers.ErrNotAuthorised
 	case err != nil:
-		return aniListTarget{}, sy.aniListNotRestorable(userID, *username, err)
+		sy.logger.Warn("anilist could not be read to restore to", "user_id", userID, "error", err)
+		return aniListTarget{}, sy.aniListNotRestorable(*username, err)
 	}
-	return aniListTarget{token: token, list: list, current: backup.OfAniList(readAt, list, "")}, nil
+	return aniListTarget{username: *username, token: token, list: list, current: backup.OfAniList(readAt, list, "")}, nil
 }
 
-func (sy *syncer) aniListNotRestorable(userID int64, username string, cause error) error {
-	sy.logger.Warn("anilist could not be read to restore to", "user_id", userID, "error", cause)
-	return RestoreTrackerUnavailableError{failedTrackerJSON{Kind: backup.KindAniList, Username: username, Reason: whyAniListNotBackedUp(cause)}}
+func (sy *syncer) aniListNotRestorable(username string, cause error) error {
+	return RestoreTrackerUnavailableError{Failed: *failedAniList(username, aniListFailure(cause), sy.now()), cause: cause}
 }
 
 // makeAniListRestorePlan needs the caller to hold the User's run.
@@ -177,31 +182,30 @@ func findApprovedEntries(entries []restore.EntryChange, mediaIDs []int) ([]*appr
 func (sy *syncer) backUpAniListBeforeRestore(ctx context.Context, userID int64, wanted string) (aniListTarget, Backup, error) {
 	target, err := sy.readAniListToRestore(ctx, userID)
 	if err != nil {
-		sy.rememberFailedAniListBackup(userID, err)
-		return aniListTarget{}, Backup{}, err
+		return aniListTarget{}, Backup{}, sy.recordedAniListFailure(ctx, userID, err)
 	}
 	if target.current.Origin.Identity != wanted {
 		return aniListTarget{}, Backup{}, ErrRestoreAccountChanged
 	}
 	saved, err := sy.saveBackup(ctx, userID, target.current, backupBeforeRestore)
-	if errors.Is(err, backup.ErrInvalid) || errors.Is(err, backup.ErrTooLarge) {
-		err = sy.aniListNotRestorable(userID, target.list.Username, err)
-		sy.rememberFailedAniListBackup(userID, err)
-	}
-	if err != nil {
+	switch {
+	case errors.Is(err, backup.ErrInvalid), errors.Is(err, backup.ErrTooLarge):
+		return aniListTarget{}, Backup{}, sy.recordedAniListFailure(ctx, userID, sy.aniListNotRestorable(target.username, err))
+	case err != nil:
 		return aniListTarget{}, Backup{}, err
 	}
-	sy.failedBackups.clearAniList(userID)
 	sy.logger.Info("backup made", "user_id", userID, "backup_id", saved.ID, "tracker", backup.KindAniList, "trigger", backupBeforeRestore, "items", saved.Items)
-	return target, saved, nil
+	return target, saved, sy.db.RecordTrackerBackedUp(ctx, userID, backup.KindAniList, target.username, saved.MadeAt)
 }
 
-// rememberFailedAniListBackup is for a User who left the page before the Restore stopped.
-func (sy *syncer) rememberFailedAniListBackup(userID int64, err error) {
+// recordedAniListFailure is for a User who left the page before the Restore stopped.
+func (sy *syncer) recordedAniListFailure(ctx context.Context, userID int64, err error) error {
 	var unavailable RestoreTrackerUnavailableError
-	if errors.As(err, &unavailable) {
-		sy.failedBackups.setAniList(userID, unavailable.Failed)
+	if !errors.As(err, &unavailable) {
+		return err
 	}
+	_, recordErr := sy.recordAniListFailure(ctx, userID, unavailable.Failed.Username, unavailable.cause, backupBeforeRestore)
+	return errors.Join(err, recordErr)
 }
 
 // settleEntries counts the outcomes, and leaves only what failed or wasn't approved in the plan.

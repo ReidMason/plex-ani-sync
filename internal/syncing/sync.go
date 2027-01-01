@@ -60,7 +60,6 @@ type syncer struct {
 	runCtx          context.Context
 	db              store.Store
 	box             *secretbox.Box
-	failedBackups   *failedBackups
 	decodingUpload  sync.Mutex
 	logger          *slog.Logger
 	now             func() time.Time
