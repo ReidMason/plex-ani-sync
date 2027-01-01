@@ -14,11 +14,13 @@ import (
 type mirrorFailure string
 
 const (
-	mirrorFailedPoolTooSmall mirrorFailure = "mirror_pool_too_small"
-	mirrorFailedSameServer   mirrorFailure = "mirror_same_server"
-	mirrorFailedTooFewRead   mirrorFailure = "too_few_reachable"
-	mirrorFailedInterrupted  mirrorFailure = "interrupted"
-	mirrorFailedInternal     mirrorFailure = "internal_error"
+	mirrorFailedAllOff         mirrorFailure = "mirror_all_off"
+	mirrorFailedNoneToCopyFrom mirrorFailure = "mirror_nothing_to_copy_from"
+	mirrorFailedNoneToCopyTo   mirrorFailure = "mirror_nothing_to_copy_to"
+	mirrorFailedSameServer     mirrorFailure = "mirror_same_server"
+	mirrorFailedTooFewRead     mirrorFailure = "too_few_reachable"
+	mirrorFailedInterrupted    mirrorFailure = "interrupted"
+	mirrorFailedInternal       mirrorFailure = "internal_error"
 )
 
 // MirrorRun is what one Mirror did. It has a Failure when it couldn't happen, or was cut short by the app stopping.
@@ -52,7 +54,7 @@ func (sy *syncer) LastMirrorRun(ctx context.Context, userID int64) (*MirrorRun, 
 	return run, json.Unmarshal(row.Run, &run.mirrorRunContent)
 }
 
-// MirrorNow reads the Media Sources included in Mirror afresh and makes every change found. It fails like MakeMirrorPlan, and then changes nothing.
+// MirrorNow reads the Media Sources in Mirror afresh and makes every change found. It fails like MakeMirrorPlan, and then changes nothing.
 func (sy *syncer) MirrorNow(userID int64) (MirrorRun, error) {
 	release, ok := sy.coordinator.exclusive(userID, reportedRun{mirror: &ActiveMirror{Kind: ActiveMirrorRun, StartedAt: sy.now()}})
 	if !ok {
@@ -118,8 +120,12 @@ func whyMirrorFailed(ctx context.Context, err error) mirrorFailure {
 	switch {
 	case ctx.Err() != nil:
 		return mirrorFailedInterrupted
-	case errors.Is(err, ErrMirrorPoolTooSmall):
-		return mirrorFailedPoolTooSmall
+	case errors.Is(err, ErrMirrorAllOff):
+		return mirrorFailedAllOff
+	case errors.Is(err, ErrNothingToCopyFrom):
+		return mirrorFailedNoneToCopyFrom
+	case errors.Is(err, ErrNothingToCopyTo):
+		return mirrorFailedNoneToCopyTo
 	case errors.Is(err, ErrMirrorPoolSameServer):
 		return mirrorFailedSameServer
 	case errors.As(err, &tooFew):

@@ -10,22 +10,27 @@ import (
 
 	"github.com/ReidMason/plex-ani-sync/internal/mediasource"
 	"github.com/ReidMason/plex-ani-sync/internal/mirror"
+	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
 
 const minMirrorSources = 2
 
 var (
-	// ErrMirrorPoolTooSmall means the User has included fewer than two Media Sources in Mirror.
-	ErrMirrorPoolTooSmall = errors.New("fewer than two media sources are included in mirror")
-	// ErrMirrorPoolSameServer means the Media Sources included in Mirror are all one server and account.
-	ErrMirrorPoolSameServer = errors.New("the media sources included in mirror are the same server")
+	// ErrMirrorAllOff means no Media Source of the User takes part in Mirror.
+	ErrMirrorAllOff = errors.New("no media source is in mirror")
+	// ErrNothingToCopyFrom means no Media Source in Mirror can be copied from.
+	ErrNothingToCopyFrom = errors.New("no media source can be copied from in mirror")
+	// ErrNothingToCopyTo means no Media Source in Mirror can be copied to, apart from the only one to copy from.
+	ErrNothingToCopyTo = errors.New("no different media source can be copied to in mirror")
+	// ErrMirrorPoolSameServer means the Media Sources to copy from and to are all one server and account.
+	ErrMirrorPoolSameServer = errors.New("the media sources in mirror are the same server")
 )
 
-// TooFewReachableError means fewer than two Media Sources in the pool could be read.
+// TooFewReachableError means a server to copy from, or a different one to copy to, is missing only because these could not be read.
 type TooFewReachableError struct{ Unavailable []unavailableJSON }
 
 func (e TooFewReachableError) Error() string {
-	return "fewer than two media sources included in mirror could be read"
+	return "the media sources needed for mirror could not be read"
 }
 
 type mirrorPoolRead struct {
@@ -34,20 +39,25 @@ type mirrorPoolRead struct {
 	sources     []mirror.Source
 }
 
-// readMirrorPool returns ErrMirrorPoolTooSmall, ErrMirrorPoolSameServer or a TooFewReachableError when there are fewer than two servers.
+// readMirrorPool needs a server to copy from and a different one to copy to. It returns ErrMirrorAllOff, ErrNothingToCopyFrom, ErrNothingToCopyTo or
+// ErrMirrorPoolSameServer when they aren't set up, and a TooFewReachableError when they can't be read.
 func (sy *syncer) readMirrorPool(ctx context.Context, userID int64) (out mirrorPoolRead, err error) {
 	pool, err := sy.mirrorPool(ctx, userID)
 	if err != nil {
 		return out, err
 	}
-	if len(pool) < minMirrorSources {
-		return out, ErrMirrorPoolTooSmall
+	if err := whatIsMissing(pool); err != nil {
+		return out, err
 	}
 	servers, unidentified, err := sy.identifyServers(ctx, userID, pool)
 	if err != nil {
 		return out, err
 	}
-	if len(servers)+len(unidentified) < minMirrorSources {
+	setUp := slices.Clone(servers)
+	for _, u := range unidentified {
+		setUp = append(setUp, newSelection(u.source, nil))
+	}
+	if len(setUp) < minMirrorSources {
 		return out, ErrMirrorPoolSameServer
 	}
 	out.reads, out.unavailable, err = sy.readServers(ctx, userID, servers)
@@ -56,11 +66,71 @@ func (sy *syncer) readMirrorPool(ctx context.Context, userID int64) (out mirrorP
 	}
 	out.unavailable = append(out.unavailable, unidentified...)
 	slices.SortFunc(out.unavailable, func(a, b unavailableSource) int { return cmp.Compare(a.source.ID, b.source.ID) })
-	if len(out.reads) < minMirrorSources {
-		return out, TooFewReachableError{Unavailable: toUnavailableJSON(out.unavailable)}
+	if needed := neededServers(setUp, out.reads); len(needed) > 0 {
+		isNeeded := func(u unavailableSource) bool {
+			return slices.ContainsFunc(needed, func(s selection) bool { return s.isReachedBy(u.source.ID) })
+		}
+		return out, TooFewReachableError{Unavailable: toUnavailableJSON(slices.DeleteFunc(out.unavailable, func(u unavailableSource) bool { return !isNeeded(u) }))}
 	}
 	out.sources, err = sy.mirrorSources(ctx, userID, out.reads)
 	return out, err
+}
+
+// whatIsMissing is for servers that each take part, so any two with a way to copy from and to are enough.
+func whatIsMissing(servers []selection) error {
+	canCopyFrom := slices.ContainsFunc(servers, func(s selection) bool { return s.direction.CanCopyFrom() })
+	canCopyTo := slices.ContainsFunc(servers, func(s selection) bool { return s.direction.CanCopyTo() })
+	switch {
+	case len(servers) == 0:
+		return ErrMirrorAllOff
+	case !canCopyFrom:
+		return ErrNothingToCopyFrom
+	case !canCopyTo || len(servers) < minMirrorSources:
+		return ErrNothingToCopyTo
+	}
+	return nil
+}
+
+// neededServers returns the unread servers that would each make up for what is missing from those read, and none when nothing is.
+func neededServers(setUp []selection, reads []sourceRead) []selection {
+	var read, unread, needed []selection
+	for _, r := range reads {
+		read = append(read, r.selection)
+	}
+	if whatIsMissing(read) == nil {
+		return nil
+	}
+	for _, s := range setUp {
+		if !slices.ContainsFunc(read, func(r selection) bool { return s.isReachedBy(r.source.ID) }) {
+			unread = append(unread, s)
+		}
+	}
+	if len(read) == 0 {
+		return unread
+	}
+	for _, s := range unread {
+		if whatIsMissing(append(slices.Clone(read), s)) == nil {
+			needed = append(needed, s)
+		}
+	}
+	return needed
+}
+
+func newSelection(source store.MediaSource, keys []string) selection {
+	return selection{source: source, keys: keys, direction: source.MirrorDirection}
+}
+
+func (s selection) isReachedBy(sourceID int64) bool {
+	return s.source.ID == sourceID || slices.ContainsFunc(s.sameAs, func(other store.MediaSource) bool { return other.ID == sourceID })
+}
+
+// combine adds another Media Source that reaches the same server and account.
+func (s *selection) combine(other selection) {
+	s.sameAs = append(s.sameAs, other.source)
+	s.direction = s.direction.With(other.direction)
+	s.keys = append(slices.Clone(s.keys), other.keys...)
+	slices.Sort(s.keys)
+	s.keys = slices.Compact(s.keys)
 }
 
 // identifyServers combines the Media Sources that reach the same server and account, so that none is marked twice. One that can't be identified could be
@@ -88,11 +158,7 @@ func (sy *syncer) identifyServers(ctx context.Context, userID int64, pool []sele
 			servers = append(servers, read.selection)
 			continue
 		}
-		same := &servers[at]
-		same.sameAs = append(same.sameAs, read.source)
-		same.keys = append(slices.Clone(same.keys), read.keys...)
-		slices.Sort(same.keys)
-		same.keys = slices.Compact(same.keys)
+		servers[at].combine(read.selection)
 	}
 	return servers, unidentified, err
 }
@@ -130,8 +196,8 @@ func (sy *syncer) mirrorPool(ctx context.Context, userID int64) ([]selection, er
 	}
 	var pool []selection
 	for _, source := range sources {
-		if source.IncludedInMirror {
-			pool = append(pool, selection{source: source, keys: keys[source.ID]})
+		if source.MirrorDirection.CanCopyFrom() || source.MirrorDirection.CanCopyTo() {
+			pool = append(pool, newSelection(source, keys[source.ID]))
 		}
 	}
 	return pool, nil
@@ -154,6 +220,7 @@ func (sy *syncer) mirrorSources(ctx context.Context, userID int64, reads []sourc
 	sources := make([]mirror.Source, len(reads))
 	for i, read := range reads {
 		sources[i].MediaSource = mirror.MediaSource(toMediaSourceJSON(read.source))
+		sources[i].CanCopyFrom, sources[i].CanCopyTo = read.direction.CanCopyFrom(), read.direction.CanCopyTo()
 		sources[i].ListsFilesWhole = mediasource.Kind(read.source.Kind).ListsFilesWhole()
 		for _, s := range read.shows {
 			known := identified[0]

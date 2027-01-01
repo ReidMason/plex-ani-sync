@@ -73,7 +73,7 @@ func loggedMirror(t *testing.T, level slog.Level) (b *browser, logs *logBuffer, 
 	selectFrierenOn(b, plex)
 	gone, signedOut := plexservertest.New(t), newJellyfinWithAnime(t)
 	gone.Allow("tok-a")
-	b.setIncludedInMirror(b.mustAdd(gone.URL).ID, true)
+	b.setMirrorDirection(b.mustAdd(gone.URL).ID, bothWays)
 	gone.Shutdown()
 	b.addJellyfinAnime(signedOut)
 	b.includeReadable(plex.URL, jellyfin.URL, signedOut.URL)

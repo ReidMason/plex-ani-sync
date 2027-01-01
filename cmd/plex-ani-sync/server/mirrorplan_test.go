@@ -151,7 +151,7 @@ func playedWithGUIDs(guids ...string) func(*plexservertest.Episode) {
 
 func (b *browser) includeInMirror(src mediaSource, libraryKeys ...string) {
 	b.t.Helper()
-	if status := b.setIncludedInMirror(src.ID, true); status != http.StatusNoContent {
+	if status := b.setMirrorDirection(src.ID, bothWays); status != http.StatusNoContent {
 		b.t.Fatalf("include %s: status %d", src.URL, status)
 	}
 	if status := b.selectMirrorLibraries(src.ID, libraryKeys); status != http.StatusNoContent {
@@ -229,14 +229,14 @@ func TestAPlanNeedsAtLeastTwoIncludedServers(t *testing.T) {
 	_, b, first, second := twoMediaSources(t)
 	selectFrierenOn(b, first, second)
 	sources := b.mediaSources()
-	for _, included := range []int{0, 1} {
+	for included, want := range []string{"mirror_all_off", "mirror_nothing_to_copy_to"} {
 		if included > 0 {
-			b.setIncludedInMirror(sources[0].ID, true)
+			b.setMirrorDirection(sources[0].ID, bothWays)
 		}
 
 		status, plan := b.makeMirrorPlan()
 
-		if status != http.StatusConflict || plan.Error != "mirror_pool_too_small" {
+		if status != http.StatusConflict || plan.Error != want {
 			t.Errorf("with %d included: status %d %+v", included, status, plan)
 		}
 	}
@@ -611,8 +611,8 @@ func TestAPlanIsMadeFromTheReachableServersAndNamesTheUnavailableOnes(t *testing
 	down := plexservertest.New(t)
 	down.Allow("tok-a")
 	jellyfin := newJellyfinWithAnime(t)
-	b.setIncludedInMirror(b.mustAdd(down.URL).ID, true)
-	b.setIncludedInMirror(b.addJellyfinAnime(jellyfin).ID, true)
+	b.setMirrorDirection(b.mustAdd(down.URL).ID, bothWays)
+	b.setMirrorDirection(b.addJellyfinAnime(jellyfin).ID, bothWays)
 	down.SetDown(true)
 	jellyfin.RevokeTokens()
 
@@ -652,10 +652,10 @@ func TestAPlanNamesReachableServersWithNoMirroredLibraries(t *testing.T) {
 	t.Parallel()
 	_, b, _, _ := frierenToMirror(t)
 	unchosen := b.mustAddJellyfin(newJellyfinWithAnime(t))
-	b.setIncludedInMirror(unchosen.ID, true)
+	b.setMirrorDirection(unchosen.ID, bothWays)
 	down := plexservertest.New(t)
 	down.Allow("tok-a")
-	b.setIncludedInMirror(b.mustAdd(down.URL).ID, true)
+	b.setMirrorDirection(b.mustAdd(down.URL).ID, bothWays)
 	down.SetDown(true)
 
 	plan := b.mustMakeMirrorPlan()

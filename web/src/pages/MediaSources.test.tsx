@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { fakeMe } from "@/test/fakeApi";
 import { renderApp } from "@/test/renderApp";
 
-const source = (id: number, url: string, needsSignIn: boolean) => ({ id, url, kind: "plex", needsSignIn });
+const source = (id: number, url: string, needsSignIn: boolean) => ({ id, url, kind: "plex", needsSignIn, mirrorDirection: "off" });
 
 const routes = {
   "GET /api/plex/servers": [],
@@ -58,7 +58,7 @@ describe("media source status", () => {
 });
 
 describe("choosing Anime Libraries", () => {
-  const den = { id: 2, url: "http://den:8096", kind: "jellyfin", needsSignIn: false };
+  const den = { id: 2, url: "http://den:8096", kind: "jellyfin", needsSignIn: false, mirrorDirection: "off" };
 
   it("works for a Jellyfin server beside a Plex one", async () => {
     let selected: string[] = [];
@@ -123,42 +123,107 @@ describe("choosing Anime Libraries", () => {
   });
 });
 
-describe("including Media Sources in Mirror", () => {
-  const attic = { ...source(1, "http://attic:32400", false), includedInMirror: true };
-  const den = { id: 2, url: "http://den:8096", kind: "jellyfin", needsSignIn: true, includedInMirror: false };
-  const mirrorSwitch = async (url: string) => (await rowOf(url)).getByRole("switch", { name: "Include in Mirror" });
+describe("choosing how Media Sources take part in Mirror", () => {
+  const attic = { ...source(1, "http://attic:32400", false), mirrorDirection: "both_ways" };
+  const den = { id: 2, url: "http://den:8096", kind: "jellyfin", needsSignIn: true, mirrorDirection: "off" };
+  const mirrorChoices = async (url: string) => within((await rowOf(url)).getByRole("radiogroup", { name: "Mirror" }));
+  const choice = async (url: string, name: string) => (await mirrorChoices(url)).getByRole("radio", { name });
 
-  it("has a switch for each server that remembers the choice", async () => {
-    let included = false;
+  it("has one choice of four for each server, each explained", async () => {
+    await renderApp({ ...routes, "GET /api/media-sources": [attic, den] }, "/media-sources");
+
+    for (const { url } of [attic, den]) {
+      expect((await mirrorChoices(url)).getAllByRole("radio")).toHaveLength(4);
+      expect(await choice(url, "Off")).toHaveAccessibleDescription(/doesn't read or change this server/);
+      expect(await choice(url, "Both ways")).toHaveAccessibleDescription(/and the other way round/);
+      expect(await choice(url, "Copy from only")).toHaveAccessibleDescription(/never changes this one/);
+      expect(await choice(url, "Copy to only")).toHaveAccessibleDescription(/only here stays here/);
+    }
+    expect(await choice(attic.url, "Both ways")).toBeChecked();
+    expect(await choice(den.url, "Off")).toBeChecked();
+  });
+
+  it.each([
+    ["Both ways", "both_ways"],
+    ["Copy from only", "copy_from"],
+    ["Copy to only", "copy_to"],
+  ])("remembers %s and can go back to Off", async (label, direction) => {
+    let saved = "off";
     const { api, user } = await renderApp(
       {
         ...routes,
-        "GET /api/media-sources": () => [attic, { ...den, includedInMirror: included }],
+        "GET /api/media-sources": () => [attic, { ...den, mirrorDirection: saved }],
         "PUT /api/media-sources/2/mirror": async (request: Request) => {
-          included = (await request.clone().json()).included;
+          saved = (await request.clone().json()).direction;
           return null;
         },
       },
       "/media-sources",
     );
-    expect(await mirrorSwitch(attic.url)).toBeChecked();
-    expect(await mirrorSwitch(den.url)).not.toBeChecked();
+    await choice(den.url, label);
     const listed = api.requestsTo("GET", "/api/media-sources").length;
 
-    await user.click(await mirrorSwitch(den.url));
+    await user.click(await choice(den.url, label));
 
     await waitFor(() => expect(api.requestsTo("GET", "/api/media-sources").length).toBeGreaterThan(listed));
-    expect(await mirrorSwitch(den.url)).toBeChecked();
-    expect(await mirrorSwitch(attic.url)).toBeChecked();
-    expect(await api.requestsTo("PUT", "/api/media-sources/2/mirror")[0].json()).toEqual({ included: true });
+    expect(await choice(den.url, label)).toBeChecked();
+    expect(await choice(attic.url, "Both ways")).toBeChecked();
+    expect(await api.requestsTo("PUT", "/api/media-sources/2/mirror")[0].json()).toEqual({ direction });
 
-    await user.click(await mirrorSwitch(den.url));
+    await user.click(await choice(den.url, "Off"));
 
-    await waitFor(() => expect(included).toBe(false));
-    expect(await mirrorSwitch(den.url)).not.toBeChecked();
+    await waitFor(() => expect(saved).toBe("off"));
+    expect(await choice(den.url, "Off")).toBeChecked();
   });
 
-  it("chooses the libraries to mirror apart from those to sync, once the server is included", async () => {
+  it("saves quick changes one at a time, so the last one is kept", async () => {
+    const answers: (() => void)[] = [];
+    let saved = "off";
+    const { api, user } = await renderApp(
+      {
+        ...routes,
+        "GET /api/media-sources": () => [attic, { ...den, mirrorDirection: saved }],
+        "PUT /api/media-sources/2/mirror": async (request: Request) => {
+          const { direction } = await request.clone().json();
+          await new Promise<void>((resolve) => answers.push(resolve));
+          saved = direction;
+          return null;
+        },
+      },
+      "/media-sources",
+    );
+
+    await user.click(await choice(den.url, "Both ways"));
+    await user.click(await choice(den.url, "Copy from only"));
+
+    await waitFor(() => expect(answers).toHaveLength(1));
+    expect(api.requestsTo("PUT", "/api/media-sources/2/mirror")).toHaveLength(1);
+    answers[0]();
+    await waitFor(() => expect(answers).toHaveLength(2));
+    expect(await choice(den.url, "Copy from only")).toBeChecked();
+    answers[1]();
+    await waitFor(() => expect(saved).toBe("copy_from"));
+    expect(await choice(den.url, "Copy from only")).toBeChecked();
+  });
+
+  it.each(["both_ways", "copy_from", "copy_to", "off"])("offers the libraries to mirror unless it is off, with %s", async (mirrorDirection) => {
+    await renderApp(
+      {
+        ...routes,
+        "GET /api/media-sources": [{ ...attic, mirrorDirection }],
+        "GET /api/media-sources/1/libraries": [{ key: "a", title: "Anime", selected: true, mirrored: true, missing: false }],
+      },
+      "/media-sources",
+    );
+    const row = await rowOf(attic.url);
+    await row.findByRole("group", { name: /to sync to AniList/ });
+
+    const toMirror = row.queryByRole("group", { name: "Libraries to mirror" });
+    if (mirrorDirection === "off") expect(toMirror).not.toBeInTheDocument();
+    else expect(within(toMirror!).getByRole("button", { name: "Anime" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("chooses the libraries to mirror apart from those to sync", async () => {
     let mirrored: string[] = [];
     const { api, user } = await renderApp(
       {
@@ -194,11 +259,11 @@ describe("including Media Sources in Mirror", () => {
     expect(leftOut.queryByRole("group", { name: "Libraries to mirror" })).not.toBeInTheDocument();
   });
 
-  it("warns by each switch that every included server's sign-in should be the same person's", async () => {
+  it("warns by each choice that every server's sign-in should be the same person's", async () => {
     await renderApp({ ...routes, "GET /api/media-sources": [attic, den] }, "/media-sources");
 
     for (const { url } of [attic, den]) {
-      expect(await mirrorSwitch(url)).toHaveAccessibleDescription(/every included server should be signed in as the same person/i);
+      expect((await rowOf(url)).getByRole("radiogroup", { name: "Mirror" })).toHaveAccessibleDescription(/should be signed in as the same person/);
     }
   });
 
@@ -208,15 +273,15 @@ describe("including Media Sources in Mirror", () => {
       "/media-sources",
     );
 
-    await user.click(await mirrorSwitch(den.url));
+    await user.click(await choice(den.url, "Copy to only"));
 
     expect(await (await rowOf(den.url)).findByText("Saving the Mirror choice failed (500)")).toBeVisible();
-    await waitFor(async () => expect(await mirrorSwitch(den.url)).not.toBeChecked());
+    await waitFor(async () => expect(await choice(den.url, "Off")).toBeChecked());
   });
 });
 
 describe("adding a Jellyfin server", () => {
-  const jellyfin = { id: 2, url: "http://den:8096/jellyfin", kind: "jellyfin", needsSignIn: false };
+  const jellyfin = { id: 2, url: "http://den:8096/jellyfin", kind: "jellyfin", needsSignIn: false, mirrorDirection: "off" };
 
   const quickConnectPath = "/api/media-sources/jellyfin/quick-connect";
   const plexOnly = [source(1, "http://attic:32400", false)];
@@ -472,7 +537,7 @@ describe("adding a Jellyfin server", () => {
 
 describe("removing a Media Source", () => {
   it("asks first, then takes it off the page and offers to add another", async () => {
-    let sources = [{ id: 2, url: "http://den:8096", kind: "jellyfin", needsSignIn: false }];
+    let sources = [{ id: 2, url: "http://den:8096", kind: "jellyfin", needsSignIn: false, mirrorDirection: "off" }];
     const { api, user } = await renderApp(
       {
         ...routes,
@@ -512,7 +577,7 @@ describe("removing a Media Source", () => {
 });
 
 describe("signing in to a Jellyfin server again", () => {
-  const den = (needsSignIn: boolean) => ({ id: 2, url: "http://den:8096", kind: "jellyfin", needsSignIn });
+  const den = (needsSignIn: boolean) => ({ id: 2, url: "http://den:8096", kind: "jellyfin", needsSignIn, mirrorDirection: "off" });
   const signInPath = "/api/media-sources/jellyfin/2";
 
   const expired = (quickConnectEnabled: boolean) => {
@@ -670,7 +735,7 @@ describe("signing in to a Jellyfin server again", () => {
 });
 
 describe("adding Plex to a Jellyfin setup", () => {
-  const den = { id: 2, url: "http://den:8096", kind: "jellyfin", needsSignIn: false };
+  const den = { id: 2, url: "http://den:8096", kind: "jellyfin", needsSignIn: false, mirrorDirection: "off" };
   const noPlex = { displayName: "Reid", version: "1.2.3" };
 
   it.each([

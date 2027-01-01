@@ -22,6 +22,8 @@ type Source struct {
 	Shows       []Show
 	// ListsFilesWhole means a file holding several Episodes is one item there, so marking an item never marks another with its file.
 	ListsFilesWhole bool
+	// CanCopyFrom means Episodes Watched there count, and CanCopyTo that it can be changed.
+	CanCopyFrom, CanCopyTo bool
 }
 
 // Show has no TVDBID when none could be found, and then NoTVDBIDReason says why.
@@ -95,7 +97,7 @@ type Skipped struct {
 	Episodes    []EpisodeRef `json:"episodes"`
 }
 
-// NewPlan proposes each Episode Watched on any Source for the others that have it unplayed.
+// NewPlan proposes each Episode Watched on any Source that can be copied from for the others that have it unplayed and can be copied to.
 func NewPlan(pool []Source) Plan {
 	plan := Plan{Shows: []ShowChanges{}, Skipped: []Skipped{}}
 	shows := map[int64]*pooledShow{}
@@ -103,7 +105,7 @@ func NewPlan(pool []Source) Plan {
 	for i, source := range pool {
 		for _, s := range source.Shows {
 			if s.TVDBID <= 0 {
-				if s.hasWatched() {
+				if hasOtherToChange(pool, i) && s.hasWatched() {
 					plan.Skipped = append(plan.Skipped, Skipped{Title: s.Title, MediaSource: source.MediaSource, Reason: s.NoTVDBIDReason, Episodes: []EpisodeRef{}})
 					plan.Report.SkippedShows = append(plan.Report.SkippedShows, SkippedShow{Title: s.Title, MediaSourceID: source.MediaSource.ID, Reason: s.NoTVDBIDReason})
 				}
@@ -130,6 +132,13 @@ func NewPlan(pool []Source) Plan {
 	slices.SortStableFunc(plan.Skipped, func(a, b Skipped) int { return compareTitles(a.Title, b.Title) })
 	return plan
 }
+
+// hasOtherToChange says whether what is Watched on a Source could change another.
+func hasOtherToChange(pool []Source, source int) bool {
+	return pool[source].CanCopyFrom && (slices.ContainsFunc(pool[:source], Source.canCopyTo) || slices.ContainsFunc(pool[source+1:], Source.canCopyTo))
+}
+
+func (s Source) canCopyTo() bool { return s.CanCopyTo }
 
 func (p *pooledShow) describe(i *item) ItemDetails {
 	out := ItemDetails{ExternalIDs: i.holds[0].ids}
@@ -207,6 +216,8 @@ type pooledShow struct {
 	byKey    map[itemKey]*item
 	matcher  matcher
 	proposed map[*item]bool
+	// inferred are Watched only because they are the same as others that are.
+	inferred []*heldEpisode
 	report   Report
 	// sharingFile has the items linked by the files they are in, including the item itself.
 	sharingFile map[*item][]*item
@@ -255,6 +266,7 @@ func (p *pooledShow) episodes() []*heldEpisode {
 
 func (p *pooledShow) compare(pool []Source) ([]SourceChanges, []Skipped) {
 	p.matcher = newMatcher(p.episodes(), len(pool))
+	played := p.leaveOutPlaysOn(pool)
 	p.sharingFile = groupByFile(p.items, pool)
 	outdated := slices.DeleteFunc(slices.Clone(p.items), p.isUpToDate)
 	// An Episode about to be marked can link servers that share no provider with each other.
@@ -265,20 +277,31 @@ func (p *pooledShow) compare(pool []Source) ([]SourceChanges, []Skipped) {
 				found = append(found, i)
 			}
 		}
-		if len(found) == 0 {
+		var same []*heldEpisode
+		for _, e := range played {
+			if !e.watched && p.matcher.judge(e).isWatched {
+				same = append(same, e)
+			}
+		}
+		if len(found) == 0 && len(same) == 0 {
 			break
 		}
 		for _, i := range found {
 			p.proposed[i] = true
-			for _, e := range i.holds {
-				e.watched = true
-			}
+			same = append(same, i.holds...)
 		}
+		for _, e := range same {
+			e.watched = true
+		}
+		p.inferred = append(p.inferred, same...)
 	}
 	p.spreadDates()
 	var changes []SourceChanges
 	var skipped []Skipped
 	for source := range pool {
+		if !pool[source].CanCopyTo {
+			continue
+		}
 		var here []EpisodeChange
 		var skippedHere []Skipped
 		for _, i := range outdated {
@@ -312,15 +335,28 @@ func (p *pooledShow) compare(pool []Source) ([]SourceChanges, []Skipped) {
 	return changes, skipped
 }
 
-// spreadDates repeats because servers can be linked only through another one that is proposed too.
+// leaveOutPlaysOn returns what was played on servers that can't be copied from. It no longer counts as Watched, but can still link the others.
+func (p *pooledShow) leaveOutPlaysOn(pool []Source) []*heldEpisode {
+	var out []*heldEpisode
+	for _, e := range p.episodes() {
+		if pool[e.source].CanCopyFrom {
+			continue
+		}
+		if e.played {
+			out = append(out, e)
+		}
+		e.watched, e.counts, e.lastPlayedAt = false, false, nil
+	}
+	return out
+}
+
+// spreadDates repeats because servers can be linked only through another one that is inferred too.
 func (p *pooledShow) spreadDates() {
 	for changed := true; changed; {
 		changed = false
-		for i := range p.proposed {
-			for _, e := range i.holds {
-				if latest := p.matcher.lastPlayedAt(e); latest != e.lastPlayedAt {
-					e.lastPlayedAt, changed = latest, true
-				}
+		for _, e := range p.inferred {
+			if latest := p.matcher.lastPlayedAt(e); latest != e.lastPlayedAt {
+				e.lastPlayedAt, changed = latest, true
 			}
 		}
 	}

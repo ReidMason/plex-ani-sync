@@ -32,7 +32,9 @@ type heldEpisode struct {
 	files      []file
 	watched    bool
 	// played stays as the server reported it, while watched is also set once the Episode is proposed.
-	played       bool
+	played bool
+	// counts means it was really Watched, on a server that can be copied from.
+	counts       bool
 	lastPlayedAt *time.Time
 }
 
@@ -333,7 +335,7 @@ func newMatcher(episodes []*heldEpisode, servers int) matcher {
 		alike: map[serverPair]bool{}, numberedDifferently: map[serverPair]bool{},
 	}
 	for _, e := range episodes {
-		e.played = e.watched
+		e.played, e.counts = e.watched, e.watched
 		for _, id := range e.externalIDs() {
 			m.byID[id] = append(m.byID[id], e)
 		}
@@ -484,8 +486,8 @@ func (m matcher) judge(e *heldEpisode) verdict {
 			return verdict{doubt: conflictReason(e, c)}
 		}
 		if m.isMatch(e, c) {
-			// One that is only proposed was itself found through others, which can be another Episode than e.
-			if !c.played && m.isLinkedToAnother(e, c) {
+			// One that is only inferred was itself found through others, which can be another Episode than e.
+			if !c.counts && m.isLinkedToAnother(e, c) {
 				out.doubt = reasonLinkedToAnother
 				continue
 			}

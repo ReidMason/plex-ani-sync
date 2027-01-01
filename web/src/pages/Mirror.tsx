@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 
 import {
+  type ListedMediaSource,
   type MediaSource,
   type MirrorEpisode,
   type MirrorLeft,
@@ -148,7 +149,7 @@ function NothingToChange({ plan }: { plan: MirrorPlan }) {
   if (plan.mediaSourcesWithoutLibraries) return <Text tone="muted">Nothing to mark as played on the servers that could be compared.</Text>;
   return (
     <Text tone="muted">
-      {plan.unavailableMediaSources.length > 0 ? "The servers that could be read already agree." : "Every included server already agrees."} There is
+      {plan.unavailableMediaSources.length > 0 ? "The servers that could be read are already up to date." : "Every server is already up to date."} There is
       nothing to mark as played.
     </Text>
   );
@@ -251,7 +252,7 @@ function Plan({ plan, outdated }: { plan: MirrorPlan; outdated: boolean }) {
     <SwapFade swapKey={plan.madeAt} className="flex flex-col gap-6">
       {!outdated && (
         <>
-          <ServerNotices servers={plan}>This plan was made from the other included servers.</ServerNotices>
+          <ServerNotices servers={plan}>This plan was made from the other servers.</ServerNotices>
           {plan.shows.length === 0 && <NothingToChange plan={plan} />}
         </>
       )}
@@ -294,11 +295,18 @@ function LastRun({ run }: { run: MirrorRun }) {
         {readNothing(run) ? "Tried" : "Last ran"} <Time value={run.ranAt} /> · {readNothing(run) ? "nothing was marked" : runSummary(run)}
       </Text>
       {run.failure && <Alert variant="destructive">{mirrorFailure(run.failure)}</Alert>}
-      <ServerNotices servers={run}>{!run.failure && "The other included servers were mirrored."}</ServerNotices>
+      <ServerNotices servers={run}>{!run.failure && "The other servers were mirrored."}</ServerNotices>
       <Left title="Failed" left={run.failed} defaultOpen />
       <Left title="Skipped" left={run.skipped} defaultOpen={false} />
     </SwapFade>
   );
+}
+
+function missingFrom(sources: ListedMediaSource[]) {
+  const toCopyFrom = sources.filter(({ mirrorDirection: d }) => d === "both_ways" || d === "copy_from");
+  const toCopyTo = sources.filter(({ mirrorDirection: d }) => d === "both_ways" || d === "copy_to");
+  if (toCopyFrom.length === 0) return toCopyTo.length === 0 ? "a server to copy from and a different one to copy to" : "a server to copy from";
+  return toCopyFrom.some((from) => toCopyTo.some((to) => to.id !== from.id)) ? null : "a different server to copy to";
 }
 
 const refreshedByRun = ["mirror-last-run", "mirror-records", "anime"];
@@ -307,8 +315,8 @@ export function Mirror() {
   const queryClient = useQueryClient();
   const stored = useMirrorPlan();
   const lastRun = useLastMirrorRun();
-  const included = useMediaSources(true).data?.filter((s) => s.includedInMirror).length;
-  const tooFewIncluded = included !== undefined && included < 2;
+  const sources = useMediaSources(true).data;
+  const missing = sources && missingFrom(sources);
   const make = useMutation({
     mutationFn: makeMirrorPlan,
     onSuccess: (plan) => queryClient.setQueryData(["mirror-plan"], plan),
@@ -328,7 +336,7 @@ export function Mirror() {
   const elsewhere = useRunFromElsewhere(useActiveMirror(), "mirror-plan", make.isPending || run.isPending, refreshedByRun);
   const making = make.isPending || elsewhere.kind === "plan";
   const mirroring = run.isPending || elsewhere.kind === "mirror";
-  const cannotStart = included === undefined || tooFewIncluded || elsewhere.isPending;
+  const cannotStart = sources === undefined || missing !== null || elsewhere.isPending;
   const start = (mutation: typeof make | typeof run) => {
     make.reset();
     run.reset();
@@ -341,10 +349,10 @@ export function Mirror() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title="Mirror" description="Mark episodes watched on one media source as played on the others." />
-      {tooFewIncluded && (
+      {missing && (
         <Alert variant="warning">
           <span>
-            Mirror needs at least two media sources included, and you have {included === 0 ? "none" : "one"}.{" "}
+            Mirror needs {missing}.{" "}
             <AppLink to="/media-sources">Choose media sources</AppLink>
           </span>
         </Alert>

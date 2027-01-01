@@ -68,6 +68,8 @@ type serverWrites struct {
 	opened   mediasource.OpenSource
 	// writtenBy is kept in each record.
 	writtenBy store.MirrorWriter
+	// whyNotAllowed is asked just before each write, unless it is nil. An answer stops the rest.
+	whyNotAllowed func(context.Context) string
 
 	mu         sync.Mutex
 	unanswered int
@@ -81,6 +83,10 @@ func (sy *syncer) newServerWrites(userID int64, source store.MediaSource, identi
 // writeFile marks the copies in one file, in turn. Whether Plex marks the others along with the first is unknown, so all are recorded before any is sent.
 func (w *serverWrites) writeFile(ctx context.Context, copies []*copyToMark) {
 	if !w.isStillUnplayed(ctx, copies) {
+		return
+	}
+	if failure := w.stopUnlessAllowed(ctx); failure != "" {
+		failAll(copies, failure)
 		return
 	}
 	// Recorded first, so that no write goes unrecorded if the app stops midway.
@@ -99,6 +105,20 @@ func (w *serverWrites) writeFile(ctx context.Context, copies []*copyToMark) {
 			return
 		}
 	}
+}
+
+func (w *serverWrites) stopUnlessAllowed(ctx context.Context) string {
+	if w.whyNotAllowed == nil {
+		return ""
+	}
+	failure := w.whyNotAllowed(ctx)
+	if failure == "" {
+		return ""
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.stopped = cmp.Or(w.stopped, failure)
+	return failure
 }
 
 func failAll(copies []*copyToMark, failure string) {

@@ -28,8 +28,12 @@ func writeMirrored(w http.ResponseWriter, result any, err error) {
 		writeErrorBody(w, http.StatusBadGateway, map[string]any{"error": codeTooFewReachable, "unavailableMediaSources": tooFew.Unavailable})
 	case errors.Is(err, syncing.ErrMirrorPoolSameServer):
 		writeError(w, http.StatusConflict, codeMirrorSameServer)
-	case errors.Is(err, syncing.ErrMirrorPoolTooSmall):
-		writeError(w, http.StatusConflict, codeMirrorPoolTooSmall)
+	case errors.Is(err, syncing.ErrMirrorAllOff):
+		writeError(w, http.StatusConflict, codeMirrorAllOff)
+	case errors.Is(err, syncing.ErrNothingToCopyFrom):
+		writeError(w, http.StatusConflict, codeMirrorNothingToCopyFrom)
+	case errors.Is(err, syncing.ErrNothingToCopyTo):
+		writeError(w, http.StatusConflict, codeMirrorNothingToCopyTo)
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, codeInternal)
 	default:
