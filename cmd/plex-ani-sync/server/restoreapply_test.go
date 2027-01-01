@@ -233,7 +233,7 @@ func TestNothingIsRestoredUnlessTheServerCanBeBackedUpFirst(t *testing.T) {
 
 func (b *browser) assertNothingRestored(srv *plexservertest.Server, plan restorePlan) {
 	b.t.Helper()
-	if marks := srv.Marks(); len(marks) != 0 {
+	if marks := slices.Concat(srv.Marks(), srv.Unmarks()); len(marks) != 0 {
 		b.t.Errorf("marked %v, want nothing written", marks)
 	}
 	if backups := b.backups(); len(backups) != 1 {
@@ -282,7 +282,7 @@ func TestABackupOfAnotherPlexAccountCanBeRestoredAndStaysMarkedAsSuch(t *testing
 	}
 }
 
-func TestOnlyAdditionsInTheStoredPlanCanBeApproved(t *testing.T) {
+func TestOnlyChangesInTheStoredPlanCanBeApproved(t *testing.T) {
 	t.Parallel()
 	p, b, srv, made := watchedThenBackedUp(t)
 	srv.Unwatch(plexItem(0))
@@ -290,8 +290,8 @@ func TestOnlyAdditionsInTheStoredPlanCanBeApproved(t *testing.T) {
 	older := b.mustMakeRestorePlan(made.ID)
 	p.clock.Advance(time.Minute)
 	plan := b.mustMakeRestorePlan(made.ID)
-	withRemovals := additionsOf(plan)
-	withRemovals["removals"] = []string{plexItem(2)}
+	withAnotherRemoval := additionsOf(plan)
+	withAnotherRemoval["removals"] = []string{plexItem(2), plexItem(1)}
 
 	for name, c := range map[string]struct {
 		body   map[string]any
@@ -303,7 +303,9 @@ func TestOnlyAdditionsInTheStoredPlanCanBeApproved(t *testing.T) {
 		"a plan that was replaced":    {additionsOf(older), http.StatusConflict, "changes_not_in_plan"},
 		"no plan named":               {map[string]any{"additions": []string{plexItem(0)}}, http.StatusConflict, "changes_not_in_plan"},
 		"nothing":                     {map[string]any{"planMadeAt": plan.MadeAt}, http.StatusBadRequest, "invalid_items"},
-		"a removal":                   {withRemovals, http.StatusUnprocessableEntity, "removals_not_supported"},
+		"an addition as a removal":    {removalsOf(plan, plexItem(0)), http.StatusConflict, "changes_not_in_plan"},
+		"a removal not in the plan":   {withAnotherRemoval, http.StatusConflict, "changes_not_in_plan"},
+		"a removal in an older plan":  {removalsOf(older), http.StatusConflict, "changes_not_in_plan"},
 	} {
 		if status, applied := b.applyRestorePlan(c.body); status != c.status || applied.Error != c.code {
 			t.Errorf("%s: status %d %+v, want %d %s", name, status, applied, c.status, c.code)

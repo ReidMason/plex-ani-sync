@@ -100,6 +100,8 @@ type Found struct {
 	ShowExternalIDs media.ExternalIDs
 	ExternalIDs     media.ExternalIDs
 	Watched         bool
+	// LastPlayedAt is the real date, and ShownPlayedAt the one the server gives.
+	LastPlayedAt, ShownPlayedAt *time.Time
 }
 
 // Recheck finds the item of a planned change again. The doubt says why it may not be the same Episode any more, and is empty when it is.
@@ -115,6 +117,7 @@ func (i Items) Recheck(show ShowChanges, planned EpisodeChange) (found Found, do
 	}
 	return Found{
 		EpisodeRef: now.ref(), ShowTitle: now.show.Title, ShowExternalIDs: idsOf(now.show.ExternalIDs), ExternalIDs: idsOf(now.ExternalIDs), Watched: now.Watched,
+		LastPlayedAt: now.LastPlayedAt, ShownPlayedAt: now.ShownPlayedAt,
 	}, ""
 }
 

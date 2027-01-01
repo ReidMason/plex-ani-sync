@@ -37,6 +37,7 @@ func (e UnknownKindError) Error() string { return fmt.Sprintf("unknown media sou
 
 type connector interface {
 	open(ctx context.Context, userID int64, src store.MediaSource) (OpenSource, error)
+	openToRestore(ctx context.Context, userID int64, src store.MediaSource) (RestorableSource, error)
 	signInsNeeded(ctx context.Context, userID int64, sources []store.MediaSource) (map[int64]bool, error)
 	recheckSignIns(ctx context.Context, userID int64, rejected []store.MediaSource) (map[int64]bool, error)
 	signOut(ctx context.Context, src store.MediaSource)
@@ -248,6 +249,14 @@ type OpenSource interface {
 	MarkPlayed(ctx context.Context, itemID string, playedAt *time.Time) (*time.Time, error)
 }
 
+// RestorableSource can also destroy watch history. It is apart from OpenSource so that only a Restore can, and never a Mirror.
+type RestorableSource interface {
+	OpenSource
+	// MarkUnplayed also clears the item's play date, play count and resume position, even when it is already unplayed.
+	// It can also return media.ErrItemGone, or media.ErrUnconfirmed when the item may have been marked.
+	MarkUnplayed(ctx context.Context, itemID string) error
+}
+
 func identityOf(kind Kind, parts ...string) string {
 	return strings.Join(append([]string{string(kind)}, parts...), ":")
 }
@@ -262,6 +271,15 @@ func (s *Service) Open(ctx context.Context, userID int64, src store.MediaSource)
 		return nil, UnknownKindError{Kind(src.Kind)}
 	}
 	return c.open(ctx, userID, src)
+}
+
+// OpenToRestore fails like Open.
+func (s *Service) OpenToRestore(ctx context.Context, userID int64, src store.MediaSource) (RestorableSource, error) {
+	c, ok := s.connectors[Kind(src.Kind)]
+	if !ok {
+		return nil, UnknownKindError{Kind(src.Kind)}
+	}
+	return c.openToRestore(ctx, userID, src)
 }
 
 // RecheckSignIns reports, by Media Source ID, which of the sources that rejected their credentials need the User to sign in again.

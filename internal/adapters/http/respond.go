@@ -61,7 +61,6 @@ const (
 	codeNoRestoreTarget         errorCode = "restore_target_missing"
 	codeRestoreTargetDown       errorCode = "restore_target_unavailable"
 	codeRestoreAccountChanged   errorCode = "restore_account_changed"
-	codeRemovalsNotSupported    errorCode = "removals_not_supported"
 	codeNotFound                errorCode = "not_found"
 	codeThrottled               errorCode = "throttled"
 	codeUserNotFound            errorCode = "user_not_found"

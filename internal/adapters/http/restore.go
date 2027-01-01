@@ -47,8 +47,6 @@ func (h *handlers) applyRestorePlan(w http.ResponseWriter, r *http.Request, s st
 	switch {
 	case errors.Is(err, syncing.ErrInvalidItems):
 		writeError(w, http.StatusBadRequest, codeInvalidItems)
-	case errors.Is(err, syncing.ErrRemovalsNotSupported):
-		writeError(w, http.StatusUnprocessableEntity, codeRemovalsNotSupported)
 	case errors.Is(err, syncing.ErrNoPlan):
 		writeError(w, http.StatusNotFound, codeNoPlan)
 	case errors.Is(err, syncing.ErrChangesNotInPlan):

@@ -149,7 +149,7 @@ type RestorePlan struct {
 	MadeAt        time.Time
 }
 
-// MirrorWriter is what marked an item as played.
+// MirrorWriter is what marked an item.
 type MirrorWriter string
 
 const (
@@ -157,11 +157,21 @@ const (
 	WrittenByRestore MirrorWriter = "restore"
 )
 
-// MirrorRecord is one attempt by a Mirror or a Restore to mark an item as played on a Media Source, which may since have been removed.
+// MarkedAs is what an item was marked as.
+type MarkedAs string
+
+const (
+	MarkedAsWatched MarkedAs = "watched"
+	// MarkedAsUnwatched is only ever done by a Restore.
+	MarkedAsUnwatched MarkedAs = "unwatched"
+)
+
+// MirrorRecord is one attempt by a Mirror or a Restore to mark an item on a Media Source, which may since have been removed.
 type MirrorRecord struct {
 	ID              int64
 	UserID          int64
 	WrittenBy       MirrorWriter
+	MarkedAs        MarkedAs
 	AttemptedAt     time.Time
 	MediaSourceURL  string
 	MediaSourceKind string
@@ -212,6 +222,8 @@ type FalsePlay struct {
 	AttemptedAt         time.Time
 	ShownPlayedAt       *time.Time
 	RealPlayedAt        *time.Time
+	// UnwatchedAt is when a Restore next marked the item as unwatched, or nil when none has.
+	UnwatchedAt *time.Time
 }
 
 // BackupOrigin identifies what a Backup was made of by details that outlive the Media Source or Tracker.

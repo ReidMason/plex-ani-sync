@@ -23,6 +23,8 @@ type FalsePlay struct {
 	AttemptedAt    time.Time
 	ShownPlayedAt  *time.Time
 	RealPlayedAt   *time.Time
+	// UnwatchedAt is when the item was next marked as unwatched, which ended this play. A later one is real.
+	UnwatchedAt *time.Time
 }
 
 // FalsePlays finds the plays that weren't real, on any server and whichever address it now has.
@@ -96,6 +98,9 @@ func (f FalsePlays) find(c readCopy) (realPlayedAt *time.Time, found bool) {
 	}
 	best := unrelated
 	consider := func(p FalsePlay) {
+		if p.UnwatchedAt != nil && !c.LastWatchedAt.Before(*p.UnwatchedAt) {
+			return
+		}
 		if l := p.likenessTo(c); l > best {
 			best, realPlayedAt = l, p.RealPlayedAt
 		}

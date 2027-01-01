@@ -57,6 +57,14 @@ func (s *Server) PlayAt(ratingKey string, at time.Time) {
 	s.episode(ratingKey).play(at)
 }
 
+// StartAt has the user play an episode on the server itself up to a resume position in milliseconds.
+func (s *Server) StartAt(ratingKey string, at time.Time, position int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.episode(ratingKey)
+	e.LastViewedAt, e.ViewOffset = at.Unix(), position
+}
+
 // Unwatch has the user mark an episode as unplayed on the server itself.
 func (s *Server) Unwatch(ratingKey string) {
 	s.mu.Lock()
