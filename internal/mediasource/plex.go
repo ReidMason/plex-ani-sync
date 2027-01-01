@@ -58,9 +58,9 @@ func (p plexConnector) open(ctx context.Context, userID int64, src store.MediaSo
 	return p.connect(ctx, userID, src)
 }
 
-func (p plexConnector) openToRestore(ctx context.Context, userID int64, src store.MediaSource) (RestorableSource, error) {
+func (p plexConnector) openToUnwatch(ctx context.Context, userID int64, src store.MediaSource) (UnwatchingSource, error) {
 	opened, err := p.connect(ctx, userID, src)
-	return restorablePlex{opened}, err
+	return unwatchingPlex{opened}, err
 }
 
 func (p plexConnector) connect(ctx context.Context, userID int64, src store.MediaSource) (openPlex, error) {
@@ -118,9 +118,9 @@ func (o openPlex) MarkPlayed(ctx context.Context, itemID string, _ *time.Time) (
 	return o.servers.MarkPlayed(ctx, o.conn, itemID)
 }
 
-type restorablePlex struct{ openPlex }
+type unwatchingPlex struct{ openPlex }
 
-func (r restorablePlex) MarkUnplayed(ctx context.Context, itemID string) error {
+func (r unwatchingPlex) MarkUnplayed(ctx context.Context, itemID string) error {
 	return r.servers.MarkUnplayed(ctx, r.conn, itemID)
 }
 

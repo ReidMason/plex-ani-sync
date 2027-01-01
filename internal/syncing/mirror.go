@@ -73,36 +73,45 @@ func (sy *syncer) MakeMirrorPlan(userID int64) (MirrorPlan, error) {
 }
 
 func (sy *syncer) makeMirrorPlan(ctx context.Context, userID int64) (MirrorPlan, error) {
-	_, _, content, err := sy.workOutMirror(ctx, userID)
+	work, err := sy.workOutMirror(ctx, userID)
 	if err != nil {
 		return MirrorPlan{}, err
 	}
-	raw, err := json.Marshal(content)
+	raw, err := json.Marshal(work.plan)
 	if err != nil {
 		return MirrorPlan{}, err
 	}
-	plan := MirrorPlan{mirrorPlanContent: content, MadeAt: sy.now()}
+	plan := MirrorPlan{mirrorPlanContent: work.plan, MadeAt: sy.now()}
 	return plan, sy.db.SaveMirrorPlan(ctx, userID, store.MirrorPlan{Plan: raw, MadeAt: plan.MadeAt})
 }
 
+// mirrorWork is what the Media Sources were read as, and what a Mirror would do about it.
+type mirrorWork struct {
+	pool     mirrorPoolRead
+	memory   mirrorMemory
+	sources  []mirror.Source
+	restored []mirror.RestoredPlay
+	plan     mirrorPlanContent
+}
+
 // workOutMirror reads the pool afresh and compares it with what is remembered, without changing that. It fails like readMirrorPool.
-func (sy *syncer) workOutMirror(ctx context.Context, userID int64) (mirrorPoolRead, mirrorMemory, mirrorPlanContent, error) {
-	pool, err := sy.readMirrorPool(ctx, userID)
-	if err != nil {
-		return mirrorPoolRead{}, mirrorMemory{}, mirrorPlanContent{}, err
+func (sy *syncer) workOutMirror(ctx context.Context, userID int64) (work mirrorWork, err error) {
+	if work.pool, err = sy.readMirrorPool(ctx, userID); err != nil {
+		return mirrorWork{}, err
 	}
-	memory, err := sy.recall(ctx, userID, pool)
-	if err != nil {
-		return mirrorPoolRead{}, mirrorMemory{}, mirrorPlanContent{}, err
+	if work.memory, err = sy.recall(ctx, userID, work.pool); err != nil {
+		return mirrorWork{}, err
 	}
-	sources, err := memory.addTo(pool.sources)
-	if err != nil {
-		return mirrorPoolRead{}, mirrorMemory{}, mirrorPlanContent{}, err
+	if work.sources, err = work.memory.addTo(work.pool.sources); err != nil {
+		return mirrorWork{}, err
 	}
-	content := mirrorPlanContent{Plan: mirror.NewPlan(sources), mirrorPoolJSON: mirrorPoolJSON{Unavailable: toUnavailableJSON(pool.unavailable)}}
+	if work.restored, err = sy.restoredPlays(ctx, userID); err != nil {
+		return mirrorWork{}, err
+	}
+	content := mirrorPlanContent{Plan: mirror.NewPlan(work.sources, work.restored...), mirrorPoolJSON: mirrorPoolJSON{Unavailable: toUnavailableJSON(work.pool.unavailable)}}
 	logMatching(sy.log(ctx), content.Report)
 	logUnwatches(sy.log(ctx), content.Plan)
-	for _, read := range pool.reads {
+	for _, read := range work.pool.reads {
 		for _, source := range read.sameAs {
 			content.SameServers = append(content.SameServers, sameServerJSON{mediaSourceJSON: toMediaSourceJSON(source), SameAs: toMediaSourceJSON(read.source)})
 		}
@@ -110,5 +119,6 @@ func (sy *syncer) workOutMirror(ctx context.Context, userID int64) (mirrorPoolRe
 			content.WithoutLibraries = append(content.WithoutLibraries, toMediaSourceJSON(read.source))
 		}
 	}
-	return pool, memory, content, nil
+	work.plan = content
+	return work, nil
 }

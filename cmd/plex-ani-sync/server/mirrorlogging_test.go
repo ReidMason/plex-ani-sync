@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -115,9 +116,12 @@ func assertOneRunID(t *testing.T, lines []logLine) string {
 	return id
 }
 
+var loggedTimes = regexp.MustCompile(`"time":"[^"]*"`)
+
 func assertPrivate(t *testing.T, logs *logBuffer, private []string) {
 	t.Helper()
-	for raw := range strings.Lines(logs.String()) {
+	// The digits of a time can be those of a secret.
+	for raw := range strings.Lines(loggedTimes.ReplaceAllString(logs.String(), "")) {
 		for _, secret := range private {
 			if strings.Contains(raw, secret) {
 				t.Errorf("%q is in the log: %s", secret, raw)

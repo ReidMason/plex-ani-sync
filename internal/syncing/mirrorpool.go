@@ -220,6 +220,7 @@ func (sy *syncer) mirrorSources(ctx context.Context, userID int64, reads []sourc
 	sources := make([]mirror.Source, len(reads))
 	for i, read := range reads {
 		sources[i].MediaSource = mirror.MediaSource(toMediaSourceJSON(read.source))
+		sources[i].ServerIdentity = read.identity
 		sources[i].CanCopyFrom, sources[i].CanCopyTo = read.direction.CanCopyFrom(), read.direction.CanCopyTo()
 		sources[i].ListsFilesWhole = mediasource.Kind(read.source.Kind).ListsFilesWhole()
 		for _, s := range read.shows {

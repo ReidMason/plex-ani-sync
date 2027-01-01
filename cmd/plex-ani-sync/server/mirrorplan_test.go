@@ -50,6 +50,7 @@ type mirrorSource struct {
 type mirrorLeft []struct {
 	Title       string          `json:"title"`
 	Reason      string          `json:"reason"`
+	MarkAs      string          `json:"markAs"`
 	MediaSource mediaSource     `json:"mediaSource"`
 	Episodes    []mirrorEpisode `json:"episodes"`
 }

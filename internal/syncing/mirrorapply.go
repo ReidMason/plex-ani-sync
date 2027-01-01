@@ -5,6 +5,7 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/ReidMason/plex-ani-sync/internal/media"
 	"github.com/ReidMason/plex-ani-sync/internal/mirror"
@@ -38,6 +39,8 @@ const (
 	copyKept copyOutcome = iota
 	copyWritten
 	copyNotNeeded
+	// copyPlayedSince is only for one to unwatch.
+	copyPlayedSince
 )
 
 type copyToMark struct {
@@ -46,18 +49,18 @@ type copyToMark struct {
 	showTitle string
 	mirror.EpisodeRef
 	mirror.ItemDetails
+	// backedUpPlayedAt is the date the server gave when it was backed up, for one to unwatch.
+	backedUpPlayedAt *time.Time
+
 	outcome copyOutcome
 	failure string
 }
 
-func changesOf(plan mirror.Plan, as mirror.MarkAs) []*mirrorChange {
+func changesOf(plan mirror.Plan) []*mirrorChange {
 	var out []*mirrorChange
 	for _, show := range plan.Shows {
 		for _, source := range show.MediaSources {
 			for _, e := range source.Episodes {
-				if e.MarkAs != as {
-					continue
-				}
 				c := &mirrorChange{EpisodeChange: e, showTitle: show.Title, mediaSource: source.MediaSource}
 				for _, id := range e.ItemIDs {
 					c.copies = append(c.copies, &copyToMark{itemID: id, tvdbID: show.TVDBID, showTitle: show.Title, EpisodeRef: e.EpisodeRef, ItemDetails: e.Details[id]})
@@ -70,7 +73,7 @@ func changesOf(plan mirror.Plan, as mirror.MarkAs) []*mirrorChange {
 }
 
 // applyMirror makes each change on its own, leaving its outcome in its copies.
-func (sy *syncer) applyMirror(ctx context.Context, userID int64, pool mirrorPoolRead, changes []*mirrorChange) error {
+func (sy *syncer) applyMirror(ctx context.Context, userID int64, work mirrorWork, changes []*mirrorChange) error {
 	if len(changes) == 0 {
 		return nil
 	}
@@ -84,19 +87,16 @@ func (sy *syncer) applyMirror(ctx context.Context, userID int64, pool mirrorPool
 		return err
 	}
 	var servers sync.WaitGroup
-	for _, read := range pool.reads {
-		var copies []*copyToMark
-		for _, c := range changes {
-			if c.mediaSource.ID == read.source.ID {
-				copies = append(copies, c.copies...)
-			}
-		}
-		if len(copies) == 0 {
+	for i, read := range work.pool.reads {
+		onServer := slices.DeleteFunc(slices.Clone(changes), func(c *mirrorChange) bool { return c.mediaSource.ID != read.source.ID })
+		if len(onServer) == 0 {
 			continue
 		}
+		toWatch, toUnwatch := splitByKind(onServer)
 		server, failure := findAgain(read, identified, unidentified)
 		if failure = cmp.Or(failure, whyNotCopiedTo(read.source.ID, server)); failure != "" {
-			failAll(copies, failure)
+			failAll(copiesOf(onServer), failure)
+			sy.logUnwatched(ctx, userID, read.source.ID, toUnwatch)
 			continue
 		}
 		servers.Go(func() {
@@ -104,7 +104,13 @@ func (sy *syncer) applyMirror(ctx context.Context, userID int64, pool mirrorPool
 			defer sy.dropCachedShows(context.WithoutCancel(ctx), read.selection, read.opened.SignInID())
 			writes := sy.newServerWrites(userID, read.source, read.identity, read.opened, store.WrittenByMirror)
 			writes.whyNotAllowed = func(ctx context.Context) string { return sy.whyNoLongerCopiedTo(ctx, userID, read.source.ID, server) }
-			writes.writeAll(ctx, copies)
+			if len(toWatch) > 0 {
+				writes.writeAll(ctx, copiesOf(toWatch))
+			}
+			if len(toUnwatch) > 0 {
+				writes.unwatchMirrored(ctx, read, work.memory.servers[i], toUnwatch)
+				sy.logUnwatched(ctx, userID, read.source.ID, toUnwatch)
+			}
 		})
 	}
 	servers.Wait()
@@ -159,6 +165,25 @@ func (sy *syncer) whyNoLongerCopiedTo(ctx context.Context, userID, sourceID int6
 	return whyNotCopiedTo(sourceID, now)
 }
 
+func splitByKind(changes []*mirrorChange) (toWatch, toUnwatch []*mirrorChange) {
+	for _, c := range changes {
+		if c.MarkAs == mirror.MarkAsUnwatched {
+			toUnwatch = append(toUnwatch, c)
+			continue
+		}
+		toWatch = append(toWatch, c)
+	}
+	return toWatch, toUnwatch
+}
+
+func copiesOf(changes []*mirrorChange) []*copyToMark {
+	var out []*copyToMark
+	for _, c := range changes {
+		out = append(out, c.copies...)
+	}
+	return out
+}
+
 // outcome is copyKept, with why, when any copy couldn't be marked.
 func (c *mirrorChange) outcome() (out copyOutcome, failure string) {
 	out = copyNotNeeded
@@ -166,8 +191,12 @@ func (c *mirrorChange) outcome() (out copyOutcome, failure string) {
 		switch each.outcome {
 		case copyKept:
 			return copyKept, each.failure
+		case copyPlayedSince:
+			out = copyPlayedSince
 		case copyWritten:
-			out = copyWritten
+			if out == copyNotNeeded {
+				out = copyWritten
+			}
 		}
 	}
 	return out, ""
@@ -175,26 +204,50 @@ func (c *mirrorChange) outcome() (out copyOutcome, failure string) {
 
 func (r *mirrorRunContent) settle(changes []*mirrorChange) {
 	for _, c := range changes {
-		switch outcome, failure := c.outcome(); outcome {
-		case copyKept:
+		outcome, failure := c.outcome()
+		isUnwatch := c.MarkAs == mirror.MarkAsUnwatched
+		switch {
+		case outcome == copyKept:
 			r.addFailed(c, failure)
-		case copyWritten:
+		case outcome == copyPlayedSince:
+			r.PlayedSince += c.Count()
+		case outcome == copyWritten && isUnwatch:
+			r.Unwatched += c.Count()
+		case outcome == copyWritten:
 			r.Marked += c.Count()
-		case copyNotNeeded:
+		case isUnwatch:
+			r.AlreadyUnwatched += c.Count()
+		default:
 			r.NotNeeded += c.Count()
 		}
 	}
 }
 
 func (r *mirrorRunContent) addFailed(c *mirrorChange, reason string) {
-	at := slices.IndexFunc(r.Failed, func(f mirror.Skipped) bool {
-		return f.Title == c.showTitle && f.MediaSource == c.mediaSource && f.Reason == reason
+	at := slices.IndexFunc(r.Failed, func(f failedChanges) bool {
+		return f.MarkAs == c.MarkAs && f.Title == c.showTitle && f.MediaSource == c.mediaSource && f.Reason == reason
 	})
 	if at < 0 {
 		at = len(r.Failed)
-		r.Failed = append(r.Failed, mirror.Skipped{Title: c.showTitle, MediaSource: c.mediaSource, Reason: reason})
+		r.Failed = append(r.Failed, failedChanges{MarkAs: c.MarkAs, Skipped: mirror.Skipped{Title: c.showTitle, MediaSource: c.mediaSource, Reason: reason}})
 	}
 	r.Failed[at].Episodes = append(r.Failed[at].Episodes, c.EpisodeRef)
+}
+
+func (sy *syncer) restoredPlays(ctx context.Context, userID int64) ([]mirror.RestoredPlay, error) {
+	rows, err := sy.db.ListRestoredPlays(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	plays := make([]mirror.RestoredPlay, len(rows))
+	for i, r := range rows {
+		e := r.Episode
+		plays[i] = mirror.RestoredPlay{
+			TVDBID: e.ShowTVDBID, EpisodeRef: mirror.EpisodeRef{Season: e.Season, Number: e.Number, LastNumber: e.LastNumber},
+			ExternalIDs: media.ExternalIDs{TVDB: e.TVDBID, TMDB: e.TMDBID, IMDB: e.IMDBID}, ServerIdentity: r.MediaSourceIdentity, ItemID: r.ItemID, At: r.AttemptedAt,
+		}
+	}
+	return plays, nil
 }
 
 // falsePlays must be loaded after the Media Sources are read, so that it has every mark a read could see.
