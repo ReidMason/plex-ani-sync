@@ -96,6 +96,24 @@ describe("Mirror page", () => {
     expect(screen.getByRole("button", { name: "Make a new plan" })).toBeEnabled();
   });
 
+  it("clears the plan as soon as a new one is asked for, and brings it back if that fails", async () => {
+    let fail = () => {};
+    const answer = new Promise((resolve) => {
+      fail = () => resolve({ status: 409, body: { error: "sync_in_progress" } });
+    });
+    const { user } = await openMirror({ "POST /api/mirror/plan": () => answer });
+    await screen.findByRole("heading", { name: "Frieren" });
+
+    await user.click(screen.getByRole("button", { name: "Make a new plan" }));
+
+    expect(screen.queryByRole("heading", { name: "Frieren" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Made/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Making a plan\./)).toBeVisible();
+    fail();
+
+    expect(await screen.findByRole("heading", { name: "Frieren" })).toBeVisible();
+  });
+
   it("replaces the plan with a new one", async () => {
     const { user } = await openMirror({ "POST /api/mirror/plan": agreed });
     await screen.findByRole("heading", { name: "Frieren" });

@@ -367,7 +367,7 @@ export function Mirror() {
                 Plan
               </Heading>
               {stored.isPending && <Skeleton role="status" aria-label="Loading plan" className="h-6 w-64 max-w-full" />}
-              {stored.data && (
+              {stored.data && !making && (
                 <Text tone="muted">
                   Made <Time value={stored.data.madeAt} /> · {planSummary(stored.data)}
                 </Text>
@@ -412,11 +412,11 @@ export function Mirror() {
       {make.error instanceof TooFewReachable && <UnavailableWarning sources={make.error.unavailable} />}
       {apply.isError && <Alert variant="destructive">{apply.error.message}</Alert>}
       {apply.data && <UnavailableWarning sources={apply.data.unavailableMediaSources}>Changes that could not be checked were left in the plan.</UnavailableWarning>}
-      {stored.data && (
+      {stored.data && !making && (
         <Plan
           plan={stored.data}
-          outdated={making || failedToMake}
-          busy={making || marking}
+          outdated={failedToMake}
+          busy={marking}
           marking={marking}
           onApprove={(changes) => {
             make.reset();
