@@ -214,3 +214,59 @@ func (q *Queries) ListMirrorRecords(ctx context.Context, userID int64) ([]ListMi
 	}
 	return items, nil
 }
+
+const listRestoredPlays = `-- name: ListRestoredPlays :many
+SELECT p.media_source_identity, p.item_id, p.attempted_at, p.show_tvdb_id, p.season, p.episode_number, p.last_episode_number, p.episode_tvdb_id, p.episode_tmdb_id, p.episode_imdb_id
+FROM mirror_records p
+WHERE p.user_id = $1 AND p.written_by = 'restore' AND p.marked_as = 'watched' AND p.outcome <> 'failed'
+    AND NOT EXISTS (
+        SELECT 1 FROM mirror_records u
+        WHERE u.user_id = p.user_id AND u.marked_as = 'unwatched' AND u.outcome = 'succeeded' AND u.media_source_identity = p.media_source_identity
+            AND u.item_id = p.item_id AND u.id > p.id
+    )
+ORDER BY p.id
+`
+
+type ListRestoredPlaysRow struct {
+	MediaSourceIdentity string
+	ItemID              string
+	AttemptedAt         pgtype.Timestamptz
+	ShowTvdbID          int64
+	Season              int32
+	EpisodeNumber       pgtype.Int4
+	LastEpisodeNumber   pgtype.Int4
+	EpisodeTvdbID       string
+	EpisodeTmdbID       string
+	EpisodeImdbID       string
+}
+
+func (q *Queries) ListRestoredPlays(ctx context.Context, userID int64) ([]ListRestoredPlaysRow, error) {
+	rows, err := q.db.Query(ctx, listRestoredPlays, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRestoredPlaysRow
+	for rows.Next() {
+		var i ListRestoredPlaysRow
+		if err := rows.Scan(
+			&i.MediaSourceIdentity,
+			&i.ItemID,
+			&i.AttemptedAt,
+			&i.ShowTvdbID,
+			&i.Season,
+			&i.EpisodeNumber,
+			&i.LastEpisodeNumber,
+			&i.EpisodeTvdbID,
+			&i.EpisodeTmdbID,
+			&i.EpisodeImdbID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

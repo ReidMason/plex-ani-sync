@@ -35,10 +35,19 @@ type Copy struct {
 	LastWatchedAt *time.Time
 	// AddedAt is when the server says it was added, or nil when it doesn't. ShowsWithFiles always asks for it.
 	AddedAt *time.Time
-	// Mirrored means its play came from a Mirror or a Restore, and LastWatchedAt was corrected.
-	Mirrored bool
+	// Mirrored means its play came from a Mirror or a Restore, and LastWatchedAt was corrected from FalseWatchedAt.
+	Mirrored       bool
+	FalseWatchedAt *time.Time
 	// Details are only given by DetailedShows.
 	Details *CopyDetails
+}
+
+// ShownWatchedAt is the date the server gave, even of a False Play.
+func (c Copy) ShownWatchedAt() *time.Time {
+	if c.Mirrored {
+		return c.FalseWatchedAt
+	}
+	return c.LastWatchedAt
 }
 
 // CopyDetails is what else a server keeps about an item, as it gave it.

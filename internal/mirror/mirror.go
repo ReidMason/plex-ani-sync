@@ -1,4 +1,4 @@
-// Package mirror works out which Episodes to mark as played so that every Media Source in a pool agrees on what is Watched.
+// Package mirror works out which Episodes to mark as played or unwatched so that every Media Source in a pool agrees on what is Watched.
 package mirror
 
 import (
@@ -19,11 +19,15 @@ type MediaSource struct {
 // Source is a Media Source in the pool with the Shows read from its mirrored Libraries.
 type Source struct {
 	MediaSource MediaSource
-	Shows       []Show
+	// ServerIdentity names the server and account, as in a FalsePlay.
+	ServerIdentity string
+	Shows          []Show
 	// ListsFilesWhole means a file holding several Episodes is one item there, so marking an item never marks another with its file.
 	ListsFilesWhole bool
 	// Remembered is what earlier runs saw on this server, by item ID. It is nil when whose watched state was read isn't known.
 	Remembered map[string]Remembered
+	// Unwatched has the items a Mirror marked as unwatched since they were read, by ID.
+	Unwatched map[string]bool
 	// Unavailable means its items couldn't be read, so Shows only has what WaitingOn gave, and nothing is proposed for it.
 	Unavailable bool
 	// CanCopyFrom means Episodes Watched there count, and CanCopyTo that it can be changed.
@@ -102,6 +106,8 @@ type ItemDetails struct {
 	SharesFileWith []string
 	// LastPlayedAt is when its Episodes were really last played, or nil when no server knows.
 	LastPlayedAt *time.Time
+	// ShownPlayedAt is the date its server gave for it, even of a False Play.
+	ShownPlayedAt *time.Time
 }
 
 // Skipped has no Episodes when the whole Show was skipped.
@@ -113,8 +119,8 @@ type Skipped struct {
 }
 
 // NewPlan proposes each Episode Watched on any Source that can be copied from for the others that have it unplayed and can be copied to. One the User unwatched is
-// proposed as unwatched instead.
-func NewPlan(pool []Source) Plan {
+// proposed as unwatched instead, unless a Restore has put its play back since.
+func NewPlan(pool []Source, restored ...RestoredPlay) Plan {
 	plan := Plan{Shows: []ShowChanges{}, Skipped: []Skipped{}}
 	shows := map[int64]*pooledShow{}
 	var inOrder []*pooledShow
@@ -132,10 +138,11 @@ func NewPlan(pool []Source) Plan {
 				shows[s.TVDBID] = newPooledShow(s.TVDBID)
 				inOrder = append(inOrder, shows[s.TVDBID])
 			}
-			shows[s.TVDBID].add(i, s)
+			shows[s.TVDBID].add(i, s.without(source.Unwatched))
 		}
 	}
 	for _, s := range inOrder {
+		s.restored = restored
 		changes, skipped := s.compare(pool)
 		if len(changes) > 0 {
 			plan.Shows = append(plan.Shows, ShowChanges{TVDBID: s.tvdbID, Title: s.title, MediaSources: changes})
@@ -159,7 +166,7 @@ func hasOtherToChange(pool []Source, source int) bool {
 func (s Source) canCopyTo() bool { return s.CanCopyTo }
 
 func (p *pooledShow) describe(i *item) ItemDetails {
-	out := ItemDetails{ExternalIDs: i.holds[0].ids}
+	out := ItemDetails{ExternalIDs: i.holds[0].ids, ShownPlayedAt: i.shownPlayedAt}
 	for _, other := range p.sharingFile[i] {
 		if other != i {
 			out.SharesFileWith = append(out.SharesFileWith, other.id)
@@ -187,6 +194,8 @@ type item struct {
 	// addedAt is nil when the server gave none.
 	addedAt *time.Time
 	played  bool
+	// shownPlayedAt is the date the server gave, even of a False Play.
+	shownPlayedAt *time.Time
 	// mirrored means a Mirror or a Restore played it.
 	mirrored bool
 	holds    []*heldEpisode
@@ -241,6 +250,7 @@ type pooledShow struct {
 	report   Report
 	// sharingFile has the items linked by the files they are in, including the item itself.
 	sharingFile map[*item][]*item
+	restored    []RestoredPlay
 	unwatching
 }
 
@@ -264,7 +274,7 @@ func (p *pooledShow) add(source int, s Show) {
 func (p *pooledShow) itemOf(source int, held media.Copy) *item {
 	key := itemKey{source, held.ItemID}
 	if p.byKey[key] == nil {
-		p.byKey[key] = &item{source: source, id: held.ItemID, files: held.Files, addedAt: held.AddedAt, played: held.Watched, mirrored: held.Mirrored}
+		p.byKey[key] = &item{source: source, id: held.ItemID, files: held.Files, addedAt: held.AddedAt, played: held.Watched, shownPlayedAt: held.ShownWatchedAt(), mirrored: held.Mirrored}
 		p.items = append(p.items, p.byKey[key])
 	}
 	return p.byKey[key]

@@ -16,6 +16,7 @@ const (
 	reasonStillWaiting    = "It is still waiting from an earlier run"
 	reasonCopyWatched     = "Another copy on the server is still watched"
 	reasonPlayedSince     = "It was played since it was last seen watched"
+	reasonRestoredSince   = "A restore marked it as played since it was last seen watched"
 	reasonMarkedSince     = "It was marked as played on another server since the last run"
 	reasonWatchedNowhere  = "No other server has it watched"
 	reasonAddedAgain      = "Its added date changed"
@@ -146,7 +147,7 @@ func (p *pooledShow) findUnwatched(pool []Source) []unwatched {
 	var found []unwatched
 	for _, i := range p.items {
 		r, isKnown := pool[i.source].Remembered[i.id]
-		if !pool[i.source].CanCopyFrom || i.played || !isKnown || r.SeenWatchedAt == nil {
+		if !pool[i.source].CanCopyFrom || pool[i.source].Unwatched[i.id] || i.played || !isKnown || r.SeenWatchedAt == nil {
 			continue
 		}
 		if !isSameAddedDate(i.addedAt, r.AddedAt) {
@@ -208,6 +209,8 @@ func (p *pooledShow) settle(pool []Source, u unwatched) (UnwatchOutcome, string)
 		return UnwatchNotCounted, reasonCopyWatched
 	case p.isPlayedSince(u):
 		return UnwatchCancelled, reasonPlayedSince
+	case p.isRestoredSince(pool, u):
+		return UnwatchCancelled, reasonRestoredSince
 	case p.isMarkedByUserSince(pool, u):
 		return UnwatchCancelled, reasonMarkedSince
 	case p.isWatchedNowhereElse(pool, u):
@@ -230,6 +233,14 @@ func (p *pooledShow) isWatchedInAnotherCopy(u unwatched) bool {
 func (p *pooledShow) isPlayedSince(u unwatched) bool {
 	since := u.seenAt.Truncate(time.Second)
 	return slices.ContainsFunc(u.involved, func(c *heldEpisode) bool { return c.counts && c.lastPlayedAt != nil && !c.lastPlayedAt.Before(since) })
+}
+
+func (p *pooledShow) isRestoredSince(pool []Source, u unwatched) bool {
+	return slices.ContainsFunc(p.restored, func(r RestoredPlay) bool {
+		return !r.At.Before(u.seenAt) && slices.ContainsFunc(u.involved, func(c *heldEpisode) bool {
+			return r.isSameItem(pool[c.source].ServerIdentity, p.holding[c].id) || r.mayBe(p.tvdbID, c)
+		})
+	})
 }
 
 // isMarkedByUserSince is for a play without a date, which may be from since the unwatched item was last seen Watched.

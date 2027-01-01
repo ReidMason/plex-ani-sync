@@ -531,6 +531,24 @@ func (s *Store) ListFalsePlays(ctx context.Context, userID int64) ([]store.False
 	return out, nil
 }
 
+func (s *Store) ListRestoredPlays(ctx context.Context, userID int64) ([]store.RestoredPlay, error) {
+	rows, err := s.q.ListRestoredPlays(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.RestoredPlay, len(rows))
+	for i, r := range rows {
+		out[i] = store.RestoredPlay{
+			MediaSourceIdentity: r.MediaSourceIdentity, ItemID: r.ItemID, AttemptedAt: r.AttemptedAt.Time,
+			Episode: store.MirroredEpisode{
+				ShowTVDBID: r.ShowTvdbID, Season: int(r.Season), Number: intPtr(r.EpisodeNumber), LastNumber: intPtr(r.LastEpisodeNumber),
+				TVDBID: r.EpisodeTvdbID, TMDBID: r.EpisodeTmdbID, IMDBID: r.EpisodeImdbID,
+			},
+		}
+	}
+	return out, nil
+}
+
 func (s *Store) InsertBackup(ctx context.Context, b store.NewBackup) (int64, error) {
 	return s.q.InsertBackup(ctx, dbgen.InsertBackupParams{
 		UserID: b.UserID, MadeAt: ts(b.MadeAt), Trigger: b.Trigger, OriginKind: b.Origin.Kind, OriginAddress: b.Origin.Address, OriginIdentity: b.Origin.Identity, OriginAccountID: b.Origin.AccountID,

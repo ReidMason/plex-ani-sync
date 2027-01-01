@@ -243,8 +243,7 @@ const (
 type MarkedAs string
 
 const (
-	MarkedAsWatched MarkedAs = "watched"
-	// MarkedAsUnwatched is only ever done by a Restore.
+	MarkedAsWatched   MarkedAs = "watched"
 	MarkedAsUnwatched MarkedAs = "unwatched"
 )
 
@@ -305,8 +304,16 @@ type FalsePlay struct {
 	AttemptedAt         time.Time
 	ShownPlayedAt       *time.Time
 	RealPlayedAt        *time.Time
-	// UnwatchedAt is when a Restore next marked the item as unwatched, or nil when none has.
+	// UnwatchedAt is when a Mirror or a Restore next marked the item as unwatched, or nil when none has.
 	UnwatchedAt *time.Time
+}
+
+// RestoredPlay is a play a Restore put on a server, or may have. Nothing recorded has marked the item as unwatched since.
+type RestoredPlay struct {
+	MediaSourceIdentity string
+	ItemID              string
+	Episode             MirroredEpisode
+	AttemptedAt         time.Time
 }
 
 // BackupOrigin identifies what a Backup was made of by details that outlive the Media Source or Tracker.
@@ -477,6 +484,8 @@ type Store interface {
 	ListMirrorRecords(ctx context.Context, userID int64) ([]MirrorRecord, error)
 	// ListFalsePlays returns the oldest first.
 	ListFalsePlays(ctx context.Context, userID int64) ([]FalsePlay, error)
+	// ListRestoredPlays returns them oldest first.
+	ListRestoredPlays(ctx context.Context, userID int64) ([]RestoredPlay, error)
 
 	InsertBackup(ctx context.Context, b NewBackup) (id int64, err error)
 	// ListBackups returns the newest first.
@@ -484,7 +493,7 @@ type Store interface {
 	BackupContents(ctx context.Context, id, userID int64) (BackupContents, error)
 	DeleteBackup(ctx context.Context, id, userID int64) (deleted bool, err error)
 
-	// DeleteExpiredBackups deletes daily Backups and those made before a Restore, of any User, that are older than madeBefore.
+	// DeleteExpiredBackups deletes daily Backups and those made before a Restore or a Mirror, of any User, that are older than madeBefore.
 	// It keeps the newest and the newest whole one of each origin.
 	DeleteExpiredBackups(ctx context.Context, madeBefore, now time.Time) ([]DeletedBackup, error)
 
