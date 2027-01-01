@@ -22,3 +22,30 @@ Recorded from a throwaway Jellyfin 12.4.0 server with the TheTVDB plugin, for th
 - Marking clears the resume position.
 - A file holding several Episodes is one item, so marking it marks them all.
 - A revoked token gets 401 with no body, and the Episode is unchanged.
+
+## Play details and marking an Episode as unplayed
+
+`episodes_play_details` and `mark_unplayed_*` were recorded from a third throwaway 12.4.0 server, with made-up Shows and no TheTVDB plugin. Each request to mark has a `*_state` file with the Episode read back straight afterwards, and some have a `*_before_state`. They are in this order: `mark_unplayed`, `mark_unplayed_again`, `mark_unplayed_part_watched`, `mark_unplayed_several_episodes`, `mark_unplayed_missing_item`, `mark_unplayed_revoked_token`.
+
+`episodes_play_details` is the bulk read the app already sends, which returns everything below without extra `fields`. Its Episodes are:
+
+| Episode | What was done | `Played` | `PlayCount` | `PlaybackPositionTicks` | `LastPlayedDate` |
+| --- | --- | --- | --- | --- | --- |
+| 10 | Nothing | false | 0 | 0 | left out |
+| 1 | Marked as played with a date | true | 1 | 0 | the date sent |
+| 2 | Stopped a third of the way through | false | 1 | 4000000000 | set |
+| 3 | Finished, then stopped a third of the way through | true | 2 | 4000000000 | set |
+| 4 | Stopped after ten seconds | false | 1 | 0 | set |
+| 5 | Finished twice | true | 2 | 0 | set |
+| 6 | Played, then marked as unplayed | false | 0 | 0 | left out |
+| 7 | A file holding two Episodes, marked as played with a date | true | 1 | 0 | the date sent |
+
+- `PlayCount` and `PlaybackPositionTicks` are always there, and 0 when there is none. `LastPlayedDate` and `PlayedPercentage` are left out instead.
+- A tick is 100 nanoseconds, so 4000000000 is 400 seconds.
+- `PlayCount` goes up when playback starts. An unplayed Episode can have a play count and a last played date, with or without a resume position, so only `Played` says whether it was played.
+- A played Episode can have a resume position, from being watched again.
+- `DELETE /UserPlayedItems/{id}` marks an Episode as unplayed. It sets the play count and resume position to 0 and removes the last played date. The answer is the new state.
+- It clears the same details from an Episode that is unplayed but part-watched. On one with nothing to clear it gets 200 and changes nothing.
+- A file holding several Episodes is one item, so marking it as unplayed covers them all.
+- An unknown ID gets 404. Reading it with `/Items?ids=` gets 200 with no items.
+- A revoked token gets 401 with no body, and the Episode is unchanged.
