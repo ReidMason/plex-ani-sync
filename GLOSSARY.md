@@ -24,6 +24,10 @@ _Avoid_: Jellyfin Account, API key
 A User's connection to one server that holds their watch history, such as a Plex or Jellyfin server at a given address. A User can have several, of any mix of kinds. A Plex one uses the User's Plex Account; a Jellyfin one has its own Jellyfin Sign-in.
 _Avoid_: Integration, server connection
 
+**Webhook Address**:
+The secret address one Media Source's server sends messages to when something happens on it. A message is only a hint that an Episode may have changed, and is never taken as what is Watched.
+_Avoid_: Webhook URL, callback
+
 **Unavailable**:
 A Media Source state: it could not be read when its watch history was needed, for a run or to list Shows on the mappings page, because the server is down, its sign-in no longer works or its response is unreadable. The read continues with the other Media Sources, and fails only if all are Unavailable.
 _Avoid_: Offline, broken
