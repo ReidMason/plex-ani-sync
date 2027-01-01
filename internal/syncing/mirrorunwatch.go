@@ -40,13 +40,45 @@ func (w *serverWrites) unwatchMirrored(ctx context.Context, read sourceRead, rem
 		return
 	}
 	showOf := showsByItem(read)
-	var episodes [][]*copyToMark
-	for _, c := range changes {
-		if played := server.playedAsRead(showOf, c.copies); len(played) > 0 {
-			episodes = append(episodes, played)
+	var together [][]*copyToMark
+	for _, copies := range groupForUnwatching(changes) {
+		if played := server.playedAsRead(showOf, copies); len(played) > 0 {
+			together = append(together, played)
 		}
 	}
-	w.unwatchAll(ctx, server.opened, episodes)
+	w.unwatchAll(ctx, server.opened, together)
+}
+
+// groupForUnwatching keeps the copies of an Episode together with everything to unwatch in the same files.
+func groupForUnwatching(changes []*mirrorChange) [][]*copyToMark {
+	changeOf := map[string]*mirrorChange{}
+	for _, c := range changes {
+		for _, each := range c.copies {
+			changeOf[each.itemID] = c
+		}
+	}
+	var out [][]*copyToMark
+	seen := map[*mirrorChange]bool{}
+	for _, c := range changes {
+		if seen[c] {
+			continue
+		}
+		seen[c] = true
+		var copies []*copyToMark
+		for linked := []*mirrorChange{c}; len(linked) > 0; linked = linked[1:] {
+			copies = append(copies, linked[0].copies...)
+			for _, each := range linked[0].copies {
+				for _, id := range each.SharesFileWith {
+					if other := changeOf[id]; other != nil && !seen[other] {
+						seen[other] = true
+						linked = append(linked, other)
+					}
+				}
+			}
+		}
+		out = append(out, copies)
+	}
+	return out
 }
 
 // backUpBeforeUnwatching opens the server with the sign-in it has now, which must still be of whoever was compared. What it returns keeps that sign-in.
@@ -102,7 +134,7 @@ func showsByItem(read sourceRead) map[string]restore.ShowChanges {
 	return out
 }
 
-// playedAsRead returns the copies the Backup has as they were read, and settles the others. Copies are of one Episode, so a doubt about any is about all.
+// playedAsRead returns the copies the Backup has as they were read, and settles the others. They are of one Episode or file, so a doubt about any is about all.
 func (s backedUpServer) playedAsRead(showOf map[string]restore.ShowChanges, copies []*copyToMark) []*copyToMark {
 	var played []*copyToMark
 	for _, c := range copies {
