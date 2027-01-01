@@ -209,6 +209,15 @@ func (s *Service) AccountToken(ctx context.Context, userID int64) (string, error
 	return string(token), nil
 }
 
+// AccountID asks plex.tv which Plex Account a token is for.
+func (s *Service) AccountID(ctx context.Context, token string) (string, error) {
+	id, err := s.client.AccountID(ctx, s.clientID, token)
+	if err != nil {
+		return "", UpstreamError{err}
+	}
+	return id, nil
+}
+
 // CheckServerAccess returns the AccountToken errors, or the plex access errors when the user's Plex Account can't use the server.
 func (s *Service) CheckServerAccess(ctx context.Context, userID int64, serverURL string) error {
 	token, err := s.AccountToken(ctx, userID)

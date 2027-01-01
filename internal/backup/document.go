@@ -31,6 +31,8 @@ type Origin struct {
 	Address string `json:"address"`
 	// Identity is the server's own ID, whatever its address. On Jellyfin it has the user's ID too.
 	Identity string `json:"identity"`
+	// AccountID is the Plex Account's own ID, which Identity lacks. It is empty when plex.tv couldn't give it.
+	AccountID string `json:"accountId,omitempty"`
 }
 
 type MediaSource struct {

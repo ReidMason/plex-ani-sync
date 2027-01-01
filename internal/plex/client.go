@@ -24,6 +24,8 @@ type Client interface {
 	// CheckPIN returns the account token once the PIN is approved, or "" while it is pending.
 	CheckPIN(ctx context.Context, clientID string, pin PIN) (string, error)
 	Username(ctx context.Context, clientID, token string) (string, error)
+	// AccountID stays the same when the account is renamed or signs in again.
+	AccountID(ctx context.Context, clientID, token string) (string, error)
 	// Servers lists the Plex servers the account can access, each with its non-relay Connections.
 	Servers(ctx context.Context, clientID, token string) ([]Server, error)
 }

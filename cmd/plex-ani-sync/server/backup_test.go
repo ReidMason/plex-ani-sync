@@ -210,7 +210,7 @@ func TestABackupOfPlexHoldsTheWatchedStateOfEveryShowLibrary(t *testing.T) {
 	}
 	assertDocument(t, p.onlyBackupContents(t), `{
 		"format": "plex-ani-sync-backup", "version": 1, "madeAt": "2026-01-01T00:00:00Z",
-		"origin": {"kind": "plex", "address": "`+srv.URL+`", "identity": "plex:machine-1"},
+		"origin": {"kind": "plex", "address": "`+srv.URL+`", "identity": "plex:machine-1", "accountId": "5001"},
 		"mediaSource": {"libraries": [
 			{"key": "2", "title": "Anime", "shows": [{"title": "Frieren", "externalIds": {"tvdb": "77", "tmdb": "5"}, "items": [
 				{"itemId": "2-episode-0", "season": 0, "number": 1, "title": "Mini Anime", "files": ["/media/2-episode-0.mkv"], "watched": false, "playCount": 0, "resumePositionMs": 0},
