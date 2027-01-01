@@ -349,3 +349,35 @@ func TestAnUnwatchOnAServerProtectedDuringTheRunIsSkippedWithAReasonAndStaysDone
 	b.mustMirror().assertUnwatched(t, 1, 0, 0)
 	assertUnmarks(t, jellyfin, jellyfinItem(1))
 }
+
+func TestAFileOnAServerThatIsOnlyCopiedFromIsUnwatchedOnceThatIsPossible(t *testing.T) {
+	forEachListing(t, func(t *testing.T, listed jellyfinservertest.Episode) {
+		p, b, plex, jellyfin := doubleFileMirrored(t, listed)
+		b.setDirectionOf(jellyfin.URL, copyFrom)
+		marks := len(plex.Marks())
+		for n := range 2 {
+			plex.Unwatch(plexItem(n))
+			b.mustMirror().assertUnwatched(t, 0, 0, 0)
+			p.clock.Advance(time.Hour)
+			b.mustMakeMirrorPlan().assertProposed(t, plex.URL)
+		}
+		b.setDirectionOf(plex.URL, copyTo)
+		b.mustMirror().assertCounts(t, 0, 0, 0)
+		assertNeverTouched(t, jellyfin)
+		b.setDirectionOf(plex.URL, bothWays)
+		b.setDirectionOf(jellyfin.URL, copyTo)
+		p.clock.Advance(time.Hour)
+
+		b.mustMirror().assertUnwatched(t, listedEpisodes(listed), 0, 0)
+
+		assertUnmarks(t, jellyfin, jellyfinItem(0))
+		if got := b.madeBeforeAMirror(); !slices.Equal(got, []string{jellyfin.URL}) {
+			t.Errorf("backed up %q, want only the server unwatched on", got)
+		}
+		if got := len(plex.Marks()); got != marks {
+			t.Errorf("plex was sent %d marks, want still %d", got, marks)
+		}
+		p.clock.Advance(time.Hour)
+		assertNothingLeft(t, b.mustMakeMirrorPlan())
+	})
+}

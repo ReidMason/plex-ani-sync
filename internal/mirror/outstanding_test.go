@@ -3,9 +3,11 @@ package mirror_test
 import (
 	"cmp"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/ReidMason/plex-ani-sync/internal/media"
 	"github.com/ReidMason/plex-ani-sync/internal/mirror"
 )
 
@@ -181,4 +183,171 @@ func TestAnOutstandingUnwatchIsKeptWhileItsShowHasNoTVDBID(t *testing.T) {
 
 	assertUnwatches(t, plan, wantedUnwatches{})
 	assertOutstanding(t, plan, "b")
+}
+
+// afterwards is what the run that made the plan remembers of these items, which still show their plays.
+func afterwards(p mirror.Plan, ids ...string) map[string]mirror.Remembered {
+	out := items(seenWatched(), ids...)
+	for _, o := range p.Outstanding {
+		r := seenWatched()
+		r.Outstanding = &o.Outstanding
+		out[o.ItemID] = r
+	}
+	return out
+}
+
+func TestAnUnwatchOfAFileHoldingSeveralEpisodesFollowsTheDirections(t *testing.T) {
+	t.Parallel()
+	seen := seenWatched()
+	for listed, abouts := range map[string][]string{"only the first": {"1x5"}, "both": {"1x5 tvdb=5", "1x6"}, "numbered differently": {"2x1"}} {
+		whole := func(item string, played bool) []media.Season { return several(item, played, fileF, abouts...) }
+		unwatchedApart := func(sixthPlayed bool) mirror.Source {
+			return on(items(seen, "a5", "a6"), apart("a", unwatched, sixthPlayed)...)
+		}
+		for name, c := range map[string]struct {
+			servers               []mirror.Source
+			unwatched, unfinished []string
+			outstanding           []string
+		}{
+			"a play of the other episode where it is only copied to doesn't cancel it": {
+				servers: numbered(
+					inWholeFiles(on(items(seen, "j"), whole("j", unwatched)...)),
+					copyTo.remembering(on(items(seen, "b5", "b6"), episode("b5", "1x5 tvdb=5", watched, fileF), lastPlayed(after, episode("b6", "1x6 tvdb=6", watched, fileF)))),
+				),
+				unwatched: []string{"b5", "b6"}, unfinished: []string{"j"},
+			},
+			"a play where it is only copied to doesn't keep the whole file": {
+				servers:   numbered(unwatchedApart(unwatched), copyTo.remembering(inWholeFiles(on(items(seen, "j"), lastPlayed(after, whole("j", watched)[0]))))),
+				unwatched: []string{"j"}, unfinished: []string{"a5", "a6"},
+			},
+			"an episode still watched only where it is copied from keeps the whole file": {
+				servers: numbered(
+					on(items(seen, "a5"), apart("a", unwatched, unwatched)...), inWholeFiles(on(nil, whole("j", watched)...)), copyFrom.remembering(on(items(seen, "b5", "b6"), apart("b", watched, watched)...)),
+				),
+				unfinished: []string{"a5"},
+			},
+			"an episode still watched only where it is copied to keeps the whole file": {
+				servers:    numbered(on(items(seen, "a5"), apart("a", unwatched, unwatched)...), inWholeFiles(on(nil, whole("j", watched)...)), copyTo.remembering(on(nil, apart("b", unwatched, watched)...))),
+				unfinished: []string{"a5"},
+			},
+			"all of it is unwatched whatever a server it is only copied from shows": {
+				servers:    numbered(unwatchedApart(unwatched), inWholeFiles(on(nil, whole("j", watched)...)), copyFrom.remembering(on(items(seen, "b5", "b6"), apart("b", watched, watched)...))),
+				unwatched:  []string{"j"},
+				unfinished: []string{"a5", "a6"},
+			},
+			"it finishes while only an item that can't be changed holds all of it": {
+				servers:     numbered(unwatchedApart(unwatched), copyFrom.remembering(inWholeFiles(on(items(seen, "j"), whole("j", watched)...)))),
+				outstanding: []string{"j"},
+			},
+			"it finishes from the whole item while the episodes are shown apart": {
+				servers:     numbered(inWholeFiles(on(items(seen, "j"), whole("j", unwatched)...)), copyFrom.remembering(on(items(seen, "b5", "b6"), apart("b", watched, watched)...))),
+				outstanding: []string{"b5", "b6"},
+			},
+			"half of it waits while such an item holds all of it": {
+				servers:    numbered(unwatchedApart(watched), copyFrom.remembering(inWholeFiles(on(items(seen, "j"), whole("j", watched)...)))),
+				unfinished: []string{"a5"},
+			},
+			"half of it finishes where the other is apart": {
+				servers:     numbered(unwatchedApart(watched), copyFrom.remembering(on(items(seen, "b5", "b6"), apart("b", watched, watched)...))),
+				outstanding: []string{"b5"},
+			},
+			"both wait while one can still be changed": {
+				servers: numbered(
+					unwatchedApart(unwatched), copyFrom.remembering(inWholeFiles(on(items(seen, "j"), whole("j", watched)...))), on(nil, apart("b", unwatched, watched)...),
+				),
+				unwatched: []string{"b6"}, unfinished: []string{"a5", "a6"},
+			},
+		} {
+			t.Run(listed+"/"+name, func(t *testing.T) {
+				t.Parallel()
+				plan := mirror.NewPlan(c.servers)
+
+				if got := markedAs(plan, mirror.MarkAsUnwatched); !slices.Equal(got, c.unwatched) {
+					t.Errorf("to unwatch %q, want %q", got, c.unwatched)
+				}
+				if got := markedAs(plan, mirror.MarkAsWatched); len(got) > 0 {
+					t.Errorf("to mark as played %q, want none", got)
+				}
+				var unfinished []string
+				for _, u := range plan.Unwatches {
+					if u.Outcome != mirror.UnwatchFinished {
+						unfinished = append(unfinished, u.ItemID)
+					}
+				}
+				if !slices.Equal(unfinished, c.unfinished) {
+					t.Errorf("unfinished %q, want %q", unfinished, c.unfinished)
+				}
+				assertOutstanding(t, plan, c.outstanding...)
+			})
+		}
+	}
+}
+
+func TestAnOutstandingUnwatchOfAFileHoldingSeveralEpisodes(t *testing.T) {
+	t.Parallel()
+	seen := seenWatched()
+	for listed, abouts := range map[string][]string{"only the first": {"1x5"}, "both": {"1x5 tvdb=5", "1x6"}, "numbered differently": {"2x1"}} {
+		whole := func(played bool) []media.Season { return several("j", played, fileF, abouts...) }
+		done := mirror.NewPlan(numbered(on(items(seen, "a5", "a6"), apart("a", unwatched, unwatched)...), copyFrom.remembering(inWholeFiles(on(items(seen, "j"), whole(watched)...)))))
+		leader := func(d direction) mirror.Source {
+			return d.remembering(inWholeFiles(on(afterwards(done, "j"), whole(watched)...)))
+		}
+		unplayed := func() mirror.Source {
+			return on(items(seenUnplayed(), "a5", "a6"), apart("a", unwatched, unwatched)...)
+		}
+		for name, c := range map[string]struct {
+			servers     []mirror.Source
+			unwatched   []string
+			skipped     string
+			outstanding []string
+		}{
+			"doesn't count": {servers: numbered(unplayed(), leader(copyFrom)), outstanding: []string{"j"}},
+			"is carried out once that is possible": {
+				servers: numbered(unplayed(), leader(copyTo)), unwatched: []string{"j"}, outstanding: []string{"j"},
+			},
+			"ends once any of it was played later": {
+				servers: numbered(on(items(seenUnplayed(), "a5", "a6"), episode("a5", "1x5 tvdb=5", unwatched, fileF), lastPlayed(after, episode("a6", "1x6 tvdb=6", watched, fileF))), leader(bothWays)),
+				skipped: "already played on this server",
+			},
+			"isn't carried out once the file holds another": {
+				servers: numbered(
+					on(nil, append(apart("a", unwatched, unwatched), episode("a7", "1x7 tvdb=7", unwatched, fileF))...), leader(bothWays),
+				),
+				skipped: notAll, outstanding: []string{"j"},
+			},
+		} {
+			t.Run(listed+"/"+name, func(t *testing.T) {
+				t.Parallel()
+				plan := mirror.NewPlan(c.servers)
+
+				if got := skippedEpisodes(plan); (len(got) > 0) != (c.skipped != "") || len(got) > 0 && !strings.Contains(got[0], c.skipped) {
+					t.Errorf("skipped %q, want %q", got, c.skipped)
+				}
+				plan.Skipped = nil
+				assertUnwatches(t, plan, wantedUnwatches{unwatched: c.unwatched})
+				assertOutstanding(t, plan, c.outstanding...)
+			})
+		}
+	}
+}
+
+func TestAnOutstandingUnwatchLeavesTheOtherEpisodeOfItsFileAlone(t *testing.T) {
+	t.Parallel()
+	seen := seenWatched()
+	stillWatched := func(server string) mirror.Source {
+		return on(items(seen, server+"6"), apart(server, unwatched, watched)...)
+	}
+	done := mirror.NewPlan(numbered(on(items(seen, "a5", "a6"), apart("a", unwatched, watched)...), copyFrom.remembering(on(items(seen, "b5", "b6"), apart("b", watched, watched)...))))
+	leader := func(d direction) mirror.Source {
+		return d.remembering(on(afterwards(done, "b5", "b6"), apart("b", watched, watched)...))
+	}
+
+	following := mirror.NewPlan(numbered(stillWatched("a"), leader(copyFrom), inWholeFiles(on(nil, several("j", unwatched, fileF, "1x5")...))))
+	changeable := mirror.NewPlan(numbered(stillWatched("a"), leader(bothWays)))
+
+	if got := markedAs(following, mirror.MarkAsWatched); len(got) > 0 {
+		t.Errorf("to mark as played %q, want none as the whole file isn't watched", got)
+	}
+	assertOutstanding(t, following, "b5")
+	assertUnwatches(t, changeable, wantedUnwatches{unwatched: []string{"b5"}})
 }

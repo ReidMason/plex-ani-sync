@@ -367,7 +367,7 @@ func TestAnItemHoldingSeveralEpisodesIsSkippedWhenOneWasUnwatched(t *testing.T) 
 
 	plan.assertToUnwatch(t, jellyfin.URL)
 	plan.assertProposed(t, plex.URL)
-	plan.assertSkipped(t, "Frieren 1x1-2 on "+jellyfin.URL+": Its file holds several episodes, and Mirror can't mark those unwatched yet")
+	plan.assertSkipped(t, "Frieren 1x1-2 on "+jellyfin.URL+": Its file holds several episodes, and not all of them were marked unwatched")
 }
 
 func TestUnwatchesAreCountedInTheLogAndListedAtDebugLevel(t *testing.T) {

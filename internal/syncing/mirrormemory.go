@@ -212,6 +212,7 @@ func (m mirrorMemory) addTo(sources []mirror.Source) ([]mirror.Source, error) {
 		}
 		waiting := mirror.WaitingOn(mirror.MediaSource(toMediaSourceJSON(server.source)), remembered)
 		waiting.ServerIdentity = server.owner.ServerIdentity
+		waiting.ListsFilesWhole = mediasource.Kind(server.source.Kind).ListsFilesWhole()
 		waiting.CanCopyFrom = server.direction.CanCopyFrom()
 		out = append(out, waiting)
 	}
@@ -233,7 +234,7 @@ func rememberedOf(i store.MirrorItem) (mirror.Remembered, error) {
 	if i.OutstandingSince == nil {
 		out.Waiting = episodes
 	} else if len(episodes) > 0 {
-		out.Outstanding = &mirror.Outstanding{Since: *i.OutstandingSince, Episode: episodes[0]}
+		out.Outstanding = &mirror.Outstanding{Since: *i.OutstandingSince, Episodes: episodes}
 	}
 	return out, nil
 }
@@ -342,7 +343,7 @@ func statesRead(read sourceRead, marked map[sourceItem]mirror.MarkAs, unwatches 
 						state.UnwatchedSince, state.WaitingEpisodes = &u.SeenWatchedAt, episodes
 					}
 					if o, isOutstanding := outstanding[item]; isOutstanding && state.Watched {
-						episodes, err := json.Marshal([]mirror.WaitingEpisode{o.Episode})
+						episodes, err := json.Marshal(o.Episodes)
 						if err != nil {
 							return nil, err
 						}

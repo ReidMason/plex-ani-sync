@@ -10,8 +10,9 @@ import (
 // Outstanding is an unwatch that is done everywhere it could be, kept with an item that still shows the play because its server can't be copied to.
 type Outstanding struct {
 	// Since is when the Episode was last seen Watched where it was unwatched. An earlier play of the item doesn't count.
-	Since   time.Time
-	Episode WaitingEpisode
+	Since time.Time
+	// Episodes has all that the item, or a file of it, was known to hold.
+	Episodes []WaitingEpisode
 }
 
 type OutstandingItem struct {
@@ -25,7 +26,7 @@ func (p *pooledShow) leaveOutOutstanding(pool []Source) {
 	kept := map[*item]Outstanding{}
 	for _, i := range p.items {
 		r := pool[i.source].Remembered[i.id]
-		if r.Outstanding != nil && i.played && isSameAddedDate(i.addedAt, r.AddedAt) && p.isStillOf(r.Outstanding.Episode, i) {
+		if r.Outstanding != nil && i.played && isSameAddedDate(i.addedAt, r.AddedAt) && r.Outstanding.isAbout(p.tvdbID, i.holds) {
 			kept[i] = *r.Outstanding
 		}
 	}
@@ -36,25 +37,41 @@ func (p *pooledShow) leaveOutOutstanding(pool []Source) {
 	}
 }
 
-func (p *pooledShow) isStillOf(w WaitingEpisode, i *item) bool {
-	e := i.holds[0]
-	then := &heldEpisode{at: position{w.Season, w.Number}, unnumbered: w.Unnumbered, title: w.Title, ids: w.ExternalIDs}
-	isInPlace := e.at == then.at && e.unnumbered == then.unnumbered && (!e.unnumbered || e.title == then.title)
-	compared := compareIDs(then, e)
-	return len(i.holds) == 1 && p.tvdbID == w.TVDBID && (compared == sameEpisode || compared == nothingInCommon && isInPlace)
-}
-
-func (p *pooledShow) isWatchedAgain(pool []Source, i *item, o Outstanding, kept map[*item]Outstanding) bool {
-	involved := append([]*heldEpisode{i.holds[0]}, reachedFrom(i.holds[0], p.involvedWith)...)
-	return p.isRestoredSince(pool, involved, o.Since) || slices.ContainsFunc(involved, func(c *heldEpisode) bool {
-		_, isOutstanding := kept[p.holding[c]]
-		return c.counts && (!isOutstanding || isPlayedSince(c, o.Since))
+// isAbout means every one of these was unwatched with it.
+func (o Outstanding) isAbout(tvdbID int64, episodes []*heldEpisode) bool {
+	return !slices.ContainsFunc(episodes, func(e *heldEpisode) bool {
+		return !slices.ContainsFunc(o.Episodes, func(w WaitingEpisode) bool { return w.TVDBID == tvdbID && w.isStill(e) })
 	})
 }
 
+func (w WaitingEpisode) isStill(e *heldEpisode) bool {
+	then := &heldEpisode{at: position{w.Season, w.Number}, unnumbered: w.Unnumbered, title: w.Title, ids: w.ExternalIDs}
+	isInPlace := e.at == then.at && e.unnumbered == then.unnumbered && (!e.unnumbered || e.title == then.title)
+	compared := compareIDs(then, e)
+	return compared == sameEpisode || compared == nothingInCommon && isInPlace
+}
+
+// clearedWith has each Episode that marking the item unwatched clears, or may clear.
+func (c clearing) clearedWith(i *item) []*heldEpisode {
+	return append(c.contentsOf(i), c.maybeIn(i)...)
+}
+
+func (p *pooledShow) isWatchedAgain(pool []Source, i *item, o Outstanding, kept map[*item]Outstanding) bool {
+	var same []*heldEpisode
+	for _, e := range (clearing{pooledShow: p, pool: pool}).clearedWith(i) {
+		same = append(append(same, e), reachedFrom(e, p.matchesOf)...)
+	}
+	inFile := p.withFiles(same)
+	return slices.ContainsFunc(same, func(e *heldEpisode) bool {
+		_, isOutstanding := kept[p.holding[e]]
+		return e.counts && !isOutstanding
+	}) || slices.ContainsFunc(inFile, func(e *heldEpisode) bool { return isPlayedSince(e, o.Since) }) ||
+		p.isRestoredSince(pool, inFile, o.Since) || p.isMarkedByUserSince(pool, inFile)
+}
+
 func (p *pooledShow) leaveOut(i *item, o Outstanding) {
-	if known, isKnown := p.outstanding[i]; isKnown && known.Since.After(o.Since) {
-		o = known
+	if known, isKnown := p.outstanding[i]; isKnown && known.Since.Before(o.Since) {
+		o.Since = known.Since
 	}
 	p.outstanding[i] = o
 }
@@ -71,44 +88,98 @@ func (p *pooledShow) stopCounting() []*heldEpisode {
 	return out
 }
 
-// canStayShown says whether an unwatch can finish while c still shows the play. That needs what is remembered of its server, to know it again.
-func (p *pooledShow) canStayShown(pool []Source, u unwatched, c *heldEpisode) bool {
-	i := p.holding[c]
-	server := pool[i.source]
-	if server.CanCopyTo || server.Remembered == nil || i.addedAt == nil || p.isComparedAsAWhole(i) || p.isComparedAsAWhole(u.item) {
-		return false
+// finishWhereItCannotBeDone finishes what only servers that can't be copied to still show. Unwatches that such an item holds the Episodes of finish together,
+// as it can only be unwatched later if all of them were.
+func (c clearing) finishWhereItCannotBeDone(waiting []unwatched) (left []unwatched, finished map[*item]bool) {
+	finished = map[*item]bool{}
+	about := map[*item][]unwatched{}
+	for _, u := range waiting {
+		shown := c.shownBy(u)
+		for _, i := range shown {
+			about[i] = append(about[i], u)
+		}
+		finished[u.item] = c.isCertain(c.pool, u) && !slices.ContainsFunc(shown, func(i *item) bool { return !c.canStayShown(i) })
 	}
-	same := append([]*heldEpisode{u.holds[0]}, u.linked[u.holds[0]]...)
-	return slices.Contains(same, c) && p.areAllOneEpisode(same)
-}
-
-func (p *pooledShow) leaveOutstanding(u unwatched) {
-	for _, c := range u.involved {
-		if c.played {
-			p.leaveOut(p.holding[c], Outstanding{Since: u.seenAt, Episode: p.waitingEpisode(c)})
+	isLeft := func(u unwatched) bool { return !finished[u.item] }
+	for changed := true; changed; {
+		changed = false
+		for _, unwatches := range about {
+			if !slices.ContainsFunc(unwatches, isLeft) {
+				continue
+			}
+			for _, u := range unwatches {
+				changed = changed || finished[u.item]
+				finished[u.item] = false
+			}
 		}
 	}
+	for _, u := range waiting {
+		if isLeft(u) {
+			left = append(left, u)
+			continue
+		}
+		for _, i := range c.shownBy(u) {
+			o := Outstanding{Since: u.seenAt}
+			for _, e := range c.clearedWith(i) {
+				if !o.isAbout(c.tvdbID, []*heldEpisode{e}) {
+					o.Episodes = append(o.Episodes, c.waitingEpisode(e))
+				}
+			}
+			c.leaveOut(i, o)
+		}
+	}
+	return left, finished
+}
+
+// shownBy has the items still showing a play of what was unwatched.
+func (c clearing) shownBy(u unwatched) []*item {
+	var out []*item
+	for _, e := range u.involved {
+		if i := c.holding[e]; e.played && !slices.Contains(out, i) {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+// canStayShown needs what is remembered of the server, to know the item again.
+func (c clearing) canStayShown(i *item) bool {
+	server := c.pool[i.source]
+	isCleared, _ := c.judgeUnwatch(i)
+	return !server.CanCopyTo && server.Remembered != nil && i.addedAt != nil && isCleared
 }
 
 // proposeOutstanding is for servers that can be copied to by now.
 func (p *pooledShow) proposeOutstanding(pool []Source) {
-	for i := range p.outstanding {
+	c := clearing{pooledShow: p, pool: pool}
+	for i, o := range p.outstanding {
 		if !pool[i.source].CanCopyTo || p.skippedUnwatches[i] != "" {
 			continue
 		}
-		e := i.holds[0]
-		now := p.matcher.judge(e)
-		switch {
-		case p.isComparedAsAWhole(i):
-			p.skippedUnwatches[i] = reasonUnwatchesSeveral
-		case !p.areAllOneEpisode(append([]*heldEpisode{e}, reachedFrom(e, p.matchesOf)...)):
-			p.skippedUnwatches[i] = reasonLinkedToAnother
-		case now.doubt != "":
-			p.skippedUnwatches[i] = now.doubt
-		case !now.isWatched:
-			p.toUnwatch[i] = true
+		if reason := c.whyNotCleared(i, o); reason != "" {
+			p.skippedUnwatches[i] = reason
+			continue
+		}
+		p.toUnwatch[i] = true
+	}
+}
+
+func (c clearing) whyNotCleared(i *item, o Outstanding) string {
+	if !o.isAbout(c.tvdbID, c.clearedWith(i)) {
+		return reasonNotAllUnwatched
+	}
+	if c.mayHoldUnread(i) {
+		return reasonMayHoldOthers
+	}
+	for _, e := range i.holds {
+		if !c.areAllOneEpisode(append([]*heldEpisode{e}, reachedFrom(e, c.matchesOf)...)) {
+			return reasonLinkedToAnother
+		}
+		if doubt := c.matcher.judge(e).doubt; doubt != "" {
+			return doubt
 		}
 	}
+	return ""
 }
 
 func (p *pooledShow) outstandingItems(pool []Source) []OutstandingItem {

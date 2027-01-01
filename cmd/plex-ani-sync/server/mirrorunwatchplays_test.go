@@ -103,3 +103,36 @@ func TestAPlayDuringTheRunIsKeptWhenTheServerCouldBeCopiedFromAsItWasRead(t *tes
 
 	assertUnmarks(t, jellyfin)
 }
+
+func TestAPlayOfAnotherEpisodeInTheFileOnAServerThatIsOnlyCopiedToDoesNotCancelAnUnwatch(t *testing.T) {
+	forEachListing(t, func(t *testing.T, listed jellyfinservertest.Episode) {
+		p, b, plex, jellyfin := doubleFileMirrored(t, listed)
+		b.setDirectionOf(plex.URL, copyTo)
+		jellyfin.Unwatch(jellyfinItem(0), "alice")
+		plex.PlayAt(plexItem(1), p.clock.Now())
+		p.clock.Advance(time.Hour)
+
+		b.mustMirror().assertUnwatched(t, 2, 0, 0)
+
+		assertUnmarks(t, plex, plexItem(0), plexItem(1))
+	})
+}
+
+func TestAPlayOfAFileDuringTheRunOnAServerThatIsOnlyCopiedToIsOnlyClearedWithABackupOfIt(t *testing.T) {
+	t.Parallel()
+	p, b, plex, jellyfin := doubleFileMirrored(t, jellyfinListings["1x5"])
+	b.setDirectionOf(plex.URL, copyTo)
+	jellyfin.Unwatch(jellyfinItem(0), "alice")
+	var once sync.Once
+	plex.OnMark(func(string) { once.Do(func() { plex.PlayAt(plexItem(1), p.clock.Now()) }) })
+
+	b.mustMirror().assertUnwatched(t, 1, 0, 1)
+
+	assertUnmarks(t, plex, plexItem(0))
+	p.clock.Advance(time.Hour)
+	b.mustMirror().assertUnwatched(t, 1, 0, 0)
+	assertUnmarks(t, plex, plexItem(0), plexItem(1))
+	if got := len(b.madeBeforeAMirror()); got != 2 {
+		t.Errorf("%d backups before a mirror, want one for each run", got)
+	}
+}

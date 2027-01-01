@@ -1,6 +1,7 @@
 package mirror
 
 import (
+	"cmp"
 	"slices"
 	"time"
 
@@ -8,7 +9,6 @@ import (
 )
 
 const (
-	reasonUnwatchesSeveral    = "Its file holds several episodes, and Mirror can't mark those unwatched yet"
 	reasonSharedFileUnwatched = "It shares a file with an episode that was marked unwatched"
 	reasonUnwatchedUnread     = "It was marked unwatched on a server that can't be compared now"
 
@@ -123,6 +123,8 @@ type unwatched struct {
 	// linked has what each Episode it holds is matched with on every server, and involved also what is in one file with any of those.
 	linked   map[*heldEpisode][]*heldEpisode
 	involved []*heldEpisode
+	// inFile also has the other Episodes in a file with any of those, wherever they are held.
+	inFile []*heldEpisode
 }
 
 func (p *pooledShow) settleUnwatches(pool []Source) {
@@ -131,23 +133,30 @@ func (p *pooledShow) settleUnwatches(pool []Source) {
 		return
 	}
 	var waiting []unwatched
-	for _, u := range found {
+	settled := make([]Unwatch, len(found))
+	for n, u := range found {
 		u.linked = map[*heldEpisode][]*heldEpisode{}
 		for _, e := range u.holds {
 			u.linked[e] = reachedFrom(e, p.matchesOf)
 			u.involved = append(append(u.involved, e), reachedFrom(e, p.involvedWith)...)
 		}
+		u.inFile = p.withFiles(u.involved)
 		outcome, reason := p.settle(pool, u)
-		switch outcome {
-		case UnwatchWaiting:
+		if outcome == UnwatchWaiting {
 			waiting = append(waiting, u)
-		case UnwatchFinished:
-			p.leaveOutstanding(u)
 		}
-		p.unwatches = append(p.unwatches, p.unwatchOf(pool, u, outcome, reason))
+		settled[n] = p.unwatchOf(pool, u, outcome, reason)
 	}
-	p.propose(pool, waiting)
-	p.hold(pool, waiting)
+	c := p.findCleared(pool, waiting)
+	waiting, finished := c.finishWhereItCannotBeDone(waiting)
+	for n, u := range found {
+		if finished[u.item] {
+			settled[n].Outcome, settled[n].Reason = UnwatchFinished, reasonDoneElsewhere
+		}
+	}
+	p.unwatches = append(p.unwatches, settled...)
+	p.propose(c, waiting)
+	p.hold(c, waiting)
 	for i := range p.skippedUnwatches {
 		delete(p.toUnwatch, i)
 	}
@@ -208,22 +217,17 @@ func (p *pooledShow) involvedWith(e *heldEpisode) []*heldEpisode {
 	return out
 }
 
-// isComparedAsAWhole means marking the item says something about several Episodes.
-func (p *pooledShow) isComparedAsAWhole(i *item) bool {
-	return len(i.holds) > 1 || slices.ContainsFunc(i.holds, func(e *heldEpisode) bool { return len(p.matcher.otherListings(e)) > 0 })
-}
-
 func (p *pooledShow) settle(pool []Source, u unwatched) (UnwatchOutcome, string) {
 	switch {
 	case p.isWatchedInAnotherCopy(u):
 		return UnwatchNotCounted, reasonCopyWatched
-	case slices.ContainsFunc(u.involved, func(c *heldEpisode) bool { return isPlayedSince(c, u.seenAt) }):
+	case slices.ContainsFunc(u.inFile, func(c *heldEpisode) bool { return isPlayedSince(c, u.seenAt) }):
 		return UnwatchCancelled, reasonPlayedSince
-	case p.isRestoredSince(pool, u.involved, u.seenAt):
+	case p.isRestoredSince(pool, u.inFile, u.seenAt):
 		return UnwatchCancelled, reasonRestoredSince
-	case p.isMarkedByUserSince(pool, u):
+	case p.isMarkedByUserSince(pool, u.inFile):
 		return UnwatchCancelled, reasonMarkedSince
-	case p.isDoneElsewhere(pool, u):
+	case p.isCertain(pool, u) && !slices.ContainsFunc(u.involved, func(c *heldEpisode) bool { return c.played }):
 		return UnwatchFinished, reasonDoneElsewhere
 	case pool[u.source].Unavailable:
 		return UnwatchWaiting, reasonUnwatchedUnread
@@ -244,26 +248,27 @@ func isPlayedSince(e *heldEpisode, since time.Time) bool {
 	return e.counts && e.lastPlayedAt != nil && !e.lastPlayedAt.Before(since.Truncate(time.Second))
 }
 
-func (p *pooledShow) isRestoredSince(pool []Source, involved []*heldEpisode, since time.Time) bool {
+func (p *pooledShow) isRestoredSince(pool []Source, inFile []*heldEpisode, since time.Time) bool {
 	return slices.ContainsFunc(p.restored, func(r RestoredPlay) bool {
-		return !r.At.Before(since) && slices.ContainsFunc(involved, func(c *heldEpisode) bool {
+		return !r.At.Before(since) && slices.ContainsFunc(inFile, func(c *heldEpisode) bool {
 			return r.isSameItem(pool[c.source].ServerIdentity, p.holding[c].id) || r.mayBe(p.tvdbID, c)
 		})
 	})
 }
 
 // isMarkedByUserSince is for a play without a date, which may be from since the unwatched item was last seen Watched.
-func (p *pooledShow) isMarkedByUserSince(pool []Source, u unwatched) bool {
-	return slices.ContainsFunc(u.involved, func(c *heldEpisode) bool {
+func (p *pooledShow) isMarkedByUserSince(pool []Source, inFile []*heldEpisode) bool {
+	return slices.ContainsFunc(inFile, func(c *heldEpisode) bool {
 		i := p.holding[c]
 		r, isKnown := pool[i.source].Remembered[i.id]
 		return c.counts && c.lastPlayedAt == nil && isKnown && !r.Watched && !i.mirrored && isSameAddedDate(i.addedAt, r.AddedAt)
 	})
 }
 
-func (p *pooledShow) isDoneElsewhere(pool []Source, u unwatched) bool {
+// isCertain means no server may have the Episode Watched without that being known.
+func (p *pooledShow) isCertain(pool []Source, u unwatched) bool {
 	isDoubtful := slices.ContainsFunc(u.holds, func(e *heldEpisode) bool { return p.matcher.judge(e).doubt != "" })
-	return !isDoubtful && !isAnyWatchedOnUnavailable(pool) && !slices.ContainsFunc(u.involved, func(c *heldEpisode) bool { return c.played && !p.canStayShown(pool, u, c) })
+	return !isDoubtful && !isAnyWatchedOnUnavailable(pool)
 }
 
 func isAnyWatchedOnUnavailable(pool []Source) bool {
@@ -280,40 +285,29 @@ func isAnyWatchedOnUnavailable(pool []Source) bool {
 	})
 }
 
-func (p *pooledShow) propose(pool []Source, waiting []unwatched) {
+func (p *pooledShow) propose(c clearing, waiting []unwatched) {
+	seen := map[*item]bool{}
 	for _, u := range waiting {
-		if pool[u.source].Unavailable {
+		if c.pool[u.source].Unavailable {
 			continue
 		}
-		for _, c := range u.involved {
-			if target := p.holding[c]; c.played && c.source != u.source && p.isComparedAsAWhole(target) {
-				p.skippedUnwatches[target] = reasonUnwatchesSeveral
+		for _, e := range u.inFile {
+			target := p.holding[e]
+			if !e.played || c.pool[e.source].Unavailable || seen[target] {
+				continue
+			}
+			seen[target] = true
+			if isCleared, reason := c.judgeUnwatch(target); isCleared {
+				p.toUnwatch[target] = true
+			} else if reason != "" {
+				p.skippedUnwatches[target] = reason
 			}
 		}
 		for _, e := range u.holds {
-			isCertain := p.areAllOneEpisode(append([]*heldEpisode{e}, u.linked[e]...))
-			for _, c := range u.linked[e] {
-				if target := p.holding[c]; c.played && c.source != u.source {
-					p.proposeUnwatching(target, u, isCertain)
-				}
-			}
-			if doubt := p.matcher.judge(e).doubt; doubt != "" && p.skippedUnwatches[u.item] == "" {
+			if doubt := cmp.Or(p.matcher.judge(e).doubt, c.unsureOfCopy(e)); doubt != "" && p.skippedUnwatches[u.item] == "" {
 				p.skippedUnwatches[u.item] = doubt
 			}
 		}
-	}
-}
-
-func (p *pooledShow) proposeUnwatching(target *item, u unwatched, isCertain bool) {
-	switch {
-	case p.isComparedAsAWhole(target):
-		p.skippedUnwatches[target] = reasonUnwatchesSeveral
-	case p.isComparedAsAWhole(u.item):
-		p.skippedUnwatches[u.item] = reasonUnwatchesSeveral
-	case !isCertain:
-		p.skippedUnwatches[target] = reasonLinkedToAnother
-	default:
-		p.toUnwatch[target] = true
 	}
 }
 
@@ -327,25 +321,28 @@ func (p *pooledShow) areAllOneEpisode(episodes []*heldEpisode) bool {
 }
 
 // hold keeps the plays from being mirrored, as they are about to be cleared.
-func (p *pooledShow) hold(pool []Source, waiting []unwatched) {
+func (p *pooledShow) hold(c clearing, waiting []unwatched) {
 	isReadable := map[*item]bool{}
 	var episodes []*heldEpisode
 	for _, u := range waiting {
-		for _, c := range u.involved {
-			i := p.holding[c]
-			episodes = append(episodes, c)
+		for _, e := range u.inFile {
+			i := p.holding[e]
+			episodes = append(episodes, e)
 			p.held[i] = true
-			isReadable[i] = isReadable[i] || !pool[u.source].Unavailable
+			isReadable[i] = isReadable[i] || !c.pool[u.source].Unavailable
 		}
 	}
 	for i := range p.held {
 		wouldBePlayed := !p.isUpToDate(i) && !slices.ContainsFunc(i.holds, func(e *heldEpisode) bool { return !p.matcher.judge(e).isWatched })
+		if !wouldBePlayed || c.pool[i.source].Unavailable || p.skippedUnwatches[i] != "" || c.waiting[i] {
+			continue
+		}
+		isCleared, reason := c.judgeUnwatch(i)
 		switch {
-		case !wouldBePlayed || pool[i.source].Unavailable || p.skippedUnwatches[i] != "":
 		case !isReadable[i]:
 			p.skippedUnwatches[i] = reasonUnwatchedUnread
-		case p.isComparedAsAWhole(i):
-			p.skippedUnwatches[i] = reasonUnwatchesSeveral
+		case !isCleared:
+			p.skippedUnwatches[i] = cmp.Or(reason, reasonSharedFileUnwatched)
 		}
 	}
 	for _, e := range episodes {

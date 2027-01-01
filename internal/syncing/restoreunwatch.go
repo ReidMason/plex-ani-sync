@@ -16,6 +16,7 @@ const (
 	failureIdentifiedAnew    = "It has been identified differently since this plan was made. Make a new plan to see it"
 	failurePlayedSincePlan   = "It has been played again since this plan was made. Make a new plan to see it"
 	failurePlayedSinceBackup = "It was played again during the restore"
+	failurePlayedAgain       = "Not tried, because it was played again"
 	failureStopping          = "Not tried, because the app was stopping"
 )
 
@@ -46,35 +47,68 @@ func isSameDate(a, b *time.Time) bool {
 	return a == nil && b == nil || a != nil && b != nil && a.Equal(*b)
 }
 
-// unwatchAll marks whole items, so every Episode one holds. The items given together are copies of one Episode, and all are left alone once any was played again.
-func (w *serverWrites) unwatchAll(ctx context.Context, opened mediasource.UnwatchingSource, episodes [][]*copyToMark) {
+// unwatchAll marks whole items, so every Episode one holds. The items given together are of one Episode or file, and are all left alone once any was played again.
+func (w *serverWrites) unwatchAll(ctx context.Context, opened mediasource.UnwatchingSource, together [][]*copyToMark) {
 	var g errgroup.Group
 	g.SetLimit(maxConcurrentMarks)
-	for _, copies := range episodes {
+	for _, copies := range together {
 		g.Go(func() error {
-			for _, c := range w.playedAsBackedUp(ctx, opened, copies) {
-				w.unwatch(ctx, opened, c)
-			}
+			w.unwatchTogether(ctx, opened, w.playedAsBackedUp(ctx, opened, copies))
 			return nil
 		})
 	}
 	_ = g.Wait()
 }
 
-func (w *serverWrites) unwatch(ctx context.Context, opened mediasource.UnwatchingSource, c *copyToMark) {
-	if c.failure = w.whyNotTried(ctx); c.failure != "" {
+func (w *serverWrites) unwatchTogether(ctx context.Context, opened mediasource.UnwatchingSource, copies []*copyToMark) {
+	if len(copies) == 0 {
 		return
 	}
-	if c.failure = w.stopUnlessAllowed(ctx); c.failure != "" {
+	if failure := w.whyNotUnwatchedNow(ctx); failure != "" {
+		failAll(copies, failure)
 		return
 	}
-	ids, err := w.record(ctx, []*copyToMark{c}, store.MarkedAsUnwatched)
+	ids, err := w.record(ctx, copies, store.MarkedAsUnwatched)
 	if err != nil {
 		w.log(ctx).Error("could not record an unwatch", "user_id", w.userID, "error", err)
-		c.failure = failureNotRecordable
+		failAll(copies, failureNotRecordable)
 		return
 	}
-	err = opened.MarkUnplayed(ctx, c.itemID)
+	for i, c := range copies {
+		// Marking the ones before it can take a while.
+		if i > 0 {
+			played := w.playedAsBackedUp(ctx, opened, []*copyToMark{c})
+			if c.outcome == copyNotNeeded {
+				w.finishUnwatch(ctx, ids[i], store.MirrorResult{Outcome: store.MirrorSucceeded})
+				continue
+			}
+			if len(played) > 0 {
+				c.failure = w.whyNotUnwatchedNow(ctx)
+			}
+			if c.outcome == copyPlayedSince {
+				c.failure = failurePlayedAgain
+			}
+			if c.failure != "" {
+				for n, left := range copies[i:] {
+					left.outcome, left.failure = c.outcome, c.failure
+					w.finishUnwatch(ctx, ids[i+n], store.MirrorResult{Outcome: store.MirrorFailed, Failure: c.failure})
+				}
+				return
+			}
+		}
+		w.unwatch(ctx, opened, ids[i], c)
+	}
+}
+
+func (w *serverWrites) whyNotUnwatchedNow(ctx context.Context) string {
+	if failure := w.whyNotTried(ctx); failure != "" {
+		return failure
+	}
+	return w.stopUnlessAllowed(ctx)
+}
+
+func (w *serverWrites) unwatch(ctx context.Context, opened mediasource.UnwatchingSource, recordID int64, c *copyToMark) {
+	err := opened.MarkUnplayed(ctx, c.itemID)
 	w.noteAnswer(err)
 	result := store.MirrorResult{Outcome: store.MirrorSucceeded}
 	if err != nil {
@@ -84,8 +118,12 @@ func (w *serverWrites) unwatch(ctx context.Context, opened mediasource.Unwatchin
 	} else {
 		c.outcome = copyWritten
 	}
-	if err := w.db.FinishMirrorRecord(context.WithoutCancel(ctx), ids[0], result); err != nil {
-		w.log(ctx).Error("could not record the result of an unwatch", "user_id", w.userID, "mirror_record_id", ids[0], "error", err)
+	w.finishUnwatch(ctx, recordID, result)
+}
+
+func (w *serverWrites) finishUnwatch(ctx context.Context, recordID int64, result store.MirrorResult) {
+	if err := w.db.FinishMirrorRecord(context.WithoutCancel(ctx), recordID, result); err != nil {
+		w.log(ctx).Error("could not record the result of an unwatch", "user_id", w.userID, "mirror_record_id", recordID, "error", err)
 	}
 }
 
