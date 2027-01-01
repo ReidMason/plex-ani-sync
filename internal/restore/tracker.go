@@ -101,7 +101,7 @@ var entryFields = []struct {
 	differs func(wanted, got EntryValues) bool
 	loses   func(from, to EntryValues) bool
 }{
-	{fieldStatus, func(a, b EntryValues) bool { return a.Status != b.Status }, func(from, to EntryValues) bool { return !isFurther(from.Status, to.Status) }},
+	{fieldStatus, func(a, b EntryValues) bool { return a.Status != b.Status }, always},
 	{fieldProgress, func(a, b EntryValues) bool { return a.Progress != b.Progress }, func(from, to EntryValues) bool { return to.Progress < from.Progress }},
 	{fieldScore, func(a, b EntryValues) bool { return a.Score != b.Score }, func(from, _ EntryValues) bool { return from.Score != 0 }},
 	{fieldRewatches, func(a, b EntryValues) bool { return a.Rewatches != b.Rewatches }, func(from, to EntryValues) bool { return to.Rewatches < from.Rewatches }},
@@ -125,11 +125,6 @@ var entryFields = []struct {
 }
 
 func always(_, _ EntryValues) bool { return true }
-
-// isFurther is only true where the earlier status says nothing a User would miss. Paused and dropped are choices.
-func isFurther(from, to string) bool {
-	return from == "PLANNING" || from == "CURRENT" && (to == "COMPLETED" || to == "REPEATING")
-}
 
 // isOtherFlag takes nil to mean that any value will do.
 func isOtherFlag(wanted, got *bool) bool { return wanted != nil && (got == nil || *wanted != *got) }

@@ -46,8 +46,9 @@ func TestAnEntryIsOnlyAnAdditionWhenNothingIsLost(t *testing.T) {
 	}{
 		"more progress":        {edited(bareEntry(), func(e *backup.Entry) { e.Progress = 9 }), bareEntry(), fields("progress"), nil},
 		"less progress":        {edited(bareEntry(), func(e *backup.Entry) { e.Progress = 2 }), bareEntry(), fields("progress"), fields("progress")},
-		"from planning":        {bareEntry(), edited(bareEntry(), func(e *backup.Entry) { e.Status, e.Progress = "PLANNING", 0 }), fields("status", "progress"), nil},
-		"watching to finished": {edited(bareEntry(), func(e *backup.Entry) { e.Status = "COMPLETED" }), bareEntry(), fields("status"), nil},
+		"from planning":        {bareEntry(), edited(bareEntry(), func(e *backup.Entry) { e.Status, e.Progress = "PLANNING", 0 }), fields("status", "progress"), fields("status")},
+		"watching to finished": {edited(bareEntry(), func(e *backup.Entry) { e.Status = "COMPLETED" }), bareEntry(), fields("status"), fields("status")},
+		"planning to dropped":  {edited(bareEntry(), func(e *backup.Entry) { e.Status = "DROPPED" }), edited(bareEntry(), func(e *backup.Entry) { e.Status = "PLANNING" }), fields("status"), fields("status")},
 		"finished to watching": {bareEntry(), edited(bareEntry(), func(e *backup.Entry) { e.Status = "COMPLETED" }), fields("status"), fields("status")},
 		"dropped to watching":  {bareEntry(), edited(bareEntry(), func(e *backup.Entry) { e.Status = "DROPPED" }), fields("status"), fields("status")},
 		"every detail back": {fullEntry(), bareEntry(),
