@@ -3,11 +3,13 @@ import { useId, useState } from "react";
 
 import {
   type Backup,
+  type RestoreApproval,
   type RestoreEpisode,
   type RestorePlan,
   type RestoreShow,
   type RestoreSkipped,
   RestoreTargetUnavailable,
+  applyRestorePlan,
   makeRestorePlan,
   useBackups,
   useRestorePlan,
@@ -17,7 +19,7 @@ import { AppLink } from "@/components/AppLink";
 import { MediaSourceKind } from "@/components/MediaSourceKind";
 import { Time } from "@/components/Time";
 import { countOf } from "@/format";
-import { Place, episodeCount, tickOf } from "@/pages/Mirror";
+import { Failures, Place, episodeCount, tickOf } from "@/pages/Mirror";
 import { refreshSignIn } from "@/refresh";
 import { useRunFromElsewhere } from "@/useRunFromElsewhere";
 import {
@@ -41,6 +43,7 @@ import {
   Skeleton,
   SwapFade,
   Text,
+  toast,
 } from "@reidmason/ui";
 
 const episodesOf = (shows: { episodes: RestoreEpisode[] }[]) => shows.flatMap((show) => show.episodes);
@@ -63,7 +66,7 @@ function useTicks({ additions, removals, account }: RestorePlan["mediaSource"]):
   };
 }
 
-function Show({ show, value, ticks }: { show: RestoreShow; value: string; ticks: Ticks }) {
+function Show({ show, value, ticks, disabled }: { show: RestoreShow; value: string; ticks: Ticks; disabled: boolean }) {
   const ids = idsOf([show]);
   return (
     <ListItem className="items-start gap-3">
@@ -71,6 +74,7 @@ function Show({ show, value, ticks }: { show: RestoreShow; value: string; ticks:
         aria-label={show.title}
         className="mt-3"
         checked={tickOf(ids, ticks.unticked)}
+        disabled={disabled}
         onCheckedChange={(checked) => ticks.setTicked(ids, checked !== false)}
       />
       <AccordionItem value={value} className="min-w-0 flex-1">
@@ -82,6 +86,7 @@ function Show({ show, value, ticks }: { show: RestoreShow; value: string; ticks:
             </Text>
           </span>
         </AccordionTrigger>
+        <Failures episodes={show.episodes} />
         <AccordionContent>
           <ul className="flex flex-col gap-2 text-sm">
             {show.episodes.map((e) => (
@@ -94,6 +99,7 @@ function Show({ show, value, ticks }: { show: RestoreShow; value: string; ticks:
                     </>
                   }
                   checked={!ticks.unticked.has(e.itemId)}
+                  disabled={disabled}
                   onCheckedChange={(checked) => ticks.setTicked([e.itemId], checked !== false)}
                 />
               </li>
@@ -111,15 +117,24 @@ interface ChangesProps {
   shows: RestoreShow[];
   matches: (title: string) => boolean;
   ticks: Ticks;
+  /** Without one, the changes are only shown. */
+  approval?: Approval;
 }
 
-function Changes({ title, description, shows, matches, ticks }: ChangesProps) {
+interface Approval {
+  label: (episodes: string) => string;
+  applying: boolean;
+  onApprove: (itemIds: string[]) => void;
+}
+
+function Changes({ title, description, shows, matches, ticks, approval }: ChangesProps) {
   const heading = useId();
   if (shows.length === 0) return null;
   const shown = shows.map((show, i) => ({ show, key: String(i) })).filter(({ show }) => matches(show.title));
   const shownIds = idsOf(shown.map(({ show }) => show));
   const all = episodesOf(shows);
   const ticked = all.filter((e) => !ticks.unticked.has(e.itemId));
+  const disabled = !approval || approval.applying;
   return (
     <section aria-labelledby={heading} className="flex flex-col gap-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -133,15 +148,25 @@ function Changes({ title, description, shows, matches, ticks }: ChangesProps) {
       <Text size="sm" tone="muted">
         {description}
       </Text>
+      {approval && (
+        <Button size="sm" className="self-start" disabled={disabled || ticked.length === 0} loading={approval.applying} onClick={() => approval.onApprove(ticked.map((e) => e.itemId))}>
+          {approval.label(countOf(episodeCount(ticked), "episode"))}
+        </Button>
+      )}
       {shown.length === 0 ? (
         <Text tone="muted">No changes match your search.</Text>
       ) : (
         <>
-          <Checkbox label="Select all" checked={tickOf(shownIds, ticks.unticked)} onCheckedChange={(checked) => ticks.setTicked(shownIds, checked !== false)} />
+          <Checkbox
+            label="Select all"
+            checked={tickOf(shownIds, ticks.unticked)}
+            disabled={disabled}
+            onCheckedChange={(checked) => ticks.setTicked(shownIds, checked !== false)}
+          />
           <Accordion type="multiple" className="border-0">
             <List>
               {shown.map(({ show, key }) => (
-                <Show key={key} show={show} value={key} ticks={ticks} />
+                <Show key={key} show={show} value={key} ticks={ticks} disabled={disabled} />
               ))}
             </List>
           </Accordion>
@@ -193,8 +218,14 @@ function AccountWarning({ account }: Pick<RestorePlan["mediaSource"], "account">
   );
 }
 
-function Plan({ plan }: { plan: RestorePlan }) {
-  const { additions, removals, skipped, account } = plan.mediaSource;
+interface PlanProps {
+  plan: RestorePlan;
+  applying: boolean;
+  onApprove: (approval: RestoreApproval) => void;
+}
+
+function Plan({ plan, applying, onApprove }: PlanProps) {
+  const { additions, removals, skipped, account, target } = plan.mediaSource;
   const ticks = useTicks(plan.mediaSource);
   const [query, setQuery] = useState("");
   const searched = query.trim().toLowerCase();
@@ -203,7 +234,6 @@ function Plan({ plan }: { plan: RestorePlan }) {
   return (
     <>
       {differs && <AccountWarning account={account} />}
-      {differs && <Alert variant="info">Restoring isn't available yet, so this plan only shows what would change. What you tick isn't kept when you leave.</Alert>}
       {!differs && (
         <Text tone="muted">
           {skipped.length > 0 ? "Nothing to restore, apart from what was skipped." : "Nothing differs from this backup, so there is nothing to restore."}
@@ -214,14 +244,19 @@ function Plan({ plan }: { plan: RestorePlan }) {
       )}
       <Changes
         title="Mark as watched"
-        description="Watched in the backup, but not on the server now."
+        description={`Watched in the backup, but not on the server now.${target.kind === "plex" ? " Plex will show these as watched today. AniList syncs use the real dates instead." : ""}`}
         shows={additions}
         matches={matches}
         ticks={ticks}
+        approval={{
+          label: (episodes) => `Mark ${episodes} as watched`,
+          applying,
+          onApprove: (itemIds) => onApprove({ planMadeAt: plan.madeAt, additions: itemIds }),
+        }}
       />
       <Changes
         title="Mark as unwatched"
-        description="Watched since the backup. Marking these as unwatched removes their play counts and dates from the server."
+        description="Watched since the backup. Marking these as unwatched isn't possible yet, so they are only listed."
         shows={removals}
         matches={matches}
         ticks={ticks}
@@ -250,7 +285,7 @@ function ChosenBackup({ backup }: { backup: Pick<Backup, "madeAt" | "origin"> })
   );
 }
 
-function FailedToMake({ error }: { error: Error }) {
+function Failed({ error }: { error: Error }) {
   if (!(error instanceof RestoreTargetUnavailable)) return <Alert variant="destructive">{error.message}</Alert>;
   return (
     <Alert variant="destructive" className="wrap-anywhere">
@@ -274,8 +309,23 @@ export function Restore({ backupId }: { backupId?: number }) {
       refreshSignIn(queryClient);
     },
   });
-  const elsewhere = useRunFromElsewhere(useRestoreRun(), "restore-plan", make.isPending);
+  const apply = useMutation({
+    mutationFn: applyRestorePlan,
+    onSuccess: ({ plan, written, notNeeded, failed }) => {
+      queryClient.setQueryData(["restore-plan"], plan);
+      if (written > 0) toast.success(`Marked ${countOf(written, "episode")} as watched`);
+      if (notNeeded > 0) toast.info(`${countOf(notNeeded, "episode")} no longer needed marking`);
+      if (failed > 0) toast.error(`${countOf(failed, "episode")} could not be marked`);
+    },
+    onError: () => queryClient.invalidateQueries({ queryKey: ["restore-plan"] }),
+    onSettled: () => {
+      for (const key of ["restore-run", "backups", "backup-status", "anime", "mirror-records"]) void queryClient.invalidateQueries({ queryKey: [key] });
+      refreshSignIn(queryClient);
+    },
+  });
+  const elsewhere = useRunFromElsewhere(useRestoreRun(), "restore-plan", make.isPending || apply.isPending);
   const making = make.isPending || elsewhere.kind === "plan";
+  const applying = apply.isPending || elsewhere.kind === "apply";
   const plan = stored.data;
   const chosen = backups.data?.find((b) => b.id === (backupId ?? plan?.backup.id));
 
@@ -295,31 +345,33 @@ export function Restore({ backupId }: { backupId?: number }) {
             </div>
             <Button
               variant={plan ? "outline" : "primary"}
-              disabled={!chosen || stored.isPending || elsewhere.isPending}
+              disabled={!chosen || stored.isPending || elsewhere.isPending || applying}
               loading={making}
               onClick={() => {
                 elsewhere.dismiss();
+                apply.reset();
                 if (chosen) make.mutate(chosen.id);
               }}
             >
               {plan ? "Make a new plan" : "Make a plan"}
             </Button>
           </div>
-          {making && (
+          {(making || applying) && (
             <Text role="status" size="sm">
-              Making a plan. You can leave this page and it will carry on.
+              {making ? "Making a plan." : "Backing up the server, then marking episodes as watched."} You can leave this page and it will carry on.
             </Text>
           )}
           {plan === null && !making && <Text tone="muted">No plan yet. Make one to see what would change.</Text>}
           <Text size="xs" tone="muted">
-            Making a plan only reads your server.
+            Making a plan only reads your server. The server is backed up just before anything is changed.
           </Text>
         </CardContent>
       </Card>
       {stored.isError && <Alert variant="destructive">{stored.error.message}</Alert>}
       {backups.isError && <Alert variant="destructive">{backups.error.message}</Alert>}
       {elsewhere.madeNoPlan && !make.isError && <Alert variant="destructive">The last attempt ended without making a plan. Make a new one to see why.</Alert>}
-      {make.isError && <FailedToMake error={make.error} />}
+      {make.isError && <Failed error={make.error} />}
+      {apply.isError && <Failed error={apply.error} />}
       {plan && !making && (
         <SwapFade swapKey={plan.madeAt} className="flex flex-col gap-6">
           <div className="flex flex-col gap-1">
@@ -330,7 +382,16 @@ export function Restore({ backupId }: { backupId?: number }) {
               Would change <span className="font-mono">{plan.mediaSource.target.url}</span>, from its backup made on {new Date(plan.backup.madeAt).toLocaleString()}
             </Text>
           </div>
-          <Plan key={plan.madeAt} plan={plan} />
+          <Plan
+            key={plan.madeAt}
+            plan={plan}
+            applying={applying}
+            onApprove={(approval) => {
+              make.reset();
+              elsewhere.dismiss();
+              apply.mutate(approval);
+            }}
+          />
         </SwapFade>
       )}
     </div>

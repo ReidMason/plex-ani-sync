@@ -400,7 +400,7 @@ export function useStoredSyncPlan() {
   });
 }
 
-const runInProgress = "A sync, Mirror or backup is already running";
+const runInProgress = "A sync, Mirror, backup or restore is already running";
 
 const syncErrors: Record<string, string> = {
   anilist_not_linked: "Link your AniList username in Settings first",
@@ -554,9 +554,10 @@ export function applyMirrorPlan(changes: MirrorChange[]): Promise<MirrorApplied>
   return requestJSON("/api/mirror/plan/apply", { method: "POST", body: { changes }, failure, explain: explainWith(mirrorErrors, failure) });
 }
 
-/** One attempt to mark a file on a server as played. The server may have been removed since. */
+/** One attempt by Mirror or a restore to mark a file on a server as played. The server may have been removed since. */
 export interface MirrorRecord {
   id: number;
+  writtenBy: "mirror" | "restore";
   attemptedAt: string;
   showTitle: string;
   episode: MirrorEpisode;
@@ -569,7 +570,7 @@ export interface MirrorRecord {
 export function useMirrorRecords() {
   return useQuery({
     queryKey: ["mirror-records"],
-    queryFn: (): Promise<MirrorRecord[]> => requestJSON("/api/mirror/records", { failure: "Listing Mirror records failed" }),
+    queryFn: (): Promise<MirrorRecord[]> => requestJSON("/api/mirror/records", { failure: "Listing media server changes failed" }),
   });
 }
 
@@ -730,6 +731,8 @@ export interface RestoreEpisode extends MirrorEpisode {
   itemId: string;
   /** From the backup for an addition, and from the server for a removal. */
   lastPlayedAt?: string;
+  /** Why it was approved but not marked. */
+  failure?: string;
 }
 
 export interface RestoreShow {
@@ -771,19 +774,22 @@ export function useRestorePlan() {
   });
 }
 
-/** The Restore Plan being made, wherever that was started from, or null. */
+/** The Restore Plan being made or applied, wherever that was started from, or null. */
 export function useRestoreRun() {
   return useQuery({
     queryKey: ["restore-run"],
-    queryFn: (): Promise<{ kind: "plan"; startedAt: string } | null> =>
-      requestJSON("/api/restore/run", { failure: "Could not check whether a restore plan is being made" }),
+    queryFn: (): Promise<{ kind: "plan" | "apply"; startedAt: string } | null> =>
+      requestJSON("/api/restore/run", { failure: "Could not check whether a restore is running" }),
     refetchInterval: ({ state }) => (state.data ? runPollMs : false),
   });
 }
 
 export class RestoreTargetUnavailable extends Error {
-  constructor(readonly unavailable: FailedBackup[]) {
-    super("No plan was made.");
+  constructor(
+    message: string,
+    readonly unavailable: FailedBackup[],
+  ) {
+    super(message);
   }
 }
 
@@ -795,15 +801,40 @@ const restoreErrors: Record<string, string> = {
   restore_target_missing: "The server this backup was made of isn't one of your media sources. On Jellyfin, you must also be signed in as the same user",
 };
 
+const explainRestore = (errors: Record<string, string>, targetUnavailable: string, failure: string) => async (res: Response) => {
+  const body = await res.clone().json().catch(() => ({}));
+  return body.error === "restore_target_unavailable" ? new RestoreTargetUnavailable(targetUnavailable, body.unavailableMediaSources) : explainWith(errors, failure)(res);
+};
+
 export function makeRestorePlan(backupId: number): Promise<RestorePlan> {
   const failure = "Making the plan failed";
-  return requestJSON("/api/restore/plan", {
-    method: "POST",
-    body: { backupId },
-    failure,
-    explain: async (res) => {
-      const body = await res.clone().json().catch(() => ({}));
-      return body.error === "restore_target_unavailable" ? new RestoreTargetUnavailable(body.unavailableMediaSources) : explainWith(restoreErrors, failure)(res);
-    },
-  });
+  return requestJSON("/api/restore/plan", { method: "POST", body: { backupId }, failure, explain: explainRestore(restoreErrors, "No plan was made.", failure) });
+}
+
+/** Names the plan the User saw, as the same episode can be in another one too. */
+export interface RestoreApproval {
+  planMadeAt: string;
+  additions: string[];
+}
+
+/** Counts are of episodes. Failed ones are still in the plan. */
+export interface RestoreApplied {
+  plan: RestorePlan;
+  written: number;
+  notNeeded: number;
+  failed: number;
+}
+
+const applyRestoreErrors: Record<string, string> = {
+  sync_in_progress: runInProgress,
+  no_plan: "There is no plan to restore from. Make a new one",
+  changes_not_in_plan: "Nothing was restored, because the plan has changed since you opened it. Check the plan and try again",
+  restore_target_missing: "Nothing was restored, because the server is no longer one of your media sources",
+  restore_account_changed: "Nothing was restored, because the Plex account this plan was made with couldn't be confirmed as the one you use now. Make a new plan",
+};
+
+export function applyRestorePlan(approval: RestoreApproval): Promise<RestoreApplied> {
+  const failure = "Restoring failed";
+  const explain = explainRestore(applyRestoreErrors, "Nothing was restored, because the server couldn't be backed up first.", failure);
+  return requestJSON("/api/restore/plan/apply", { method: "POST", body: approval, failure, explain });
 }
