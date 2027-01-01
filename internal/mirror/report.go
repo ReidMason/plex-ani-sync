@@ -46,6 +46,7 @@ type Report struct {
 	Matched      []MatchedEpisode
 	Skipped      []SkippedEpisode
 	SkippedShows []SkippedShow
+	WholeFiles   []WholeFile
 }
 
 // ReportedEpisode is on the Media Source it would be marked on, which a Restore leaves out.
@@ -73,6 +74,19 @@ type FileNote struct {
 	Note          string
 }
 
+// WholeFile is an item that was compared as a whole, as its file holds several Episodes.
+type WholeFile struct {
+	ReportedEpisode
+	// StoppedBy has the Episodes in the file that kept the item from being changed, if any did.
+	StoppedBy []EpisodesOn
+}
+
+// EpisodesOn are as their Media Source lists them, which is 0 for the Backup of a Restore.
+type EpisodesOn struct {
+	MediaSourceID int64
+	Episodes      []EpisodeRef
+}
+
 type SkippedShow struct {
 	Title         string
 	MediaSourceID int64
@@ -82,6 +96,39 @@ type SkippedShow struct {
 func (r *Report) add(other Report) {
 	r.Matched = append(r.Matched, other.Matched...)
 	r.Skipped = append(r.Skipped, other.Skipped...)
+	r.WholeFiles = append(r.WholeFiles, other.WholeFiles...)
+}
+
+// reportWholeFile leaves out a file of which nothing is Watched.
+func (p *pooledShow) reportWholeFile(pool []Source, i *item) {
+	out := WholeFile{ReportedEpisode: p.reported(pool, i, i.ref())}
+	isShared, isAnyWatched := false, p.proposed[i]
+	for server := range pool {
+		stopping := EpisodesOn{MediaSourceID: pool[server].MediaSource.ID}
+		for _, l := range p.matcher.listings[i.holds[0]] {
+			if l.server != server || !p.matcher.holdsSeveral(l.name, i.source, server) {
+				continue
+			}
+			isShared = true
+			for _, h := range l.holders {
+				isAnyWatched = isAnyWatched || h.watched
+				if !p.matcher.judgeAlone(h).isWatched {
+					stopping.Episodes = append(stopping.Episodes, refOf(h))
+				}
+			}
+		}
+		for _, other := range p.sharingFile[i] {
+			if other.source == server && other != i && p.isUpToDate(other) && !other.mirrored {
+				stopping.Episodes = append(stopping.Episodes, other.ref())
+			}
+		}
+		if len(stopping.Episodes) > 0 && !p.proposed[i] {
+			out.StoppedBy = append(out.StoppedBy, stopping)
+		}
+	}
+	if isShared && isAnyWatched {
+		p.report.WholeFiles = append(p.report.WholeFiles, out)
+	}
 }
 
 func (p *pooledShow) reportMatched(pool []Source, i *item) {
@@ -126,6 +173,16 @@ func (m matcher) evidence(e *heldEpisode) Evidence {
 			out.By = ByNumber
 		}
 	}
+	for _, l := range m.otherListings(e) {
+		if !l.isUnlike || !m.judgeListing(e, l).isWatched {
+			continue
+		}
+		for _, h := range l.holders {
+			if out.By != ByFile || out.WithoutFile.IsOnlyByFile() {
+				out = Evidence{By: ByFile, WithoutFile: m.withoutFile(e, h)}
+			}
+		}
+	}
 	return out
 }
 
@@ -162,6 +219,8 @@ func (m matcher) noteOn(server int, e *heldEpisode) string {
 		return noteNoFolder
 	case slices.ContainsFunc(m.sharing[e], isOn):
 		return noteIsThere
+	case slices.ContainsFunc(m.listings[e], func(l listing) bool { return l.server == server }):
+		return noteHoldsSeveral
 	case !m.hasPaths[server]:
 		return noteNoPathThere
 	}
@@ -170,7 +229,7 @@ func (m matcher) noteOn(server int, e *heldEpisode) string {
 		if _, isThere := m.pathOf[fileOn{server, f.name}]; !isThere {
 			continue
 		}
-		if m.holdSeveral[f.name] {
+		if !m.ambiguous[fileOn{e.source, f.name}] && !m.ambiguous[fileOn{server, f.name}] && m.holdsSeveral(f.name, e.source, server) {
 			return noteHoldsSeveral
 		}
 		out = noteSeveralFit

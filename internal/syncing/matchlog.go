@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/ReidMason/plex-ani-sync/internal/mirror"
 )
@@ -28,6 +29,9 @@ func logMatching(logger *slog.Logger, report mirror.Report) {
 		skippedBy[groupedReason(e)] += e.Count()
 		logger.Debug("episode skipped", append(describeEpisode(e.ReportedEpisode), "reason", e.Reason, slog.Group("file", describeNotes(e.Files)...))...)
 	}
+	for _, f := range report.WholeFiles {
+		logger.Debug("file compared as a whole", append(describeEpisode(f.ReportedEpisode), slog.Group("stopped_by", describeStopping(f.StoppedBy)...))...)
+	}
 	for _, s := range report.SkippedShows {
 		logger.Debug("show skipped", "show", s.Title, "media_source_id", s.MediaSourceID, "reason", s.Reason)
 	}
@@ -47,29 +51,49 @@ func groupedReason(e mirror.SkippedEpisode) string {
 }
 
 func describeEpisode(e mirror.ReportedEpisode) []any {
-	number := "none"
-	if e.Number != nil {
-		number = strconv.Itoa(*e.Number)
-	}
-	if e.LastNumber != nil {
-		number += "-" + strconv.Itoa(*e.LastNumber)
-	}
-	out := []any{"show", e.ShowTitle, "tvdb_id", e.TVDBID, "season", e.Season, "number", number}
+	out := []any{"show", e.ShowTitle, "tvdb_id", e.TVDBID, "season", e.Season, "number", describeNumber(e.EpisodeRef)}
 	if e.MediaSourceID != 0 {
 		out = append(out, "media_source_id", e.MediaSourceID)
 	}
 	return out
 }
 
+func describeNumber(e mirror.EpisodeRef) string {
+	if e.Number == nil {
+		return "none"
+	}
+	number := strconv.Itoa(*e.Number)
+	if e.LastNumber != nil {
+		number += "-" + strconv.Itoa(*e.LastNumber)
+	}
+	return number
+}
+
+// describeStopping reads stopped_by.media_source_2="1x5,1x6", or stopped_by.other="..." in a Restore.
+func describeStopping(stopping []mirror.EpisodesOn) []any {
+	var out []any
+	for _, on := range stopping {
+		places := make([]string, len(on.Episodes))
+		for i, e := range on.Episodes {
+			places[i] = strconv.Itoa(e.Season) + "x" + describeNumber(e)
+		}
+		out = append(out, describeServer(on.MediaSourceID), strings.Join(places, ","))
+	}
+	return out
+}
+
+func describeServer(mediaSourceID int64) string {
+	if mediaSourceID == 0 {
+		return "other"
+	}
+	return "media_source_" + strconv.FormatInt(mediaSourceID, 10)
+}
+
 // describeNotes reads file.media_source_2="no such file on the other server", or file.other="..." in a Restore.
 func describeNotes(notes []mirror.FileNote) []any {
 	var out []any
 	for _, n := range notes {
-		server := "other"
-		if n.MediaSourceID != 0 {
-			server = "media_source_" + strconv.FormatInt(n.MediaSourceID, 10)
-		}
-		out = append(out, server, n.Note)
+		out = append(out, describeServer(n.MediaSourceID), n.Note)
 	}
 	return out
 }

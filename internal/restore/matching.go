@@ -115,14 +115,17 @@ func (m matches) holdUnfound(episodes []mirror.EpisodeMatch) bool {
 func (m matches) compare(after located, episodes []mirror.EpisodeMatch) {
 	var doubt string
 	var lastPlayedAt *time.Time
-	watched, played, missing := 0, 0, 0
+	watched, played, missing, mixed := 0, 0, 0, 0
 	for _, e := range episodes {
 		doubt = cmp.Or(doubt, e.Doubt)
 		if len(e.Same) == 0 {
 			missing++
 		}
-		if m.wasWatched(e) {
+		switch wasWatched := m.wasWatched(e); {
+		case wasWatched:
 			watched++
+		case e.IsWhole && m.wasPartlyWatched(e):
+			mixed++
 		}
 		if m.isPlayed(after, e) {
 			played++
@@ -133,8 +136,9 @@ func (m matches) compare(after located, episodes []mirror.EpisodeMatch) {
 			}
 		}
 	}
-	isMixed := missing > 0 || watched > 0 && watched < len(episodes)
+	isMixed := missing > 0 || mixed > 0 || watched > 0 && watched < len(episodes)
 	if doubt != "" || isMixed {
+		m.reportWholeFile(after, episodes, isMixed)
 		m.block(after, episodes, doubt)
 		return
 	}
@@ -161,7 +165,7 @@ func (m matches) block(after located, episodes []mirror.EpisodeMatch, doubt stri
 	m.outcomes[after.ItemID] = outcome{doubt: reason}
 	for _, e := range episodes {
 		for _, h := range e.Same {
-			if doubt != "" || m.wasWatched(e) != m.isPlayed(after, e) {
+			if doubt != "" || m.wasHeldWatched(e, h) != m.isPlayed(after, e) {
 				m.blocked[h] = reason
 			} else {
 				m.placed[h] = true
@@ -170,7 +174,22 @@ func (m matches) block(after located, episodes []mirror.EpisodeMatch, doubt stri
 	}
 }
 
+// wasWatched needs every Episode of a file that is compared as a whole, and otherwise any copy.
 func (m matches) wasWatched(e mirror.EpisodeMatch) bool {
+	if e.IsWhole {
+		return !slices.ContainsFunc(e.Same, func(h mirror.Held) bool { return !m.savedByID[h.ItemID].Watched })
+	}
+	return m.wasPartlyWatched(e)
+}
+
+func (m matches) wasHeldWatched(e mirror.EpisodeMatch, h mirror.Held) bool {
+	if e.IsWhole {
+		return m.savedByID[h.ItemID].Watched
+	}
+	return m.wasWatched(e)
+}
+
+func (m matches) wasPartlyWatched(e mirror.EpisodeMatch) bool {
 	return slices.ContainsFunc(e.Same, func(h mirror.Held) bool { return m.savedByID[h.ItemID].Watched })
 }
 
@@ -183,9 +202,31 @@ func (m matches) hadWatchedCopy(e mirror.EpisodeMatch) bool {
 
 func (m matches) reportMatched(item located, episodes []mirror.EpisodeMatch) {
 	m.isMatched = true
+	m.reportWholeFile(item, episodes, false)
 	for _, e := range episodes {
 		m.report.Matched = append(m.report.Matched, mirror.MatchedEpisode{ReportedEpisode: m.reported(item, e.EpisodeRef), Evidence: e.Evidence})
 	}
+}
+
+func (m matches) reportWholeFile(item located, episodes []mirror.EpisodeMatch, isMixed bool) {
+	if !slices.ContainsFunc(episodes, func(e mirror.EpisodeMatch) bool { return e.SharesSeveral && (e.IsWhole || len(episodes) > 1) }) {
+		return
+	}
+	out := mirror.WholeFile{ReportedEpisode: m.reported(item, item.ref())}
+	var stopping mirror.EpisodesOn
+	for _, e := range episodes {
+		for _, h := range e.Same {
+			ref := m.ofSaved[h.ItemID][h.Index].EpisodeRef
+			isListed := slices.ContainsFunc(stopping.Episodes, func(r mirror.EpisodeRef) bool { return r.Compare(ref) == 0 })
+			if isMixed && !isListed && !m.savedByID[h.ItemID].Watched {
+				stopping.Episodes = append(stopping.Episodes, ref)
+			}
+		}
+	}
+	if len(stopping.Episodes) > 0 {
+		out.StoppedBy = []mirror.EpisodesOn{stopping}
+	}
+	m.report.WholeFiles = append(m.report.WholeFiles, out)
 }
 
 func (m matches) reported(item located, ref mirror.EpisodeRef) mirror.ReportedEpisode {

@@ -284,8 +284,11 @@ func (p *pooledShow) compare(pool []Source) ([]SourceChanges, []Skipped) {
 		var here []EpisodeChange
 		var skippedHere []Skipped
 		for _, i := range outdated {
+			if i.source != source {
+				continue
+			}
+			p.reportWholeFile(pool, i)
 			switch {
-			case i.source != source:
 			case p.proposed[i]:
 				before := len(here)
 				if here = p.withChange(here, i); len(here) > before {

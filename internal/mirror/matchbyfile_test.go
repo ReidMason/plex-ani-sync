@@ -63,6 +63,17 @@ func TestMatchingAWatchedEpisodeWithAnUnplayedOneByTheirFile(t *testing.T) {
 	}
 }
 
+func assertPlanInAnyOrder(t *testing.T, servers [][]media.Season, proposed, skipped []string) {
+	t.Helper()
+	assertPlan(t, mirror.NewPlan(pool(servers...)), proposed, skipped)
+
+	reversed := slices.Clone(servers)
+	slices.Reverse(reversed)
+	if got := proposedItems(mirror.NewPlan(pool(reversed...))); !slices.Equal(got, proposed) {
+		t.Errorf("proposed %q with the servers in reverse, want %q", got, proposed)
+	}
+}
+
 func TestMatchingAWholeShowByItsFiles(t *testing.T) {
 	t.Parallel()
 	const (
@@ -265,19 +276,6 @@ func TestMatchingAWholeShowByItsFiles(t *testing.T) {
 			},
 			proposed: []string{"b1", "b2"},
 		},
-		"a file holding several episodes is not matched as a whole when one server only knows the first": {
-			servers: [][]media.Season{
-				{episode("a", "1x5", watched, f)},
-				{episode("b1", "2x1", unwatched, f), episode("b2", "2x2", unwatched, f)},
-			},
-		},
-		"a file holding several episodes on one server is not used between the others": {
-			servers: [][]media.Season{
-				{episode("a", "0x5", watched, f)},
-				{episode("b", "0x6", unwatched, f)},
-				{episode("c", "0x1", unwatched, f), episode("c", "0x2", unwatched, f)},
-			},
-		},
 		"a file holding several episodes does not rule out an ID": {
 			servers: [][]media.Season{
 				{episode("a1", "1x1 tvdb=1", watched, f), episode("a2", "1x2 tvdb=2", watched, f)},
@@ -288,13 +286,7 @@ func TestMatchingAWholeShowByItsFiles(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			assertPlan(t, mirror.NewPlan(pool(c.servers...)), c.proposed, c.skipped)
-
-			reversed := slices.Clone(c.servers)
-			slices.Reverse(reversed)
-			if got := proposedItems(mirror.NewPlan(pool(reversed...))); !slices.Equal(got, c.proposed) {
-				t.Errorf("proposed %q with the servers in reverse, want %q", got, c.proposed)
-			}
+			assertPlanInAnyOrder(t, c.servers, c.proposed, c.skipped)
 		})
 	}
 }

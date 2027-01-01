@@ -18,6 +18,10 @@ type EpisodeMatch struct {
 	EpisodeRef
 	// Same are on the other server.
 	Same []Held
+	// IsWhole means Same are in one file that the servers list differently, so they only count when all agree.
+	IsWhole bool
+	// SharesSeveral means both servers have its file, with several Episodes in it.
+	SharesSeveral bool
 	// Copies are in other items on its own server.
 	Copies []Held
 	// Doubt says why Same can't be trusted, or why it is empty when that is known.
@@ -84,11 +88,18 @@ func (p *pooledShow) matchOwn(out ServerMatches) {
 			continue
 		}
 		for _, e := range i.holds {
-			match := EpisodeMatch{
-				EpisodeRef: refOf(e), Evidence: p.matcher.evidence(e), FileNote: p.matcher.noteOn(otherServer, e),
-				Same: namesOf(p.matcher.matchesOn(otherServer, e)), Copies: namesOf(p.matcher.matchesOn(ownServer, e)), Doubt: p.matcher.judge(e).doubt,
+			same := p.matcher.matchesOn(otherServer, e)
+			whole := p.matcher.heldInWhole(e)
+			for _, h := range whole {
+				if !slices.Contains(same, h) {
+					same = append(same, h)
+				}
 			}
-			if match.Doubt == "" && p.matcher.isAmbiguous(e) {
+			match := EpisodeMatch{
+				EpisodeRef: refOf(e), Evidence: p.matcher.evidence(e), FileNote: p.matcher.noteOn(otherServer, e), IsWhole: len(whole) > 0, SharesSeveral: p.matcher.sharesSeveral(e),
+				Same: namesOf(same), Copies: namesOf(p.matcher.matchesOn(ownServer, e)), Doubt: p.matcher.judge(e).doubt,
+			}
+			if match.Doubt == "" && !match.IsWhole && p.matcher.isAmbiguous(e) {
 				match.Doubt = reasonSeveralMatches
 			}
 			out[i.id] = append(out[i.id], match)
@@ -98,6 +109,20 @@ func (p *pooledShow) matchOwn(out ServerMatches) {
 
 func (m matcher) matchesOn(server int, e *heldEpisode) []*heldEpisode {
 	return slices.DeleteFunc(m.candidates(e), func(c *heldEpisode) bool { return c.source != server || !m.isMatch(e, c) })
+}
+
+func (m matcher) heldInWhole(e *heldEpisode) []*heldEpisode {
+	var out []*heldEpisode
+	for _, l := range m.otherListings(e) {
+		if m.judgeListing(e, l).isWatched {
+			out = append(out, l.holders...)
+		}
+	}
+	return out
+}
+
+func (m matcher) sharesSeveral(e *heldEpisode) bool {
+	return slices.ContainsFunc(m.listings[e], func(l listing) bool { return m.holdsSeveral(l.name, e.source, l.server) })
 }
 
 // isAmbiguous finds more than one Episode on either server where a Mirror would take all as the same one.
