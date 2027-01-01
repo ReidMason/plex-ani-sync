@@ -81,7 +81,7 @@ func sourceFailure(u unavailableSource) backupFailure {
 		return failedSignIn
 	case errors.Is(u.cause, errTooSlow):
 		return failedTooSlow
-	case errors.Is(u.cause, errNothingToBackUp):
+	case errors.Is(u.cause, errNoEpisodes):
 		return failedEmpty
 	case errors.Is(u.cause, backup.ErrTooLarge):
 		return failedTooLarge

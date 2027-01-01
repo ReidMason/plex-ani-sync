@@ -1,4 +1,4 @@
-// Package restore works out what would bring a Media Source back to a Backup.
+// Package restore works out what would bring a Media Source or Tracker back to a Backup.
 package restore
 
 import (

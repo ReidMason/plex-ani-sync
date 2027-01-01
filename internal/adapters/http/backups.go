@@ -30,7 +30,7 @@ func (h *handlers) makeBackups(w http.ResponseWriter, r *http.Request, s store.S
 	switch {
 	case errors.Is(err, syncing.ErrSyncInProgress):
 		writeError(w, http.StatusConflict, codeSyncInProgress)
-	case errors.Is(err, syncing.ErrNoMediaSources):
+	case errors.Is(err, syncing.ErrNothingToBackUp):
 		writeError(w, http.StatusConflict, codeNoMediaSources)
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, codeNotFound)

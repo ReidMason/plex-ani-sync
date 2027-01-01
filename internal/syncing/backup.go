@@ -23,10 +23,10 @@ const (
 	backupBeforeRestore backupTrigger = "before_restore"
 )
 
-// ErrNoMediaSources means the User has no Media Source or Tracker that can be backed up.
-var ErrNoMediaSources = errors.New("no media sources to back up")
+// ErrNothingToBackUp means the User has no Media Source or Tracker that can be backed up.
+var ErrNothingToBackUp = errors.New("no media source or tracker to back up")
 
-var errNothingToBackUp = errors.New("media source has no episodes")
+var errNoEpisodes = errors.New("media source has no episodes")
 
 type backupOriginJSON struct {
 	Kind    string `json:"kind"`
@@ -102,7 +102,7 @@ func (sy *syncer) BackupStatus(ctx context.Context, userID int64) (BackupStatus,
 	return BackupStatus{Run: sy.coordinator.reported(userID).backup, Unavailable: sources, FailedTrackers: trackers}, err
 }
 
-// MakeBackups backs up what target says. Each Backup succeeds or fails on its own. It returns store.ErrNotFound when target is not the user's, ErrNoMediaSources, or ErrSyncInProgress while another run is active.
+// MakeBackups backs up what target says. Each Backup succeeds or fails on its own. It returns store.ErrNotFound when target is not the user's, ErrNothingToBackUp, or ErrSyncInProgress while another run is active.
 func (sy *syncer) MakeBackups(userID int64, target BackupTarget) (BackupsMade, error) {
 	startedAt := sy.now()
 	release, ok := sy.coordinator.exclusive(userID, reportedRun{backup: &BackupRun{StartedAt: startedAt, BackupTarget: target}})
@@ -142,7 +142,7 @@ func (sy *syncer) originsToBackUp(ctx context.Context, userID int64, target Back
 	}
 	sources, err := sy.db.ListMediaSources(ctx, userID)
 	if err == nil && len(sources) == 0 && username == nil {
-		err = ErrNoMediaSources
+		err = ErrNothingToBackUp
 	}
 	return backupOrigins{sources: sources, aniListUsername: username}, err
 }
@@ -249,7 +249,7 @@ func (sy *syncer) readDocument(ctx context.Context, userID int64, source store.M
 	document = backup.OfMediaSource(at, origin, libraries)
 	// A server whose Libraries have gone missing looks the same as an empty one.
 	if document.Items() == 0 {
-		return document, errNothingToBackUp, nil
+		return document, errNoEpisodes, nil
 	}
 	return document, nil, nil
 }
