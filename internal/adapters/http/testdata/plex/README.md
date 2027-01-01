@@ -1,6 +1,6 @@
 # Recorded Plex responses
 
-Recorded from a real Plex 1.43.5 server, for the Plex adapter's contract tests. One unwatched Episode was marked as played and then marked unwatched again. The play details, marking as unplayed and shared file recordings came from a throwaway server instead, described under [Play details](#play-details-and-marking-an-episode-as-unplayed).
+Recorded from a real Plex 1.43.5 server, for the Plex adapter's contract tests. One unwatched Episode was marked as played and then marked unwatched again. The play details, marking as unplayed and shared file recordings came from a throwaway server instead, described under [Play details](#play-details-and-marking-an-episode-as-unplayed). So did `episodes_with_versions`, from another one described under [Versions and added dates](#versions-and-added-dates).
 
 - IDs, titles, file paths and dates are made up. The library is always `1`. The dates Plex set while marking were moved by the same amount, so the gap between them is real. The 2020 date is the one that was sent.
 - Fields the app has no use for were removed, so a missing field here doesn't mean Plex leaves it out.
@@ -57,3 +57,13 @@ In bulk reads and single ones:
 - The Show and Season keep their own `viewCount` and `lastViewedAt` after every Episode is marked as unplayed. Only their `viewedLeafCount` goes back to 0.
 
 `shared_file_*` use a file listed under two Episodes. The first was marked as played, which left the other unplayed. Then, with both played, the first was marked as unplayed, which left the other played.
+
+## Versions and added dates
+
+`episodes_with_versions` was recorded from a second unclaimed throwaway Plex 1.43.5.11079 server, set up like the one above. Episodes 2 and 5 have two versions each, and one file holds Episodes 3 and 4. The fake IDs are separate from those in the other recordings. It was read without an account, so what someone a server is shared with gets wasn't tried.
+
+- The bulk read returns every version's path without being asked. Each version is an entry in the Episode's `Media`, with its own `Part` and `file`.
+- `addedAt` is always there, in seconds. The dates here were given to the files before they were added, and Plex used their modified times, not when it found them.
+- The Episodes of one file have the same `addedAt`.
+- Changing a file's modified time, or adding another version of an Episode, left `addedAt` and the rating key as they were after the next scan.
+- After a file was removed, scanned, put back under the same name and scanned again, the Episode had a new rating key. Its `addedAt` was about when it was found again, 16 seconds after the new file's modified time. It was still played.
