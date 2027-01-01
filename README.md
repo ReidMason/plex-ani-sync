@@ -71,7 +71,23 @@ docker cp old-postgres:/tmp/plex-ani-sync.dump plex-ani-sync.dump
 docker rm -f old-postgres
 ```
 
-If `pg_dump` can't connect, wait a few seconds and try again. If it says the database or role doesn't exist, that volume belongs to something else: run the last command and try another. Once you have the file, carry on from step 4, which replaces everything in the new database.
+If `pg_dump` can't connect, wait a few seconds and try again. If it says the database or role doesn't exist, that volume belongs to something else: run the last command and try another.
+
+Once you have the file, set the database that started empty aside and make a new one to load the file into:
+
+```sh
+docker compose exec postgres sh -c 'if grep -q "_postgres-data/_data /var/lib/postgresql/data" /proc/self/mountinfo; then psql -U plex-ani-sync -d postgres -c "ALTER DATABASE \"plex-ani-sync\" RENAME TO \"plex-ani-sync-empty\"" && createdb -U plex-ani-sync plex-ani-sync; else echo "This is not the new database, so nothing was changed"; exit 1; fi'
+```
+
+It only works on the named volume, so it can't change the old database. Then carry on from step 4.
+
+What the app saved after it started empty is kept as `plex-ani-sync-empty`. To go back to it, stop the app, run this, and start the app again:
+
+```sh
+docker compose exec postgres psql -U plex-ani-sync -d postgres -1 -c 'ALTER DATABASE "plex-ani-sync" RENAME TO "plex-ani-sync-recovered"' -c 'ALTER DATABASE "plex-ani-sync-empty" RENAME TO "plex-ani-sync"'
+```
+
+Once you have checked the result and no longer need it, delete it with `docker compose exec postgres dropdb -U plex-ani-sync plex-ani-sync-empty`.
 
 ## Configuration
 
