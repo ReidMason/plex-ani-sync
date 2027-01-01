@@ -226,7 +226,7 @@ export function AniListPlan({ plan, applying, authorised, onApprove }: AniListPl
       />
       <Changes
         title="Overwrite or delete"
-        description="These lose something that is on your list now. What would be lost is in red."
+        description="These replace, lower or clear something that is on your list now, which is shown in red."
         action="Overwrite or delete"
         entries={entries.filter(losesSomething)}
         {...shared}

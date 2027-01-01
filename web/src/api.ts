@@ -82,7 +82,7 @@ const addServerErrors: Record<string, string> = {
 };
 
 const jellyfinErrors: Record<string, string> = {
-  not_found: "That server or AniList account is no longer linked. Reload the page",
+  not_found: "That server is no longer one of your media sources. Reload the page",
   invalid_url: "Enter an http or https address, such as 192.168.1.5:8096",
   unreachable: "Could not reach that server. Check the address and that Jellyfin is running",
   not_jellyfin_server: "That address answered, but not as a Jellyfin server. If it redirects, enter the address it leads to",
@@ -745,7 +745,7 @@ export async function setDailyBackups(enabled: boolean): Promise<void> {
 const backupErrors: Record<string, string> = {
   sync_in_progress: runInProgress,
   no_media_sources: "Add a server or link AniList first",
-  not_found: "That server is no longer one of your media sources. Reload the page",
+  not_found: "That server or AniList account is no longer linked. Reload the page",
 };
 
 /** Backs up everything without a target. */

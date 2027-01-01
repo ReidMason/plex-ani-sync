@@ -132,6 +132,13 @@ describe("Restore page", () => {
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   });
 
+  it.each(["plex", "jellyfin"])("warns that marking as watched on %s can clear resume positions", async (kind) => {
+    const plan = planOf();
+    await openRestore({ "GET /api/restore/plan": { ...plan, mediaSource: { ...plan.mediaSource, target: { ...plan.mediaSource.target, kind } } } });
+
+    expect((await adding()).getByText(/Marking these as watched can also clear their resume positions on the server/)).toBeVisible();
+  });
+
   it("marks as unwatched only what was ticked, apart from what adds history", async () => {
     const plan = planOf();
     const failure = "It was played again during the restore";

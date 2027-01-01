@@ -622,6 +622,14 @@ describe("signing in to a Jellyfin server again", () => {
     await expectSignedInWithLibrariesKept();
   });
 
+  it("explains when the server was removed in the meantime", async () => {
+    const { user } = await renderApp({ ...expired(false).routes, [`POST ${signInPath}/check`]: { status: 404, body: { error: "not_found" } } }, "/media-sources");
+
+    await user.click(await screen.findByRole("button", { name: "Sign in again" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("That server is no longer one of your media sources. Reload the page");
+  });
+
   it("can be tried again when the server can't be reached", async () => {
     let down = true;
     const { user } = await renderApp(

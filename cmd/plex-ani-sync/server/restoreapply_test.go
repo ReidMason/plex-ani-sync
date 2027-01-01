@@ -206,14 +206,16 @@ func TestNothingIsRestoredUnlessTheServerCanBeBackedUpFirst(t *testing.T) {
 		breakServer func(*plexservertest.Server)
 		reason      string
 	}{
-		"down":                {func(srv *plexservertest.Server) { srv.SetDown(true) }, "It could not be reached"},
-		"one library failing": {func(srv *plexservertest.Server) { srv.AddLibrary("9", "show", "Drama"); srv.FailLibrary("9") }, "Its answer could not be read"},
-		"no episodes":         {func(srv *plexservertest.Server) { srv.RemoveLibrary("2") }, "It has no episodes, so its libraries may be missing"},
-		"no access":           {func(srv *plexservertest.Server) { srv.Forbid("tok-a") }, "It refused access to its libraries"},
+		"down":                        {func(srv *plexservertest.Server) { srv.SetDown(true) }, "It could not be reached"},
+		"one library failing":         {func(srv *plexservertest.Server) { srv.AddLibrary("9", "show", "Drama"); srv.FailLibrary("9") }, "Its answer could not be read"},
+		"no episodes":                 {func(srv *plexservertest.Server) { srv.RemoveLibrary("2") }, "It has no episodes, so its libraries may be missing"},
+		"no access":                   {func(srv *plexservertest.Server) { srv.Forbid("tok-a") }, "It refused access to its libraries"},
+		"a title that can't be saved": {func(srv *plexservertest.Server) { addEpisodes(srv, "Frieren", 1, 4, 4, titled("Magic\x00")) }, "Its answer could not be read"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			_, b, srv, made := watchedThenBackedUp(t)
+			captured, logs := withCapturedLogs()
+			_, b, srv, made := watchedThenBackedUp(t, captured)
 			srv.Unwatch(plexItem(0))
 			plan := b.mustMakeRestorePlan(made.ID)
 			c.breakServer(srv)
@@ -227,6 +229,7 @@ func TestNothingIsRestoredUnlessTheServerCanBeBackedUpFirst(t *testing.T) {
 			if failed := b.backupStatus().Unavailable; len(failed) != 1 || failed[0].Reason != c.reason {
 				t.Errorf("backups page shows %+v", failed)
 			}
+			logs.assertOneFailedBackup(t)
 		})
 	}
 }

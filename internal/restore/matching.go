@@ -52,8 +52,8 @@ type outcome struct {
 // IsMatched says whether any change was found by matching rather than by item ID, so that checking it again needs the Backup's contents.
 func (c MediaSourceChanges) IsMatched() bool { return c.isMatched }
 
-// Recheck says whether an item on the server is still to be changed, or why that is in doubt.
-func (c MediaSourceChanges) Recheck(itemID string) (isChange bool, doubt string) {
+// Recheck says whether the change to an item on the server is still needed, or why it must not be made, and then isNeeded is false.
+func (c MediaSourceChanges) Recheck(itemID string) (isNeeded bool, doubt string) {
 	found, isCompared := c.outcomes[itemID]
 	if !isCompared {
 		return false, reasonUnmatched

@@ -81,7 +81,7 @@ func sourceFailure(u unavailableSource) backupFailure {
 		return failedSignIn
 	case errors.Is(u.cause, errTooSlow):
 		return failedTooSlow
-	case errors.Is(u.cause, errNothingToBackUp):
+	case errors.Is(u.cause, errNoEpisodes):
 		return failedEmpty
 	case errors.Is(u.cause, backup.ErrTooLarge):
 		return failedTooLarge
@@ -128,29 +128,82 @@ func failureLevel(trigger backupTrigger, before store.BackupAttempts, failure ba
 	return slog.LevelWarn
 }
 
+// backupSubject is what a Backup is of, in the log and in the record of how its last attempt went.
+type backupSubject struct {
+	name         string
+	logged       slog.Attr
+	recordMade   func(ctx context.Context, at time.Time) error
+	recordFailed func(ctx context.Context, failure backupFailure, at time.Time) error
+}
+
+func (sy *syncer) sourceSubject(sourceID int64) backupSubject {
+	return backupSubject{
+		name: "media source", logged: slog.Int64("media_source_id", sourceID),
+		recordMade: func(ctx context.Context, at time.Time) error {
+			return sy.db.RecordMediaSourceBackedUp(ctx, sourceID, at)
+		},
+		recordFailed: func(ctx context.Context, failure backupFailure, at time.Time) error {
+			return sy.db.RecordMediaSourceBackupFailed(ctx, sourceID, string(failure), at)
+		},
+	}
+}
+
+func (sy *syncer) aniListSubject(userID int64, username string) backupSubject {
+	return backupSubject{
+		name: "anilist", logged: slog.String("tracker", backup.KindAniList),
+		recordMade: func(ctx context.Context, at time.Time) error {
+			return sy.db.RecordTrackerBackedUp(ctx, userID, backup.KindAniList, username, at)
+		},
+		recordFailed: func(ctx context.Context, failure backupFailure, at time.Time) error {
+			return sy.db.RecordTrackerBackupFailed(ctx, userID, backup.KindAniList, username, string(failure), at)
+		},
+	}
+}
+
+// saveAndRecord returns either the Backup or why the document can't be one, which is left to the caller to record.
+func (sy *syncer) saveAndRecord(ctx context.Context, userID int64, of backupSubject, document backup.Document, trigger backupTrigger) (saved *Backup, unsaveable, err error) {
+	row, err := sy.saveBackup(ctx, userID, document, trigger)
+	if errors.Is(err, backup.ErrInvalid) || errors.Is(err, backup.ErrTooLarge) {
+		return nil, err, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	sy.logger.Info("backup made", "user_id", userID, "backup_id", row.ID, of.logged, "trigger", trigger, "items", row.Items, "whole", row.IncompleteReason == "")
+	// How it went is kept even when time ran out.
+	return &row, nil, of.recordMade(context.WithoutCancel(ctx), row.MadeAt)
+}
+
+func (sy *syncer) logAndRecordFailure(ctx context.Context, userID int64, of backupSubject, level slog.Level, failure backupFailure, cause error) (failedAt time.Time, err error) {
+	failedAt = sy.now()
+	sy.logger.Log(ctx, level, of.name+" could not be backed up", "user_id", userID, of.logged, "error", cause)
+	// How it went is kept even when time ran out.
+	return failedAt, of.recordFailed(context.WithoutCancel(ctx), failure, failedAt)
+}
+
 func (sy *syncer) recordSourceFailure(ctx context.Context, userID int64, u unavailableSource, trigger backupTrigger, before store.BackupAttempts) (failedBackupJSON, error) {
-	failure, at := sourceFailure(u), sy.now()
-	sy.logger.Log(ctx, failureLevel(trigger, before, failure), "media source could not be backed up", "user_id", userID, "media_source_id", u.source.ID, "error", u.cause)
-	return failedSource(u.source, failure, at), sy.db.RecordMediaSourceBackupFailed(ctx, u.source.ID, string(failure), at)
+	failure := sourceFailure(u)
+	at, err := sy.logAndRecordFailure(ctx, userID, sy.sourceSubject(u.source.ID), failureLevel(trigger, before, failure), failure, u.cause)
+	return failedSource(u.source, failure, at), err
 }
 
 func failedSource(source store.MediaSource, failure backupFailure, at time.Time) failedBackupJSON {
 	described := toUnavailableJSON([]unavailableSource{{source: source, needsSignIn: failure == failedSignIn}})[0]
-	return failedBackupJSON{unavailableJSON: described, Reason: failure.reason(), FailedAt: at.UTC()}
+	return failedBackupJSON{unavailableJSON: described, Reason: failure.reason(), FailedAt: at.UTC(), failure: failure}
 }
 
 func (sy *syncer) recordAniListFailure(ctx context.Context, userID int64, username string, cause error, trigger backupTrigger) (*failedTrackerJSON, error) {
-	before, err := sy.db.TrackerBackupAttempts(ctx, userID, backup.KindAniList)
+	before, err := sy.db.TrackerBackupAttempts(context.WithoutCancel(ctx), userID, backup.KindAniList)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return nil, err
 	}
-	failure, at := aniListFailure(cause), sy.now()
-	sy.logger.Log(ctx, failureLevel(trigger, before, failure), "anilist could not be backed up", "user_id", userID, "error", cause)
-	return failedAniList(username, failure, at), sy.db.RecordTrackerBackupFailed(ctx, userID, backup.KindAniList, username, string(failure), at)
+	failure := aniListFailure(cause)
+	at, err := sy.logAndRecordFailure(ctx, userID, sy.aniListSubject(userID, username), failureLevel(trigger, before, failure), failure, cause)
+	return failedAniList(username, failure, at), err
 }
 
 func failedAniList(username string, failure backupFailure, at time.Time) *failedTrackerJSON {
-	return &failedTrackerJSON{Kind: backup.KindAniList, Username: username, Reason: failure.reason(), FailedAt: at.UTC()}
+	return &failedTrackerJSON{Kind: backup.KindAniList, Username: username, Reason: failure.reason(), FailedAt: at.UTC(), failure: failure}
 }
 
 // lastFailures has each Media Source, and AniList when linked, whose last attempt failed.

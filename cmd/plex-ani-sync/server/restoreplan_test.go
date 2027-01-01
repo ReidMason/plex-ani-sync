@@ -112,9 +112,9 @@ func (p restorePlan) assert(t *testing.T, additions, removals, skipped []string)
 }
 
 // watchedThenBackedUp has Episodes 1 and 2 of 3 played when the Backup is made, where item 0 is Episode 1.
-func watchedThenBackedUp(t *testing.T) (p *app, b *browser, srv *plexservertest.Server, made backup) {
+func watchedThenBackedUp(t *testing.T, opts ...appOption) (p *app, b *browser, srv *plexservertest.Server, made backup) {
 	t.Helper()
-	p = startApp(t)
+	p = startApp(t, opts...)
 	b, srv = animeSetup(t, p)
 	addEpisodes(srv, "Frieren", 1, 1, 2, played(5))
 	addEpisodes(srv, "Frieren", 1, 3, 3, nil)

@@ -71,7 +71,23 @@ docker cp old-postgres:/tmp/plex-ani-sync.dump plex-ani-sync.dump
 docker rm -f old-postgres
 ```
 
-If `pg_dump` can't connect, wait a few seconds and try again. If it says the database or role doesn't exist, that volume belongs to something else: run the last command and try another. Once you have the file, carry on from step 4, which replaces everything in the new database.
+If `pg_dump` can't connect, wait a few seconds and try again. If it says the database or role doesn't exist, that volume belongs to something else: run the last command and try another.
+
+Once you have the file, set the database that started empty aside and make a new one to load the file into:
+
+```sh
+docker compose exec postgres sh -c 'if grep -q "_postgres-data/_data /var/lib/postgresql/data" /proc/self/mountinfo; then psql -U plex-ani-sync -d postgres -c "ALTER DATABASE \"plex-ani-sync\" RENAME TO \"plex-ani-sync-empty\"" && createdb -U plex-ani-sync plex-ani-sync; else echo "This is not the new database, so nothing was changed"; exit 1; fi'
+```
+
+It only works on the named volume, so it can't change the old database. Then carry on from step 4.
+
+What the app saved after it started empty is kept as `plex-ani-sync-empty`. To go back to it, stop the app, run this, and start the app again:
+
+```sh
+docker compose exec postgres psql -U plex-ani-sync -d postgres -1 -c 'ALTER DATABASE "plex-ani-sync" RENAME TO "plex-ani-sync-recovered"' -c 'ALTER DATABASE "plex-ani-sync-empty" RENAME TO "plex-ani-sync"'
+```
+
+Once you have checked the result and no longer need it, delete it with `docker compose exec postgres dropdb -U plex-ani-sync plex-ani-sync-empty`.
 
 ## Configuration
 
@@ -108,7 +124,7 @@ Addresses must be reachable from inside the container, so not `localhost`.
 
 ## Backups
 
-The Backups page saves what each User has watched on a media server: the watched state, last played date, play count and resume position of every Episode in every show library. It also saves everything on each Entry of their AniList anime list, including private Entries and notes once AniList is authorised; otherwise only what is public, and the Backup is marked incomplete. Backups are kept when the server is removed from the app or AniList is unlinked. Backups don't protect against losing the app's own database, so back that up too.
+The Backups page saves what each User has watched on a media server: the watched state, last played date, play count and resume position of every Episode in every show library. On Jellyfin, those are the libraries of type "Shows": one of mixed movies and shows isn't backed up, and can't be chosen for syncing or Mirror either. It also saves everything on each Entry of their AniList anime list, including private Entries and notes once AniList is authorised; otherwise only what is public, and the Backup is marked incomplete. Backups are kept when the server is removed from the app or AniList is unlinked. Backups don't protect against losing the app's own database, so back that up too.
 
 Everything is backed up each day after midnight, before that day's Scheduled Sync, unless a User switches it off on the Backups page. What failed, or was missed while the app wasn't running, is tried again on startup and then every hour. Daily Backups, and those made before a Restore, are deleted after 30 days, except the newest and the newest complete one of each server and AniList account. Backups made by hand or uploaded are kept until their User deletes them.
 
@@ -116,7 +132,7 @@ A Backup can be downloaded as a file and uploaded again later, including to a fr
 
 From a Backup, a User can make a Restore Plan: what would bring the same server back to it, or bring another of their Media Sources to it, such as a rebuilt server or a Jellyfin one after moving from Plex. Making one only reads the server. The original server is recognised by its own ID at any address, and its items by theirs. Elsewhere, Episodes are matched in the same way as by Mirror, and those that can't be are listed with the reason. The User then chooses which Episodes to mark as watched again, and which ones that are unwatched in the Backup to mark as unwatched; the latter are never chosen for them. Marking an Episode as unwatched also clears its play date, play count and resume position on the server, and a Restore can't put the last two back. The server is backed up just before anything is written, and nothing is written if that fails. Jellyfin gets the original play dates back. Plex can only show the time of the Restore, but AniList syncs and later Backups use the original dates.
 
-A Backup of AniList is restored to the account linked now, which must be authorised. Each Entry is one change with its current and restored values, and only those that lose nothing are chosen to start with. Entries added since the Backup can be deleted, but only from a complete Backup of the same account. Everything saved on an Entry is restored, except that a custom list missing from the account is reported rather than made. AniList is backed up first, each Entry is checked again just before it is written, and what AniList saved is compared with what was asked for. Every change is kept on the Audit Log page.
+A Backup of AniList is restored to the account linked now, which must be authorised. Each Entry is one change with its current and restored values. Only missing Entries to add back, and changes that lower, clear or overwrite nothing, are chosen to start with; any other status counts as overwriting. Entries added since the Backup can be deleted, but only from a complete Backup of the same account. Everything saved on an Entry is restored, except that a custom list missing from the account is reported rather than made. AniList is backed up first, each Entry is checked again just before it is written, and what AniList saved is compared with what was asked for. Every change is kept on the Audit Log page.
 
 AniList may post restored Entries to the User's activity feed. To avoid that, turn off list activity in AniList's settings before restoring; the app never changes those settings.
 

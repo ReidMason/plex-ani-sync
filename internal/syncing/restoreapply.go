@@ -130,31 +130,31 @@ func (sy *syncer) backUpBeforeRestore(ctx context.Context, userID int64, plan st
 	planned := plan.MediaSource.Target
 	target, err := sy.readRestoreTarget(ctx, userID, backup.Origin{Kind: planned.Kind, Address: planned.URL, Identity: plan.TargetIdentity})
 	if err != nil {
-		return restoreTarget{}, Backup{}, errors.Join(err, sy.recordFailedBackup(ctx, planned.ID, err))
+		return restoreTarget{}, Backup{}, errors.Join(err, sy.recordUnreadTarget(ctx, planned.ID, err))
 	}
 	if target.current.Origin.AccountID != plan.TargetAccountID {
 		return restoreTarget{}, Backup{}, ErrRestoreAccountChanged
 	}
-	saved, unavailableCause, err := sy.saveSourceBackup(ctx, userID, target.source, target.current, backupBeforeRestore)
+	saved, unsaveable, err := sy.saveAndRecord(ctx, userID, sy.sourceSubject(target.source.ID), target.current, backupBeforeRestore)
+	if unsaveable != nil {
+		failed, err := sy.recordSourceFailure(ctx, userID, unavailableSource{source: target.source, cause: unsaveable}, backupBeforeRestore, store.BackupAttempts{})
+		return restoreTarget{}, Backup{}, errors.Join(RestoreTargetUnavailableError{[]failedBackupJSON{failed}}, err)
+	}
 	if err != nil {
 		return restoreTarget{}, Backup{}, err
 	}
-	if unavailableCause != nil {
-		err := sy.restoreTargetUnavailable(ctx, userID, []unavailableSource{{source: target.source, cause: unavailableCause}})
-		return restoreTarget{}, Backup{}, errors.Join(err, sy.recordFailedBackup(ctx, target.source.ID, err))
-	}
-	return target, *saved, sy.db.RecordMediaSourceBackedUp(ctx, target.source.ID, saved.MadeAt)
+	return target, *saved, nil
 }
 
-// recordFailedBackup is for a User who left the page before the Restore stopped.
-func (sy *syncer) recordFailedBackup(ctx context.Context, sourceID int64, err error) error {
+// recordUnreadTarget is for a User who left the page before the Restore stopped. Reading the server already logged why.
+func (sy *syncer) recordUnreadTarget(ctx context.Context, sourceID int64, err error) error {
 	var unavailable RestoreTargetUnavailableError
 	if !errors.As(err, &unavailable) {
 		return nil
 	}
 	for _, failed := range unavailable.Unavailable {
 		if failed.ID == sourceID {
-			return sy.db.RecordMediaSourceBackupFailed(ctx, sourceID, string(failed.failure), sy.now())
+			return sy.sourceSubject(sourceID).recordFailed(ctx, failed.failure, sy.now())
 		}
 	}
 	return nil

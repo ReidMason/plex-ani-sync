@@ -17,38 +17,29 @@ type failedTrackerJSON struct {
 	Username string    `json:"username"`
 	Reason   string    `json:"reason"`
 	FailedAt time.Time `json:"failedAt"`
+	failure  backupFailure
 }
 
 // backUpAniList saves nothing unless the whole list, or all that is public of it, was read. It returns either the Backup or why there is none.
 func (sy *syncer) backUpAniList(ctx context.Context, userID int64, username string, trigger backupTrigger, madeAt time.Time) (*Backup, *failedTrackerJSON, error) {
-	row, unreadable, err := sy.saveAniList(ctx, userID, username, trigger, madeAt)
+	saved, unreadable, err := sy.saveAniList(ctx, userID, username, trigger, madeAt)
 	unreadable, err = asTooSlow(unreadable, err)
-	if err != nil {
-		return nil, nil, err
+	if err != nil || unreadable == nil {
+		return saved, nil, err
 	}
-	// How it went is kept even when time ran out.
-	recordCtx := context.WithoutCancel(ctx)
-	if unreadable != nil {
-		failed, err := sy.recordAniListFailure(recordCtx, userID, username, unreadable, trigger)
-		return nil, failed, err
-	}
-	sy.logger.Info("backup made", "user_id", userID, "backup_id", row.ID, "tracker", backup.KindAniList, "trigger", trigger, "items", row.Items, "whole", row.IncompleteReason == "")
-	return &row, nil, sy.db.RecordTrackerBackedUp(recordCtx, userID, backup.KindAniList, username, madeAt)
+	failed, err := sy.recordAniListFailure(ctx, userID, username, unreadable, trigger)
+	return nil, failed, err
 }
 
-func (sy *syncer) saveAniList(ctx context.Context, userID int64, username string, trigger backupTrigger, madeAt time.Time) (row Backup, unreadable, err error) {
+func (sy *syncer) saveAniList(ctx context.Context, userID int64, username string, trigger backupTrigger, madeAt time.Time) (saved *Backup, unreadable, err error) {
 	list, incomplete, unreadable, err := sy.readAniList(ctx, userID, username)
 	if err != nil || unreadable != nil {
-		return Backup{}, unreadable, err
+		return nil, unreadable, err
 	}
 	if len(list.Entries) == 0 {
-		return Backup{}, errNoEntries, nil
+		return nil, errNoEntries, nil
 	}
-	row, err = sy.saveBackup(ctx, userID, backup.OfAniList(madeAt, list, incomplete), trigger)
-	if errors.Is(err, backup.ErrInvalid) || errors.Is(err, backup.ErrTooLarge) {
-		return Backup{}, err, nil
-	}
-	return row, nil, err
+	return sy.saveAndRecord(ctx, userID, sy.aniListSubject(userID, username), backup.OfAniList(madeAt, list, incomplete), trigger)
 }
 
 func (sy *syncer) readAniList(ctx context.Context, userID int64, username string) (list anilist.DetailedList, incomplete backup.Incompleteness, unreadable, err error) {

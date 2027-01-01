@@ -23,10 +23,10 @@ const (
 	backupBeforeRestore backupTrigger = "before_restore"
 )
 
-// ErrNoMediaSources means the User has no Media Source or Tracker that can be backed up.
-var ErrNoMediaSources = errors.New("no media sources to back up")
+// ErrNothingToBackUp means the User has no Media Source or Tracker that can be backed up.
+var ErrNothingToBackUp = errors.New("no media source or tracker to back up")
 
-var errNothingToBackUp = errors.New("media source has no episodes")
+var errNoEpisodes = errors.New("media source has no episodes")
 
 type backupOriginJSON struct {
 	Kind    string `json:"kind"`
@@ -102,7 +102,7 @@ func (sy *syncer) BackupStatus(ctx context.Context, userID int64) (BackupStatus,
 	return BackupStatus{Run: sy.coordinator.reported(userID).backup, Unavailable: sources, FailedTrackers: trackers}, err
 }
 
-// MakeBackups backs up what target says. Each Backup succeeds or fails on its own. It returns store.ErrNotFound when target is not the user's, ErrNoMediaSources, or ErrSyncInProgress while another run is active.
+// MakeBackups backs up what target says. Each Backup succeeds or fails on its own. It returns store.ErrNotFound when target is not the user's, ErrNothingToBackUp, or ErrSyncInProgress while another run is active.
 func (sy *syncer) MakeBackups(userID int64, target BackupTarget) (BackupsMade, error) {
 	startedAt := sy.now()
 	release, ok := sy.coordinator.exclusive(userID, reportedRun{backup: &BackupRun{StartedAt: startedAt, BackupTarget: target}})
@@ -142,7 +142,7 @@ func (sy *syncer) originsToBackUp(ctx context.Context, userID int64, target Back
 	}
 	sources, err := sy.db.ListMediaSources(ctx, userID)
 	if err == nil && len(sources) == 0 && username == nil {
-		err = ErrNoMediaSources
+		err = ErrNothingToBackUp
 	}
 	return backupOrigins{sources: sources, aniListUsername: username}, err
 }
@@ -187,21 +187,18 @@ func (sy *syncer) backUpSources(ctx context.Context, userID int64, sources []sto
 	all.Wait()
 
 	out := BackupsMade{Backups: []Backup{}, Unavailable: []failedBackupJSON{}}
-	// How it went is kept even when time ran out.
-	recordCtx := context.WithoutCancel(ctx)
 	var unavailable []unavailableSource
 	for i, source := range sources {
 		switch {
 		case saved[i] != nil:
 			out.Backups = append(out.Backups, *saved[i])
-			errs = append(errs, sy.db.RecordMediaSourceBackedUp(recordCtx, source.ID, madeAt))
 		case causes[i] != nil:
 			unavailable = append(unavailable, unavailableSource{source: source, cause: causes[i]})
 		}
 	}
 	errs = append(errs, sy.findExpiredSignIns(ctx, userID, unavailable))
 	for _, u := range unavailable {
-		failed, err := sy.recordSourceFailure(recordCtx, userID, u, trigger, before[u.source.ID])
+		failed, err := sy.recordSourceFailure(ctx, userID, u, trigger, before[u.source.ID])
 		out.Unavailable, errs = append(out.Unavailable, failed), append(errs, err)
 	}
 	return out, errors.Join(errs...)
@@ -217,19 +214,7 @@ func (sy *syncer) backUpSource(ctx context.Context, userID int64, source store.M
 	if err != nil || unavailableCause != nil {
 		return nil, unavailableCause, err
 	}
-	return sy.saveSourceBackup(ctx, userID, source, document, trigger)
-}
-
-func (sy *syncer) saveSourceBackup(ctx context.Context, userID int64, source store.MediaSource, document backup.Document, trigger backupTrigger) (saved *Backup, unavailableCause, err error) {
-	row, err := sy.saveBackup(ctx, userID, document, trigger)
-	if errors.Is(err, backup.ErrInvalid) || errors.Is(err, backup.ErrTooLarge) {
-		return nil, err, nil
-	}
-	if err != nil {
-		return nil, nil, err
-	}
-	sy.logger.Info("backup made", "user_id", userID, "backup_id", row.ID, "media_source_id", source.ID, "trigger", trigger, "items", row.Items)
-	return &row, nil, nil
+	return sy.saveAndRecord(ctx, userID, sy.sourceSubject(source.ID), document, trigger)
 }
 
 // readDocument gives a Media Source as it is now, in the form of a Backup. It is unavailable unless everything was read.
@@ -249,7 +234,7 @@ func (sy *syncer) readDocument(ctx context.Context, userID int64, source store.M
 	document = backup.OfMediaSource(at, origin, libraries)
 	// A server whose Libraries have gone missing looks the same as an empty one.
 	if document.Items() == 0 {
-		return document, errNothingToBackUp, nil
+		return document, errNoEpisodes, nil
 	}
 	return document, nil, nil
 }

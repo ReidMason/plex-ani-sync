@@ -153,6 +153,14 @@ describe("Backups page", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("A sync, Mirror, backup or restore is already running");
   });
 
+  it("explains when what was to be backed up is gone", async () => {
+    const { user } = await openBackups({ "GET /api/trackers/anilist": linked, "POST /api/backups": { status: 404, body: { error: "not_found" } } });
+
+    await user.click(await screen.findByRole("button", { name: "Back up AniList" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("That server or AniList account is no longer linked. Reload the page");
+  });
+
   it("shows a backup already running when opened, then its result", async () => {
     let ended = false;
     await openBackups({

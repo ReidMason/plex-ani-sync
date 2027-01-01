@@ -105,7 +105,7 @@ func (sc *schedule) dueOrigins(ctx context.Context, userID int64) (backupOrigins
 		return backupOrigins{}, err
 	}
 	due, err := sc.sync.originsToBackUp(ctx, userID, BackupTarget{})
-	if errors.Is(err, ErrNoMediaSources) {
+	if errors.Is(err, ErrNothingToBackUp) {
 		return backupOrigins{}, nil
 	}
 	if err != nil {

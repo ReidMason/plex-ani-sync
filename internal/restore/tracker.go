@@ -101,7 +101,7 @@ var entryFields = []struct {
 	differs func(wanted, got EntryValues) bool
 	loses   func(from, to EntryValues) bool
 }{
-	{fieldStatus, func(a, b EntryValues) bool { return a.Status != b.Status }, func(from, to EntryValues) bool { return !isFurther(from.Status, to.Status) }},
+	{fieldStatus, func(a, b EntryValues) bool { return a.Status != b.Status }, always},
 	{fieldProgress, func(a, b EntryValues) bool { return a.Progress != b.Progress }, func(from, to EntryValues) bool { return to.Progress < from.Progress }},
 	{fieldScore, func(a, b EntryValues) bool { return a.Score != b.Score }, func(from, _ EntryValues) bool { return from.Score != 0 }},
 	{fieldRewatches, func(a, b EntryValues) bool { return a.Rewatches != b.Rewatches }, func(from, to EntryValues) bool { return to.Rewatches < from.Rewatches }},
@@ -125,11 +125,6 @@ var entryFields = []struct {
 }
 
 func always(_, _ EntryValues) bool { return true }
-
-// isFurther is only true where the earlier status says nothing a User would miss. Paused and dropped are choices.
-func isFurther(from, to string) bool {
-	return from == "PLANNING" || from == "CURRENT" && (to == "COMPLETED" || to == "REPEATING")
-}
 
 // isOtherFlag takes nil to mean that any value will do.
 func isOtherFlag(wanted, got *bool) bool { return wanted != nil && (got == nil || *wanted != *got) }
@@ -335,17 +330,18 @@ func (c *EntryChange) compare() {
 	}
 }
 
-// Recheck compares the Entry as it is now, or nil when it isn't on the list, with what the User approved a change to. The doubt says why the change must not be made.
-func (c EntryChange) Recheck(now *backup.Entry) (notNeeded bool, doubt string) {
+// Recheck compares the Entry as it is now, or nil when it isn't on the list, with what the User approved a change to. It says whether the change is still
+// needed, or why it must not be made, and then isNeeded is false.
+func (c EntryChange) Recheck(now *backup.Entry) (isNeeded bool, doubt string) {
 	switch {
 	case now == nil && c.Restored == nil:
-		return true, ""
+		return false, ""
 	case now == nil && c.Current != nil:
 		return false, doubtRemoved
 	case now == nil:
-		return false, ""
-	case c.Restored != nil && len(c.Missing(*now)) == 0:
 		return true, ""
+	case c.Restored != nil && len(c.Missing(*now)) == 0:
+		return false, ""
 	case c.Current == nil:
 		return false, doubtChanged
 	case now.EntryID != c.EntryID:
@@ -353,7 +349,7 @@ func (c EntryChange) Recheck(now *backup.Entry) (notNeeded bool, doubt string) {
 	case len(differences(valuesOf(*now), *c.Current)) > 0:
 		return false, doubtChanged
 	}
-	return false, ""
+	return true, ""
 }
 
 // Missing has the fields of a saved Entry that aren't what was to be restored.
