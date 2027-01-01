@@ -240,6 +240,8 @@ type OpenSource interface {
 	Libraries(ctx context.Context) ([]media.Library, error)
 	// Shows includes specials.
 	Shows(ctx context.Context, libraryKey string) ([]media.Show, error)
+	// ShowsWithFiles is Shows with the Files of every Copy, for a Mirror. It can take longer.
+	ShowsWithFiles(ctx context.Context, libraryKey string) ([]media.Show, error)
 	// DetailedShows is Shows with the Details of every Copy, for a Backup.
 	DetailedShows(ctx context.Context, libraryKey string) ([]media.Show, error)
 	// PlayState can also return media.ErrItemGone.
@@ -263,6 +265,9 @@ func identityOf(kind Kind, parts ...string) string {
 
 // IdentityNamesUser says whether the Identity of this kind of server differs between its users.
 func (k Kind) IdentityNamesUser() bool { return k != KindPlex }
+
+// ListsFilesWhole says whether a file holding several Episodes is one item there, rather than one for each.
+func (k Kind) ListsFilesWhole() bool { return k == KindJellyfin }
 
 // IsSameServer compares two Identities of a kind, whichever users they name.
 func (k Kind) IsSameServer(a, b string) bool { return k.serverOf(a) == k.serverOf(b) }

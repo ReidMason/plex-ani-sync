@@ -29,6 +29,7 @@ type MediaSourceChanges struct {
 
 	outcomes  map[string]outcome
 	isMatched bool
+	report    mirror.Report
 }
 
 // ShowChanges has a Show as it is on the server now.
@@ -136,7 +137,7 @@ func CompareMediaSources(saved, current backup.MediaSource, how Matching) MediaS
 		c.compareByMatching(unfound)
 	}
 	return MediaSourceChanges{
-		Additions: sortedChanges(c.additions), Removals: sortedChanges(c.removals), Skipped: sortedSkipped(c.skipped), outcomes: c.outcomes, isMatched: c.isMatched,
+		Additions: sortedChanges(c.additions), Removals: sortedChanges(c.removals), Skipped: sortedSkipped(c.skipped), outcomes: c.outcomes, isMatched: c.isMatched, report: c.report,
 	}
 }
 
@@ -149,6 +150,7 @@ type comparison struct {
 	// outcomes has each item on the server that was compared.
 	outcomes  map[string]outcome
 	isMatched bool
+	report    mirror.Report
 }
 
 func newComparison(saved, current backup.MediaSource, how Matching) *comparison {

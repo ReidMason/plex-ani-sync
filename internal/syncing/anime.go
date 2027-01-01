@@ -266,8 +266,8 @@ func (sy *syncer) readCached(ctx context.Context, sourceID int64, opened mediaso
 	})
 }
 
-func readFresh(ctx context.Context, _ int64, opened mediasource.OpenSource, key string) ([]media.Show, error) {
-	return opened.Shows(ctx, key)
+func readWithFiles(ctx context.Context, _ int64, opened mediasource.OpenSource, key string) ([]media.Show, error) {
+	return opened.ShowsWithFiles(ctx, key)
 }
 
 // Selected libraries that no longer exist on the server are skipped.

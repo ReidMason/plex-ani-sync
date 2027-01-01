@@ -250,6 +250,11 @@ func (o openJellyfin) Shows(ctx context.Context, libraryKey string) ([]media.Sho
 	return shows, o.recordAndConvertError(ctx, err)
 }
 
+func (o openJellyfin) ShowsWithFiles(ctx context.Context, libraryKey string) ([]media.Show, error) {
+	shows, err := o.connector.client.ShowsWithFiles(ctx, o.source.URL, o.signIn, libraryKey)
+	return shows, o.recordAndConvertError(ctx, err)
+}
+
 func (o openJellyfin) DetailedShows(ctx context.Context, libraryKey string) ([]media.Show, error) {
 	shows, err := o.connector.client.DetailedShows(ctx, o.source.URL, o.signIn, libraryKey)
 	return shows, o.recordAndConvertError(ctx, err)

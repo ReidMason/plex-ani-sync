@@ -8,6 +8,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/ReidMason/plex-ani-sync/internal/mediasource"
 	"github.com/ReidMason/plex-ani-sync/internal/mirror"
 )
 
@@ -99,7 +100,7 @@ func (sy *syncer) identifyServers(ctx context.Context, userID int64, pool []sele
 // readServers reads each server through the first of its Media Sources that works.
 func (sy *syncer) readServers(ctx context.Context, userID int64, servers []selection) (reads []sourceRead, unavailable []unavailableSource, err error) {
 	for len(servers) > 0 {
-		readable, failed, err := sy.readSources(ctx, userID, servers, readFresh)
+		readable, failed, err := sy.readSources(ctx, userID, servers, readWithFiles)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -153,6 +154,7 @@ func (sy *syncer) mirrorSources(ctx context.Context, userID int64, reads []sourc
 	sources := make([]mirror.Source, len(reads))
 	for i, read := range reads {
 		sources[i].MediaSource = mirror.MediaSource(toMediaSourceJSON(read.source))
+		sources[i].ListsFilesWhole = mediasource.Kind(read.source.Kind).ListsFilesWhole()
 		for _, s := range read.shows {
 			known := identified[0]
 			identified = identified[1:]

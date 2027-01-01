@@ -30,6 +30,7 @@ type Server struct {
 	requests        []Request
 	garbled         bool
 	losing          bool
+	hidesVersions   bool
 	libraries       []*library
 	quickConnectOff bool
 	codes           int

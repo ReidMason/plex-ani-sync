@@ -22,6 +22,10 @@ type EpisodeMatch struct {
 	Copies []Held
 	// Doubt says why Same can't be trusted, or why it is empty when that is known.
 	Doubt string
+	// Evidence is empty when Same is.
+	Evidence
+	// FileNote is why its file doesn't say which Episode it is on the other server.
+	FileNote string
 }
 
 // ServerMatches has every Episode of each item, by item ID.
@@ -81,8 +85,8 @@ func (p *pooledShow) matchOwn(out ServerMatches) {
 		}
 		for _, e := range i.holds {
 			match := EpisodeMatch{
-				EpisodeRef: (&item{holds: []*heldEpisode{e}}).ref(),
-				Same:       namesOf(p.matcher.matchesOn(otherServer, e)), Copies: namesOf(p.matcher.matchesOn(ownServer, e)), Doubt: p.matcher.judge(e).doubt,
+				EpisodeRef: refOf(e), Evidence: p.matcher.evidence(e), FileNote: p.matcher.noteOn(otherServer, e),
+				Same: namesOf(p.matcher.matchesOn(otherServer, e)), Copies: namesOf(p.matcher.matchesOn(ownServer, e)), Doubt: p.matcher.judge(e).doubt,
 			}
 			if match.Doubt == "" && p.matcher.isAmbiguous(e) {
 				match.Doubt = reasonSeveralMatches

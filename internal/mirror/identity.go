@@ -5,7 +5,7 @@ import "github.com/ReidMason/plex-ani-sync/internal/media"
 // CompareIDs says whether two descriptions of an item share an ID by the same rules as a Mirror. It isn't known when they have no provider in common.
 func CompareIDs(a, b EpisodeRef, aIDs, bIDs media.ExternalIDs) (isSame, isKnown bool) {
 	compared := compareIDs(a.identifiedBy(aIDs), b.identifiedBy(bIDs))
-	return compared == sameIDs, compared != noProviderInCommon
+	return compared == sameEpisode, compared != nothingInCommon
 }
 
 func (r EpisodeRef) identifiedBy(ids media.ExternalIDs) *heldEpisode {

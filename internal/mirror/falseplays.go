@@ -132,11 +132,11 @@ func (p FalsePlay) likenessTo(c readCopy) likeness {
 	}
 	if isSameShow {
 		switch compareIDs(&heldEpisode{ids: p.ExternalIDs}, &heldEpisode{ids: c.ExternalIDs}) {
-		case sameIDs:
+		case sameEpisode:
 			return sameID
 		case conflictingIDs:
 			return doubtful
-		case noProviderInCommon:
+		case nothingInCommon:
 			if !p.holds(c.season, c.episode) {
 				break
 			}

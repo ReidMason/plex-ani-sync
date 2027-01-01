@@ -97,6 +97,10 @@ func (o openPlex) Shows(ctx context.Context, libraryKey string) ([]media.Show, e
 	return o.servers.Shows(ctx, o.conn, libraryKey)
 }
 
+func (o openPlex) ShowsWithFiles(ctx context.Context, libraryKey string) ([]media.Show, error) {
+	return o.servers.ShowsWithFiles(ctx, o.conn, libraryKey)
+}
+
 func (o openPlex) DetailedShows(ctx context.Context, libraryKey string) ([]media.Show, error) {
 	return o.servers.DetailedShows(ctx, o.conn, libraryKey)
 }

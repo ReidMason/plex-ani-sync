@@ -23,7 +23,7 @@ var sameServer = restore.Matching{IsSameServer: true}
 
 var dayOne = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
-// item reads "7 1x2-3 watched tvdb=5 title=Magic", where "1x?" has no number.
+// item reads "7 1x2-3 watched tvdb=5 title=Magic file=/tv/S1/1.mkv", where "1x?" has no number.
 func item(about string) backup.Item {
 	fields := strings.Fields(about)
 	out := backup.Item{ItemID: fields[0], Title: "x"}
@@ -60,6 +60,8 @@ func item(about string) backup.Item {
 			out.ExternalIDs.TVDB = value
 		case "tmdb":
 			out.ExternalIDs.TMDB = value
+		case "file":
+			out.Files = append(out.Files, value)
 		case "title":
 			out.Title = value
 		default:

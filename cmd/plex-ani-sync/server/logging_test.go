@@ -26,10 +26,12 @@ func (l *logBuffer) String() string {
 	return l.buf.String()
 }
 
-func withCapturedLogs() (appOption, *logBuffer) {
+func withCapturedLogs() (appOption, *logBuffer) { return withLogsAt(slog.LevelInfo) }
+
+func withLogsAt(level slog.Level) (appOption, *logBuffer) {
 	logs := &logBuffer{}
 	return withConfigEdit(func(c *server.Config) {
-		c.Logger = slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelInfo}))
+		c.Logger = slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: level}))
 	}), logs
 }
 

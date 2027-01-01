@@ -182,6 +182,11 @@ func (s *Source) Shows(ctx context.Context, conn media.Connection, libraryKey st
 	return s.showsOf(ctx, conn, libraryKey, pageThrough[leaf])
 }
 
+// ShowsWithFiles is Shows, as Plex always returns the files.
+func (s *Source) ShowsWithFiles(ctx context.Context, conn media.Connection, libraryKey string) ([]media.Show, error) {
+	return s.Shows(ctx, conn, libraryKey)
+}
+
 func (s *Source) DetailedShows(ctx context.Context, conn media.Connection, libraryKey string) ([]media.Show, error) {
 	return s.showsOf(ctx, conn, libraryKey, unchangedLeaves)
 }
