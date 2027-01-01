@@ -81,6 +81,7 @@ func (sy *syncer) computeMirrorPlan(ctx context.Context, userID int64) (mirrorPl
 		return mirrorPlanContent{}, err
 	}
 	content := mirrorPlanContent{Plan: mirror.NewPlan(pool.sources), Unavailable: toUnavailableJSON(pool.unavailable)}
+	logMatching(sy.logger.With("user_id", userID, "plan", "mirror"), content.Report)
 	for _, read := range pool.reads {
 		for _, source := range read.sameAs {
 			content.SameServers = append(content.SameServers, sameServerJSON{mediaSourceJSON: toMediaSourceJSON(source), SameAs: toMediaSourceJSON(read.source)})

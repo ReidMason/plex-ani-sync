@@ -52,6 +52,9 @@ type outcome struct {
 // IsMatched says whether any change was found by matching rather than by item ID, so that checking it again needs the Backup's contents.
 func (c MediaSourceChanges) IsMatched() bool { return c.isMatched }
 
+// Report explains what was found by matching, or couldn't be.
+func (c MediaSourceChanges) Report() mirror.Report { return c.report }
+
 // Recheck says whether an item on the server is still to be changed, or why that is in doubt.
 func (c MediaSourceChanges) Recheck(itemID string) (isChange bool, doubt string) {
 	found, isCompared := c.outcomes[itemID]
@@ -143,10 +146,10 @@ func (m matches) compare(after located, episodes []mirror.EpisodeMatch) {
 	switch wasWatched := watched > 0; {
 	case wasWatched && !after.Watched && played < len(episodes):
 		m.add(after, lastPlayedAt)
-		m.isMatched = true
-	case !wasWatched && after.Watched:
+		m.reportMatched(after, episodes)
+	case !wasWatched && after.Watched && !slices.ContainsFunc(episodes, m.hadWatchedCopy):
 		m.remove(after)
-		m.isMatched = true
+		m.reportMatched(after, episodes)
 	default:
 		m.outcomes[after.ItemID] = outcome{}
 	}
@@ -171,6 +174,33 @@ func (m matches) wasWatched(e mirror.EpisodeMatch) bool {
 	return slices.ContainsFunc(e.Same, func(h mirror.Held) bool { return m.savedByID[h.ItemID].Watched })
 }
 
+// hadWatchedCopy is for copies in the Backup that were matched with another item, or with none.
+func (m matches) hadWatchedCopy(e mirror.EpisodeMatch) bool {
+	return slices.ContainsFunc(e.Same, func(h mirror.Held) bool {
+		return slices.ContainsFunc(m.ofSaved[h.ItemID][h.Index].Copies, func(c mirror.Held) bool { return m.savedByID[c.ItemID].Watched })
+	})
+}
+
+func (m matches) reportMatched(item located, episodes []mirror.EpisodeMatch) {
+	m.isMatched = true
+	for _, e := range episodes {
+		m.report.Matched = append(m.report.Matched, mirror.MatchedEpisode{ReportedEpisode: m.reported(item, e.EpisodeRef), Evidence: e.Evidence})
+	}
+}
+
+func (m matches) reported(item located, ref mirror.EpisodeRef) mirror.ReportedEpisode {
+	return mirror.ReportedEpisode{ShowTitle: item.show.Title, TVDBID: m.how.ShowIDs.of(item.show).TVDB, EpisodeRef: ref}
+}
+
+func (m matches) skipUnmatched(before located, ref mirror.EpisodeRef, reason, fileNote string) {
+	m.skip(before, ref, reason)
+	skipped := mirror.SkippedEpisode{ReportedEpisode: m.reported(before, ref), Reason: reason}
+	if fileNote != "" {
+		skipped.Files = []mirror.FileNote{{Note: fileNote}}
+	}
+	m.report.Skipped = append(m.report.Skipped, skipped)
+}
+
 func (m matches) isPlayed(item located, e mirror.EpisodeMatch) bool {
 	return item.Watched || slices.ContainsFunc(e.Copies, func(h mirror.Held) bool { return m.now[h.ItemID].Watched })
 }
@@ -178,7 +208,7 @@ func (m matches) isPlayed(item located, e mirror.EpisodeMatch) bool {
 func (m matches) explain(before located, shows map[int64]bool) {
 	episodes := m.ofSaved[before.ItemID]
 	if len(episodes) == 0 {
-		m.skip(before, before.ref(), m.whyShowUnmatched(before, shows))
+		m.skipUnmatched(before, before.ref(), m.whyShowUnmatched(before, shows), "")
 		return
 	}
 	reasons := make([]string, len(episodes))
@@ -189,13 +219,13 @@ func (m matches) explain(before located, shows map[int64]bool) {
 	}
 	if len(slices.Compact(slices.Clone(reasons))) == 1 {
 		if reasons[0] != "" {
-			m.skip(before, before.ref(), reasons[0])
+			m.skipUnmatched(before, before.ref(), reasons[0], episodes[0].FileNote)
 		}
 		return
 	}
 	for i, e := range episodes {
 		if reasons[i] != "" {
-			m.skip(before, e.EpisodeRef, reasons[i])
+			m.skipUnmatched(before, e.EpisodeRef, reasons[i], e.FileNote)
 		}
 	}
 }

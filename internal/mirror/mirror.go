@@ -35,6 +35,8 @@ type Show struct {
 type Plan struct {
 	Shows   []ShowChanges `json:"shows"`
 	Skipped []Skipped     `json:"skipped"`
+	// Report isn't kept with the Plan.
+	Report Report `json:"-"`
 }
 
 type ShowChanges struct {
@@ -105,6 +107,7 @@ func NewPlan(pool []Source) Plan {
 			if s.TVDBID <= 0 {
 				if s.hasWatched() {
 					plan.Skipped = append(plan.Skipped, Skipped{Title: s.Title, MediaSource: source.MediaSource, Reason: s.NoTVDBIDReason, Episodes: []EpisodeRef{}})
+					plan.Report.SkippedShows = append(plan.Report.SkippedShows, SkippedShow{Title: s.Title, MediaSourceID: source.MediaSource.ID, Reason: s.NoTVDBIDReason})
 				}
 				continue
 			}
@@ -121,6 +124,7 @@ func NewPlan(pool []Source) Plan {
 			plan.Shows = append(plan.Shows, ShowChanges{TVDBID: s.tvdbID, Title: s.title, MediaSources: changes})
 		}
 		plan.Skipped = append(plan.Skipped, skipped...)
+		plan.Report.add(s.report)
 	}
 	slices.SortFunc(plan.Shows, func(a, b ShowChanges) int {
 		return cmp.Or(compareTitles(a.Title, b.Title), cmp.Compare(a.TVDBID, b.TVDBID))
@@ -205,6 +209,7 @@ type pooledShow struct {
 	byKey    map[itemKey]*item
 	matcher  matcher
 	proposed map[*item]bool
+	report   Report
 	// sharingFile has the items linked by the files they are in, including the item itself.
 	sharingFile map[*item][]*item
 }
@@ -282,10 +287,16 @@ func (p *pooledShow) compare(pool []Source) ([]SourceChanges, []Skipped) {
 			switch {
 			case i.source != source:
 			case p.proposed[i]:
-				here = p.withChange(here, i)
+				before := len(here)
+				if here = p.withChange(here, i); len(here) > before {
+					p.reportMatched(pool, i)
+				}
 			default:
 				if reason := p.judge(i).doubt; reason != "" {
-					skippedHere = withSkipped(skippedHere, i.ref(), reason)
+					var isNew bool
+					if skippedHere, isNew = withSkipped(skippedHere, i.ref(), reason); isNew {
+						p.reportSkipped(pool, i, reason)
+					}
 				}
 			}
 		}
@@ -426,13 +437,14 @@ func (p *pooledShow) withChange(changes []EpisodeChange, i *item) []EpisodeChang
 	return append(changes, EpisodeChange{EpisodeRef: ref, ItemIDs: []string{i.id}, Details: map[string]ItemDetails{i.id: p.describe(i)}})
 }
 
-func withSkipped(skipped []Skipped, ref EpisodeRef, reason string) []Skipped {
+func withSkipped(skipped []Skipped, ref EpisodeRef, reason string) (out []Skipped, isNew bool) {
 	at := slices.IndexFunc(skipped, func(s Skipped) bool { return s.Reason == reason })
 	if at < 0 {
-		return append(skipped, Skipped{Reason: reason, Episodes: []EpisodeRef{ref}})
+		return append(skipped, Skipped{Reason: reason, Episodes: []EpisodeRef{ref}}), true
 	}
-	if !slices.ContainsFunc(skipped[at].Episodes, func(e EpisodeRef) bool { return e.Compare(ref) == 0 && e.Title == ref.Title }) {
-		skipped[at].Episodes = append(skipped[at].Episodes, ref)
+	if slices.ContainsFunc(skipped[at].Episodes, func(e EpisodeRef) bool { return e.Compare(ref) == 0 && e.Title == ref.Title }) {
+		return skipped, false
 	}
-	return skipped
+	skipped[at].Episodes = append(skipped[at].Episodes, ref)
+	return skipped, true
 }

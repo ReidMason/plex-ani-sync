@@ -77,6 +77,13 @@ func (s *Server) FailLibrary(key string) {
 	s.library(key).failing = true
 }
 
+// HideVersions leaves out the versions of an item that is asked for by ID. No recording shows Jellyfin doing so.
+func (s *Server) HideVersions() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.hidesVersions = true
+}
+
 func (s *Server) AddEpisode(libraryKey string, e Episode) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -228,6 +235,9 @@ func (s *Server) itemsByID(w http.ResponseWriter, ids, fields []string, username
 				found = append(found, item)
 			}
 		}
+	}
+	if s.hidesVersions {
+		fields = slices.DeleteFunc(fields, func(name string) bool { return name == "MediaSources" })
 	}
 	keepRequested(found, fields)
 	writeItems(w, found, len(found), 0)

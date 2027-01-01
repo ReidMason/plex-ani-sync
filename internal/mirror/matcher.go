@@ -153,6 +153,9 @@ type files struct {
 	sharing map[*heldEpisode][]*heldEpisode
 	// holdSeveral has the names of files with several Episodes in them, which don't show which of those is which.
 	holdSeveral map[string]bool
+	// pathOf has the last path each name was seen at, and hasPaths the servers that gave any.
+	pathOf   map[fileOn]string
+	hasPaths map[int]bool
 	// ambiguous has names that fit different files on that server.
 	ambiguous map[fileOn]bool
 	// split has files of one item that another server has as different Episodes.
@@ -160,11 +163,11 @@ type files struct {
 }
 
 func findFiles(episodes []*heldEpisode, servers int) files {
-	f := files{sharing: map[*heldEpisode][]*heldEpisode{}, holdSeveral: map[string]bool{}, ambiguous: map[fileOn]bool{}, split: map[fileBetween]bool{}}
+	f := files{sharing: map[*heldEpisode][]*heldEpisode{}, holdSeveral: map[string]bool{}, pathOf: map[fileOn]string{}, hasPaths: map[int]bool{}, ambiguous: map[fileOn]bool{}, split: map[fileBetween]bool{}}
 	byPath, byName := map[fileOn][]*heldEpisode{}, map[string][]*heldEpisode{}
-	pathOf := map[fileOn]string{}
 	for _, e := range episodes {
 		for _, held := range e.files {
+			f.hasPaths[e.source] = true
 			if held.name == "" {
 				continue
 			}
@@ -175,10 +178,10 @@ func findFiles(episodes []*heldEpisode, servers int) files {
 			byPath[at] = append(byPath[at], e)
 			byName[held.name] = append(byName[held.name], e)
 			named := fileOn{e.source, held.name}
-			if known, seen := pathOf[named]; seen && known != held.path {
+			if known, seen := f.pathOf[named]; seen && known != held.path {
 				f.ambiguous[named] = true
 			}
-			pathOf[named] = held.path
+			f.pathOf[named] = held.path
 		}
 	}
 	split := map[fileBetween]bool{}
