@@ -23,6 +23,8 @@ import (
 var (
 	adminURL string
 	dbSeq    atomic.Int64
+	// lastStore is the database newStore made last.
+	lastStore string
 )
 
 func TestMain(m *testing.M) { os.Exit(loopbacktest.Run(postgresSuite{m})) }
@@ -77,6 +79,7 @@ func newStore(t *testing.T) *postgres.Store {
 		t.Fatal(err)
 	}
 	u.Path = "/" + name
+	lastStore = name
 	s, err := postgres.Open(ctx, u.String())
 	if err != nil {
 		t.Fatal(err)
