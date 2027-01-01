@@ -209,6 +209,7 @@ func (m mirrorMemory) addTo(sources []mirror.Source) ([]mirror.Source, error) {
 		}
 		waiting := mirror.WaitingOn(mirror.MediaSource(toMediaSourceJSON(server.source)), remembered)
 		waiting.ServerIdentity = server.owner.ServerIdentity
+		waiting.ListsFilesWhole = mediasource.Kind(server.source.Kind).ListsFilesWhole()
 		waiting.CanCopyFrom = server.direction.CanCopyFrom()
 		out = append(out, waiting)
 	}
