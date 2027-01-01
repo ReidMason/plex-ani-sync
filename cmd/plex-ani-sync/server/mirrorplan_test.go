@@ -24,6 +24,7 @@ type mirrorEpisode struct {
 	Title      string   `json:"title"`
 	ItemIDs    []string `json:"itemIds"`
 	SharedFile int      `json:"sharedFile"`
+	MarkAs     string   `json:"markAs"`
 }
 
 // String reads "1x2", "1x5-6" for a file holding several, or "1x?" without a number.
@@ -108,8 +109,10 @@ func (b *browser) mustMakeMirrorPlan() mirrorPlan {
 	return plan
 }
 
-// proposed lists the plan's changes on one Media Source as "Show 1x2".
-func (p mirrorPlan) proposed(sourceURL string) []string {
+// proposed lists what the plan marks as played on one Media Source as "Show 1x2".
+func (p mirrorPlan) proposed(sourceURL string) []string { return p.markedAs(sourceURL, "watched") }
+
+func (p mirrorPlan) markedAs(sourceURL, markAs string) []string {
 	var out []string
 	for _, show := range p.Shows {
 		for _, src := range show.MediaSources {
@@ -117,7 +120,9 @@ func (p mirrorPlan) proposed(sourceURL string) []string {
 				continue
 			}
 			for _, e := range src.Episodes {
-				out = append(out, show.Title+" "+e.String())
+				if e.MarkAs == markAs {
+					out = append(out, show.Title+" "+e.String())
+				}
 			}
 		}
 	}

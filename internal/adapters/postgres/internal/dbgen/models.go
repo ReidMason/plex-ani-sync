@@ -93,6 +93,20 @@ type MediaSource struct {
 	MirrorDirection string
 }
 
+type MirrorItem struct {
+	MediaSourceID   int64
+	LibraryKey      string
+	ItemID          string
+	ServerIdentity  string
+	AccountID       string
+	Watched         bool
+	CopiedFrom      bool
+	AddedAt         pgtype.Timestamptz
+	ReadAt          pgtype.Timestamptz
+	UnwatchedSince  pgtype.Timestamptz
+	WaitingEpisodes []byte
+}
+
 type MirrorLibrary struct {
 	MediaSourceID int64
 	LibraryKey    string

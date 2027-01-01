@@ -125,6 +125,7 @@ type leaf struct {
 	ViewCount            int    `json:"viewCount"`
 	LastViewedAt         int64  `json:"lastViewedAt"`
 	ViewOffsetMs         int64  `json:"viewOffset"`
+	AddedAt              int64  `json:"addedAt"`
 	plexGUIDs
 	Media []struct {
 		Part []struct {
@@ -154,11 +155,13 @@ func (l leaf) files() []string {
 	return out
 }
 
-func (l leaf) lastPlayedAt() *time.Time {
-	if l.LastViewedAt <= 0 {
+func (l leaf) lastPlayedAt() *time.Time { return plexTime(l.LastViewedAt) }
+
+func plexTime(unix int64) *time.Time {
+	if unix <= 0 {
 		return nil
 	}
-	t := time.Unix(l.LastViewedAt, 0).UTC()
+	t := time.Unix(unix, 0).UTC()
 	return &t
 }
 
@@ -167,7 +170,7 @@ func (l leaf) copyDetails() *media.CopyDetails {
 }
 
 func (l leaf) episode() media.Episode {
-	held := media.Copy{ItemID: l.RatingKey, Files: l.files(), ExternalIDs: l.externalIDs(), Watched: l.ViewCount > 0, Details: l.details}
+	held := media.Copy{ItemID: l.RatingKey, Files: l.files(), ExternalIDs: l.externalIDs(), AddedAt: plexTime(l.AddedAt), Watched: l.ViewCount > 0, Details: l.details}
 	if held.Watched {
 		held.LastWatchedAt = l.lastPlayedAt()
 	}
@@ -182,7 +185,7 @@ func (s *Source) Shows(ctx context.Context, conn media.Connection, libraryKey st
 	return s.showsOf(ctx, conn, libraryKey, pageThrough[leaf])
 }
 
-// ShowsWithFiles is Shows, as Plex always returns the files.
+// ShowsWithFiles is Shows, as Plex always returns the files and added dates.
 func (s *Source) ShowsWithFiles(ctx context.Context, conn media.Connection, libraryKey string) ([]media.Show, error) {
 	return s.Shows(ctx, conn, libraryKey)
 }

@@ -189,6 +189,42 @@ type MirrorRun struct {
 	RanAt time.Time
 }
 
+// MirrorItemKey is an item as listed in one Library of a Media Source.
+type MirrorItemKey struct {
+	MediaSourceID int64
+	LibraryKey    string
+	ItemID        string
+}
+
+// MirrorItem is what a Mirror remembers of an item.
+type MirrorItem struct {
+	MediaSourceID int64
+	MirrorItemOwner
+	MirrorItemState
+}
+
+// MirrorItemOwner is whose watched state was read, and on which server.
+type MirrorItemOwner struct {
+	ServerIdentity string
+	// AccountID is empty for kinds whose ServerIdentity already names the user.
+	AccountID string
+}
+
+type MirrorItemState struct {
+	LibraryKey string
+	ItemID     string
+	Watched    bool
+	// CopiedFrom means its server could be copied from then, without which a later unwatch says nothing.
+	CopiedFrom bool
+	// AddedAt is nil when the server gave none.
+	AddedAt *time.Time
+	ReadAt  time.Time
+	// UnwatchedSince is when it was last seen Watched, if the User has unwatched it since and that is waiting to be mirrored.
+	UnwatchedSince *time.Time
+	// WaitingEpisodes is JSON with the Episodes it holds, while an unwatch is waiting.
+	WaitingEpisodes []byte
+}
+
 // RestorePlan is sealed, as it can hold private notes.
 type RestorePlan struct {
 	PlanEncrypted []byte
@@ -388,10 +424,12 @@ type Store interface {
 	// SetJellyfinSignInRejected changes nothing once the Media Source has a sign-in with another device ID.
 	SetJellyfinSignInRejected(ctx context.Context, mediaSourceID int64, deviceID string, rejected bool) error
 	ListSelectedLibraries(ctx context.Context, mediaSourceID int64) ([]SelectedLibrary, error)
-	ClearAnimeLibraries(ctx context.Context, mediaSourceID int64) error
+	ClearAnimeLibrariesExcept(ctx context.Context, mediaSourceID int64, keys []string) error
+	// AddAnimeLibraries updates the title of one that is already there, and so does AddMirrorLibraries.
 	AddAnimeLibraries(ctx context.Context, mediaSourceID int64, libraries []SelectedLibrary) error
 	ListMirrorLibraries(ctx context.Context, mediaSourceID int64) ([]SelectedLibrary, error)
-	ClearMirrorLibraries(ctx context.Context, mediaSourceID int64) error
+	// ClearMirrorLibrariesExcept also forgets the Mirror items of those it removes.
+	ClearMirrorLibrariesExcept(ctx context.Context, mediaSourceID int64, keys []string) error
 	AddMirrorLibraries(ctx context.Context, mediaSourceID int64, libraries []SelectedLibrary) error
 	// MirrorLibraryKeys is keyed by Media Source ID.
 	MirrorLibraryKeys(ctx context.Context, userID int64) (map[int64][]string, error)
@@ -427,6 +465,12 @@ type Store interface {
 	// SaveMirrorRun replaces the user's earlier run.
 	SaveMirrorRun(ctx context.Context, userID int64, r MirrorRun) error
 	LastMirrorRun(ctx context.Context, userID int64) (MirrorRun, error)
+	ListMirrorItems(ctx context.Context, userID int64) ([]MirrorItem, error)
+	// SaveMirrorItems keeps what was read from one server through any of these Media Sources, for each that still mirrors the item's Library. One that can't be copied
+	// from now keeps no unwatches, whatever it allowed when it was read.
+	SaveMirrorItems(ctx context.Context, owner MirrorItemOwner, mediaSourceIDs []int64, items []MirrorItemState) error
+	ForgetMirrorItems(ctx context.Context, items []MirrorItemKey) error
+	ForgetMirrorItemsOf(ctx context.Context, mediaSourceID int64) error
 	InsertMirrorRecord(ctx context.Context, r MirrorRecord) (id int64, err error)
 	FinishMirrorRecord(ctx context.Context, id int64, result MirrorResult) error
 	// ListMirrorRecords returns the newest first, with only what is needed to show them.

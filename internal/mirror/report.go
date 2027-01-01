@@ -46,6 +46,7 @@ type Report struct {
 	Matched      []MatchedEpisode
 	Skipped      []SkippedEpisode
 	SkippedShows []SkippedShow
+	NewStarts    []NewStart
 	WholeFiles   []WholeFile
 	Numberings   []Numbering
 }
@@ -97,6 +98,7 @@ type SkippedShow struct {
 func (r *Report) add(other Report) {
 	r.Matched = append(r.Matched, other.Matched...)
 	r.Skipped = append(r.Skipped, other.Skipped...)
+	r.NewStarts = append(r.NewStarts, other.NewStarts...)
 	r.WholeFiles = append(r.WholeFiles, other.WholeFiles...)
 	r.Numberings = append(r.Numberings, other.Numberings...)
 }

@@ -88,15 +88,16 @@ func TestJellyfinPlayDetailsMatchTheRecordings(t *testing.T) {
 
 func replayJellyfinVersions(t *testing.T) (serverURL string) {
 	t.Helper()
-	bulk := jellyfinRecordingOf(t, "episodes_version_count")
-	bulk.Request.Query["fields"] = "ProviderIds,Path,MediaSourceCount"
+	forMirror := jellyfinRecordingOf(t, "episodes_version_count")
+	forBackup := jellyfinRecordingOf(t, "episodes_version_count")
+	forBackup.Request.Query["fields"] = "ProviderIds,Path,MediaSourceCount"
 	byID := jellyfinRecordingOf(t, "version_paths_by_id")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch q := r.URL.Query(); {
 		case q.Get("includeItemTypes") == "Series":
 			_, _ = w.Write([]byte(jellyfinItems(0)))
-		case bulk.matches(r.URL.Path, q):
-			_, _ = w.Write(bulk.Body)
+		case forMirror.matches(r.URL.Path, q), forBackup.matches(r.URL.Path, q):
+			_, _ = w.Write(forMirror.Body)
 		case byID.matches(r.URL.Path, q):
 			_, _ = w.Write(byID.Body)
 		case q.Get("fields") == "ProviderIds":

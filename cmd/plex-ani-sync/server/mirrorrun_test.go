@@ -25,6 +25,7 @@ type mirrorRun struct {
 	Failure     string                   `json:"failure"`
 	Marked      int                      `json:"marked"`
 	NotNeeded   int                      `json:"notNeeded"`
+	Waiting     int                      `json:"unwatchesWaiting"`
 	Failed      mirrorLeft               `json:"failed"`
 	Skipped     mirrorLeft               `json:"skipped"`
 	Unavailable []unavailableMediaSource `json:"unavailableMediaSources"`

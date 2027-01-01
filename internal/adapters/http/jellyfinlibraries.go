@@ -40,6 +40,7 @@ type jellyfinItem struct {
 	SeriesID          string
 	SeriesName        string
 	Path              string
+	DateCreated       *time.Time
 	MediaSourceCount  int
 	MediaSources      []struct{ Path string }
 	ParentIndexNumber *int
@@ -74,6 +75,13 @@ func (d *jellyfinUserData) lastPlayedAt() *time.Time {
 		return nil
 	}
 	return d.LastPlayedDate
+}
+
+func (i jellyfinItem) addedAt() *time.Time {
+	if i.DateCreated == nil || i.DateCreated.IsZero() {
+		return nil
+	}
+	return i.DateCreated
 }
 
 // files has the listed version's path first and the others sorted.
@@ -139,6 +147,7 @@ type jellyfinExtent int
 
 const (
 	withoutFiles jellyfinExtent = iota
+	// withFiles also has the added dates.
 	withFiles
 	// withDetails also has the files.
 	withDetails
@@ -146,7 +155,10 @@ const (
 
 func (c *JellyfinServer) shows(ctx context.Context, serverURL string, s jellyfin.SignIn, libraryKey string, extent jellyfinExtent) ([]media.Show, error) {
 	episodeFields := "ProviderIds"
-	if extent != withoutFiles {
+	switch extent {
+	case withFiles:
+		episodeFields += ",Path,DateCreated,MediaSourceCount"
+	case withDetails:
 		episodeFields += ",Path,MediaSourceCount"
 	}
 	var episodes, listed []jellyfinItem
@@ -449,7 +461,7 @@ func (s jellyfinShow) add(item jellyfinItem) {
 }
 
 func withJellyfinFile(e media.Episode, item jellyfinItem, number int, hasIDs bool) media.Episode {
-	held := media.Copy{ItemID: item.ID, Files: item.files(), Watched: item.UserData.isPlayed(), LastWatchedAt: item.UserData.playedAt(), Details: item.details}
+	held := media.Copy{ItemID: item.ID, Files: item.files(), AddedAt: item.addedAt(), Watched: item.UserData.isPlayed(), LastWatchedAt: item.UserData.playedAt(), Details: item.details}
 	if hasIDs {
 		held.ExternalIDs = jellyfinExternalIDs(item.ProviderIDs)
 	}

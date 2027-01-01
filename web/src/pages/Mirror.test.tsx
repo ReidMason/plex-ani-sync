@@ -103,6 +103,46 @@ describe("Mirror page", () => {
     expect(await screen.findByText(/^Made/)).toHaveTextContent("Made 2 hours ago · 4 episodes to mark as played, 0 shows skipped");
   });
 
+  describe("with an episode to mark unwatched", () => {
+    const unwatch = { ...episode(1, 2, "It Didn't Have to Be Magic"), markAs: "unwatched" };
+    const play = { ...episode(1, 3, "Killing Magic"), markAs: "watched" };
+    const planOn = (server: object, episodes: object[]) => ({ ...plan, shows: [{ tvdbId: 77, title: "Frieren", mediaSources: [{ ...server, episodes }] }] });
+
+    it("labels it in the same list, counts it apart and says it isn't carried out yet", async () => {
+      const { user } = await openMirror({ "GET /api/mirror/plan": planOn(jellyfin, [unwatch, play]) });
+
+      expect(await screen.findByText(/^Made/)).toHaveTextContent("1 episode to mark as played, 1 to mark unwatched, 0 shows skipped");
+      expect(screen.getByText(/Mirror can't do that yet, so Mirror now leaves them waiting/)).toBeVisible();
+      const frieren = await serversOf("Frieren");
+      await user.click(frieren.getByRole("button", { name: /Jellyfin/ }));
+
+      expect((await frieren.findAllByRole("listitem")).map((e) => e.textContent)).toEqual([
+        "Season 1, episode 2: It Didn't Have to Be Magic Mark unwatched",
+        "Season 1, episode 3: Killing Magic",
+      ]);
+    });
+
+    it("doesn't say Plex will show it as watched", async () => {
+      await openMirror({ "GET /api/mirror/plan": planOn(plex, [unwatch]) });
+      await screen.findByRole("heading", { name: "Frieren" });
+
+      expect(screen.queryByText(/^Plex will show/)).not.toBeInTheDocument();
+    });
+
+    it("says how many the last run left waiting", async () => {
+      await openMirror({ "GET /api/mirror/last-run": { ...lastRun, unwatchesWaiting: 2 } });
+
+      expect(await screen.findByText(/^Last ran/)).toHaveTextContent("4 episodes marked as played, 0 failed, 2 waiting to be marked unwatched, 0 shows skipped");
+    });
+  });
+
+  it("doesn't mention unwatches when there are none", async () => {
+    await openMirror();
+    await screen.findByRole("heading", { name: "Frieren" });
+
+    expect(screen.queryByText(/unwatched/)).not.toBeInTheDocument();
+  });
+
   it("makes the first plan and shows it", async () => {
     const { user } = await openMirror({ "GET /api/mirror/plan": noPlan, "POST /api/mirror/plan": plan });
     expect(await screen.findByText(/No plan yet/)).toBeVisible();

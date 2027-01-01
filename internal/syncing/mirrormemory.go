@@ -1,0 +1,322 @@
+package syncing
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+	"sync"
+
+	"github.com/ReidMason/plex-ani-sync/internal/mediasource"
+	"github.com/ReidMason/plex-ani-sync/internal/mirror"
+	"github.com/ReidMason/plex-ani-sync/internal/store"
+)
+
+var errReadAsSomeoneElse = errors.New("the media source was signed in to again or replaced while it was read")
+
+// mirrorMemory is what earlier runs remembered of the servers in a pool.
+type mirrorMemory struct {
+	// servers are the ones read, in the order of the pool's reads, followed by what couldn't be compared of any server.
+	servers []rememberedServer
+	// gone are items that were not waiting and are no longer on their server, or belong to a server or an account the Media Source no longer reads.
+	gone []store.MirrorItemKey
+}
+
+type rememberedServer struct {
+	owner  store.MirrorItemOwner
+	source store.MediaSource
+	// isUnowned means it was read, but not certainly as whom, so nothing read there is compared or saved.
+	isUnowned bool
+	// onlyUndated means an unwatch is only settled when a later run couldn't see why.
+	onlyUndated bool
+	// direction is only for one that couldn't be compared.
+	direction store.MirrorDirection
+	// sourceIDs are the Media Sources that reach it.
+	sourceIDs []int64
+	// items has the latest row of each item, and rows has all of them.
+	items map[string]store.MirrorItem
+	rows  []store.MirrorItem
+}
+
+func (s *rememberedServer) add(item store.MirrorItem) {
+	s.rows = append(s.rows, item)
+	known, isKnown := s.items[item.ItemID]
+	isAsRecent := known.ReadAt.Equal(item.ReadAt)
+	if !isKnown || known.ReadAt.Before(item.ReadAt) || isAsRecent && item.CopiedFrom && !known.CopiedFrom {
+		s.items[item.ItemID] = item
+	}
+	if !slices.Contains(s.sourceIDs, item.MediaSourceID) {
+		s.sourceIDs = append(s.sourceIDs, item.MediaSourceID)
+	}
+}
+
+func (sy *syncer) recall(ctx context.Context, userID int64, pool mirrorPoolRead) (mirrorMemory, error) {
+	accounts := sy.accountsRead(ctx, userID, pool)
+	rows, err := sy.db.ListMirrorItems(ctx, userID)
+	if err != nil {
+		return mirrorMemory{}, err
+	}
+	return recallFrom(rows, pool, accounts), nil
+}
+
+// knownAccounts has the account of each Media Source, by ID, and lacks those it couldn't be confirmed for.
+type knownAccounts map[int64]string
+
+func (a knownAccounts) isAnother(row store.MirrorItem, sourceID int64) bool {
+	accountID, isKnown := a[sourceID]
+	return isKnown && accountID != row.AccountID
+}
+
+// accountsRead asks with the credentials each server was read with, as the User can sign in as someone else at any time.
+func (sy *syncer) accountsRead(ctx context.Context, userID int64, pool mirrorPoolRead) knownAccounts {
+	out := knownAccounts{}
+	var mu sync.Mutex
+	var asking sync.WaitGroup
+	keep := func(sourceID int64, accountID string) {
+		mu.Lock()
+		defer mu.Unlock()
+		out[sourceID] = accountID
+	}
+	for _, read := range pool.reads {
+		asking.Go(func() {
+			accountID, err := accountRead(ctx, read)
+			if err != nil {
+				sy.log(ctx).Warn("unwatches not compared, as whose watched state was read could not be confirmed", "user_id", userID, "media_source_id", read.source.ID, "error", err)
+				return
+			}
+			keep(read.source.ID, accountID)
+		})
+	}
+	for _, u := range pool.unavailable {
+		if mediasource.Kind(u.source.Kind).IdentityNamesUser() {
+			continue
+		}
+		asking.Go(func() {
+			opened, unavailableCause, err := sy.openSource(ctx, userID, u.source)
+			if err != nil || unavailableCause != nil {
+				return
+			}
+			if accountID, err := opened.AccountID(ctx); err == nil {
+				keep(u.source.ID, accountID)
+			}
+		})
+	}
+	asking.Wait()
+	return out
+}
+
+func accountRead(ctx context.Context, read sourceRead) (string, error) {
+	identity, err := read.opened.Identity(ctx)
+	if err != nil {
+		return "", err
+	}
+	if identity != read.identity {
+		return "", errReadAsSomeoneElse
+	}
+	return read.opened.AccountID(ctx)
+}
+
+func recallFrom(rows []store.MirrorItem, pool mirrorPoolRead, accounts knownAccounts) mirrorMemory {
+	var memory mirrorMemory
+	readBy, inPool := map[int64]int{}, map[int64]store.MediaSource{}
+	listed := make([]map[string]bool, len(pool.reads))
+	for i, read := range pool.reads {
+		accountID, isOwned := accounts[read.source.ID]
+		server := rememberedServer{
+			owner: store.MirrorItemOwner{ServerIdentity: read.identity, AccountID: accountID}, source: read.source, isUnowned: !isOwned, items: map[string]store.MirrorItem{},
+		}
+		for _, source := range append([]store.MediaSource{read.source}, read.sameAs...) {
+			readBy[source.ID], inPool[source.ID] = i, source
+			server.sourceIDs = append(server.sourceIDs, source.ID)
+		}
+		memory.servers = append(memory.servers, server)
+		listed[i] = itemsListed(read)
+	}
+	for _, u := range pool.unavailable {
+		inPool[u.source.ID] = u.source
+	}
+	var uncompared []rememberedServer
+	for _, row := range rows {
+		source, isInPool := inPool[row.MediaSourceID]
+		if !isInPool {
+			continue
+		}
+		i, isRead := readBy[row.MediaSourceID]
+		at := slices.IndexFunc(pool.reads, func(r sourceRead) bool { return r.identity == row.ServerIdentity })
+		isUnowned := at >= 0 && memory.servers[at].isUnowned
+		switch {
+		case isRead && at != i && !memory.servers[i].isUnowned,
+			at >= 0 && accounts.isAnother(row, pool.reads[at].source.ID),
+			accounts.isAnother(row, row.MediaSourceID):
+			memory.gone = append(memory.gone, keyOf(row))
+			continue
+		case at >= 0 && !isUnowned && listed[at][row.ItemID]:
+			memory.servers[at].add(row)
+			continue
+		case isRead && !memory.servers[i].isUnowned && row.UnwatchedSince == nil:
+			memory.gone = append(memory.gone, keyOf(row))
+			continue
+		}
+		n := slices.IndexFunc(uncompared, func(s rememberedServer) bool { return s.owner == row.MirrorItemOwner })
+		if n < 0 {
+			n = len(uncompared)
+			uncompared = append(uncompared, rememberedServer{owner: row.MirrorItemOwner, source: source, items: map[string]store.MirrorItem{}})
+		}
+		uncompared[n].onlyUndated = uncompared[n].onlyUndated || isUnowned || isRead && memory.servers[i].isUnowned
+		uncompared[n].direction = uncompared[n].direction.With(source.MirrorDirection)
+		uncompared[n].add(row)
+	}
+	memory.servers = append(memory.servers, uncompared...)
+	return memory
+}
+
+func itemsListed(read sourceRead) map[string]bool {
+	out := map[string]bool{}
+	for _, show := range read.shows {
+		for _, season := range show.Seasons {
+			for _, e := range season.Episodes {
+				for _, c := range e.Copies {
+					out[c.ItemID] = true
+				}
+			}
+		}
+	}
+	return out
+}
+
+func keyOf(i store.MirrorItem) store.MirrorItemKey {
+	return store.MirrorItemKey{MediaSourceID: i.MediaSourceID, LibraryKey: i.LibraryKey, ItemID: i.ItemID}
+}
+
+// addTo gives the Sources that were read what is remembered of them, and adds one for each server with items that couldn't be compared.
+func (m mirrorMemory) addTo(sources []mirror.Source) ([]mirror.Source, error) {
+	out := slices.Clone(sources)
+	for i, server := range m.servers {
+		if server.isUnowned {
+			continue
+		}
+		remembered := make(map[string]mirror.Remembered, len(server.items))
+		for id, item := range server.items {
+			r, err := rememberedOf(item)
+			if err != nil {
+				return nil, err
+			}
+			remembered[id] = r
+		}
+		if i < len(sources) {
+			out[i].Remembered = remembered
+			continue
+		}
+		waiting := mirror.WaitingOn(mirror.MediaSource(toMediaSourceJSON(server.source)), remembered)
+		waiting.CanCopyFrom = server.direction.CanCopyFrom()
+		out = append(out, waiting)
+	}
+	return out, nil
+}
+
+func rememberedOf(i store.MirrorItem) (mirror.Remembered, error) {
+	out := mirror.Remembered{Watched: i.Watched, AddedAt: i.AddedAt, SeenWatchedAt: i.UnwatchedSince}
+	if i.Watched && i.CopiedFrom {
+		out.SeenWatchedAt = &i.ReadAt
+	}
+	if len(i.WaitingEpisodes) == 0 {
+		return out, nil
+	}
+	return out, json.Unmarshal(i.WaitingEpisodes, &out.Waiting)
+}
+
+type sourceItem struct {
+	sourceID int64
+	itemID   string
+}
+
+// remember keeps what a run read and marked. Anything it didn't read stays as it was, apart from unwatches that are settled.
+func (sy *syncer) remember(ctx context.Context, pool mirrorPoolRead, memory mirrorMemory, unwatches []mirror.Unwatch, changes []*mirrorChange) error {
+	marked := map[sourceItem]bool{}
+	for _, c := range changes {
+		for _, each := range c.copies {
+			if each.outcome != copyKept {
+				marked[sourceItem{c.mediaSource.ID, each.itemID}] = true
+			}
+		}
+	}
+	found := map[sourceItem]mirror.Unwatch{}
+	for _, u := range unwatches {
+		found[sourceItem{u.MediaSourceID, u.ItemID}] = u
+	}
+	states := make([][]store.MirrorItemState, len(memory.servers))
+	for i, server := range memory.servers {
+		var err error
+		switch {
+		case server.isUnowned:
+		case i < len(pool.reads):
+			states[i], err = statesRead(pool.reads[i], marked, found)
+		default:
+			states[i] = statesSettled(server, found)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return sy.db.InTx(ctx, func(tx store.Store) error {
+		if err := tx.ForgetMirrorItems(ctx, memory.gone); err != nil {
+			return err
+		}
+		for i, server := range memory.servers {
+			if err := tx.SaveMirrorItems(ctx, server.owner, server.sourceIDs, states[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// listing is an item as listed in one Library.
+type listing struct{ libraryKey, itemID string }
+
+func statesRead(read sourceRead, marked map[sourceItem]bool, unwatches map[sourceItem]mirror.Unwatch) ([]store.MirrorItemState, error) {
+	seen := map[listing]bool{}
+	var out []store.MirrorItemState
+	for _, show := range read.shows {
+		for _, season := range show.Seasons {
+			for _, e := range season.Episodes {
+				for _, c := range e.Copies {
+					at := listing{show.LibraryKey, c.ItemID}
+					if seen[at] {
+						continue
+					}
+					seen[at] = true
+					item := sourceItem{read.source.ID, c.ItemID}
+					state := store.MirrorItemState{LibraryKey: show.LibraryKey, ItemID: c.ItemID, Watched: c.Watched || marked[item], CopiedFrom: read.direction.CanCopyFrom(), AddedAt: c.AddedAt, ReadAt: read.readAt}
+					if u, isUnwatched := unwatches[item]; isUnwatched && !state.Watched && u.Outcome == mirror.UnwatchWaiting {
+						episodes, err := json.Marshal(u.Episodes)
+						if err != nil {
+							return nil, err
+						}
+						state.UnwatchedSince, state.WaitingEpisodes = &u.SeenWatchedAt, episodes
+					}
+					out = append(out, state)
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
+// statesSettled has the items that couldn't be compared and have nothing left waiting.
+func statesSettled(server rememberedServer, unwatches map[sourceItem]mirror.Unwatch) []store.MirrorItemState {
+	seen := map[listing]bool{}
+	var out []store.MirrorItemState
+	for _, item := range server.rows {
+		u, isFound := unwatches[sourceItem{server.source.ID, item.ItemID}]
+		at := listing{item.LibraryKey, item.ItemID}
+		if !isFound || u.Outcome == mirror.UnwatchWaiting || server.onlyUndated && !u.ByUndatedPlay || seen[at] {
+			continue
+		}
+		seen[at] = true
+		state := item.MirrorItemState
+		state.UnwatchedSince, state.WaitingEpisodes = nil, nil
+		out = append(out, state)
+	}
+	return out
+}

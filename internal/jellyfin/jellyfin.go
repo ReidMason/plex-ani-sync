@@ -57,7 +57,7 @@ type Client interface {
 	Libraries(ctx context.Context, serverURL string, s SignIn) ([]media.Library, error)
 	// Shows returns every Episode that has a file, with the signed-in user's watched state. It includes specials, and fails like Libraries.
 	Shows(ctx context.Context, serverURL string, s SignIn, libraryKey string) ([]media.Show, error)
-	// ShowsWithFiles is Shows with the Files of every Copy that the server gives any for. It fails if the versions of an item can't be read.
+	// ShowsWithFiles is Shows with the Files and AddedAt of every Copy that the server gives any for. It fails if the versions of an item can't be read.
 	ShowsWithFiles(ctx context.Context, serverURL string, s SignIn, libraryKey string) ([]media.Show, error)
 	// DetailedShows is Shows with the Details of every Copy. It also has Episodes whose Show the server can't name.
 	DetailedShows(ctx context.Context, serverURL string, s SignIn, libraryKey string) ([]media.Show, error)

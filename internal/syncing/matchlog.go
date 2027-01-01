@@ -105,3 +105,18 @@ func describeNotes(notes []mirror.FileNote) []any {
 	}
 	return out
 }
+
+func logUnwatches(logger *slog.Logger, plan mirror.Plan) {
+	found, outcomes := 0, map[mirror.UnwatchOutcome]int{}
+	for _, u := range plan.Unwatches {
+		if u.IsNew {
+			found += u.Count()
+		}
+		outcomes[u.Outcome] += u.Count()
+		logger.Debug("episode unwatched", append(describeEpisode(u.ReportedEpisode), "outcome", u.Outcome, "reason", u.Reason)...)
+	}
+	for _, s := range plan.Report.NewStarts {
+		logger.Debug("episode has a new starting point", append(describeEpisode(s.ReportedEpisode), "reason", s.Reason)...)
+	}
+	logger.Info("unwatches compared", "found", found, "waiting", outcomes[mirror.UnwatchWaiting], "cancelled", outcomes[mirror.UnwatchCancelled])
+}
