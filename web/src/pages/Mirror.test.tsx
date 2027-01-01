@@ -38,7 +38,10 @@ const lastRun = {
   ranAt: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(),
   trigger: "manual",
   marked: 4,
+  unwatched: 0,
   notNeeded: 0,
+  alreadyUnwatched: 0,
+  playedSince: 0,
   failed: [],
   skipped: [],
   unavailableMediaSources: [],
@@ -108,11 +111,11 @@ describe("Mirror page", () => {
     const play = { ...episode(1, 3, "Killing Magic"), markAs: "watched" };
     const planOn = (server: object, episodes: object[]) => ({ ...plan, shows: [{ tvdbId: 77, title: "Frieren", mediaSources: [{ ...server, episodes }] }] });
 
-    it("labels it in the same list, counts it apart and says it isn't carried out yet", async () => {
+    it("labels it in the same list, counts it apart and says what it clears", async () => {
       const { user } = await openMirror({ "GET /api/mirror/plan": planOn(jellyfin, [unwatch, play]) });
 
       expect(await screen.findByText(/^Made/)).toHaveTextContent("1 episode to mark as played, 1 to mark unwatched, 0 shows skipped");
-      expect(screen.getByText(/Mirror can't do that yet, so Mirror now leaves them waiting/)).toBeVisible();
+      expect(screen.getByText(/clears their play dates, play counts and resume positions, so Mirror now backs the server up first/)).toBeVisible();
       const frieren = await serversOf("Frieren");
       await user.click(frieren.getByRole("button", { name: /Jellyfin/ }));
 
@@ -129,10 +132,15 @@ describe("Mirror page", () => {
       expect(screen.queryByText(/^Plex will show/)).not.toBeInTheDocument();
     });
 
-    it("says how many the last run left waiting", async () => {
-      await openMirror({ "GET /api/mirror/last-run": { ...lastRun, unwatchesWaiting: 2 } });
+    it("says how many the last run marked, left alone and couldn't mark", async () => {
+      const failed = [{ title: "Frieren", mediaSource: jellyfin, reason: "The server could not be backed up first", markAs: "unwatched", episodes: [episode(1, 4, "The Land Where Souls Rest")] }];
+      await openMirror({ "GET /api/mirror/last-run": { ...lastRun, unwatched: 2, alreadyUnwatched: 1, playedSince: 3, failed } });
 
-      expect(await screen.findByText(/^Last ran/)).toHaveTextContent("4 episodes marked as played, 0 failed, 2 waiting to be marked unwatched, 0 shows skipped");
+      expect(await screen.findByText(/^Last ran/)).toHaveTextContent(
+        "4 episodes marked as played, 2 marked unwatched, 1 failed, 1 marked unwatched in the meantime, 3 kept as played again in the meantime, 0 shows skipped",
+      );
+      expect(screen.getByText("Mark unwatched")).toBeVisible();
+      expect(screen.getByText("The server could not be backed up first")).toBeVisible();
     });
   });
 
@@ -140,7 +148,7 @@ describe("Mirror page", () => {
     await openMirror();
     await screen.findByRole("heading", { name: "Frieren" });
 
-    expect(screen.queryByText(/unwatched/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/(to mark|labelled "Mark|marked) unwatched/)).not.toBeInTheDocument();
   });
 
   it("makes the first plan and shows it", async () => {
@@ -463,7 +471,7 @@ describe("Mirror page", () => {
     it("says it marks everything without asking, and suggests a plan first", async () => {
       await openMirror({ "GET /api/mirror/plan": noPlan });
 
-      expect(await screen.findByText(/marks everything it finds as played, without asking\. Make a plan first/)).toBeVisible();
+      expect(await screen.findByText(/marks everything it finds as played or unwatched, without asking\. It backs up a server before .* Make a plan first/)).toBeVisible();
       expect(await screen.findByText("Mirror hasn't run yet.")).toBeVisible();
     });
 

@@ -133,7 +133,7 @@ function ShowsToChange({ shows }: { shows: ShowChanges[] }) {
       </Heading>
       {servers.some((server) => server.episodes.some(isUnwatch)) && (
         <Text size="sm" tone="muted">
-          Episodes labelled "Mark unwatched" were marked unwatched on another server. Mirror can't do that yet, so Mirror now leaves them waiting.
+          Episodes labelled "Mark unwatched" were marked unwatched on another server. That clears their play dates, play counts and resume positions, so Mirror now backs the server up first.
         </Text>
       )}
       {servers.some((server) => server.kind === "plex" && !server.episodes.every(isUnwatch)) && (
@@ -160,17 +160,17 @@ function ShowsToChange({ shows }: { shows: ShowChanges[] }) {
 }
 
 function NothingToChange({ plan }: { plan: MirrorPlan }) {
-  if (plan.skipped.length > 0) return <Text tone="muted">Nothing to mark as played, apart from what was skipped.</Text>;
-  if (plan.mediaSourcesWithoutLibraries) return <Text tone="muted">Nothing to mark as played on the servers that could be compared.</Text>;
+  if (plan.skipped.length > 0) return <Text tone="muted">Nothing to change, apart from what was skipped.</Text>;
+  if (plan.mediaSourcesWithoutLibraries) return <Text tone="muted">Nothing to change on the servers that could be compared.</Text>;
   return (
     <Text tone="muted">
       {plan.unavailableMediaSources.length > 0 ? "The servers that could be read are already up to date." : "Every server is already up to date."} There is
-      nothing to mark as played.
+      nothing to change.
     </Text>
   );
 }
 
-function Left({ title, left, defaultOpen }: { title: string; left: MirrorLeft[]; defaultOpen: boolean }) {
+function Left({ title, left, defaultOpen }: { title: string; left: (MirrorLeft | MirrorRun["failed"][number])[]; defaultOpen: boolean }) {
   if (left.length === 0) return null;
   return (
     <Collapsible key={String(defaultOpen)} defaultOpen={defaultOpen}>
@@ -181,7 +181,15 @@ function Left({ title, left, defaultOpen }: { title: string; left: MirrorLeft[];
         <List>
           {left.map((s, i) => (
             <ListItem key={i} className="flex-col items-start gap-1">
-              <Text className="font-medium">{s.title}</Text>
+              <Text className="font-medium">
+                {s.title}
+                {"markAs" in s && s.markAs === "unwatched" && (
+                  <>
+                    {" "}
+                    <Badge variant="warning">Mark unwatched</Badge>
+                  </>
+                )}
+              </Text>
               <Text size="sm" tone="muted" className="break-all">
                 {s.mediaSource.url}
               </Text>
@@ -298,12 +306,20 @@ function planSummary({ shows, skipped }: MirrorPlan) {
   return `${plays} to mark as played, ${unwatches > 0 ? `${unwatches.toLocaleString()} to mark unwatched, ` : ""}${skippedSummary(skipped)}`;
 }
 
-const readNothing = ({ failure, marked, failed }: MirrorRun) => failure !== undefined && marked === 0 && failed.length === 0;
+const readNothing = ({ failure, marked, unwatched, failed }: MirrorRun) => failure !== undefined && marked + unwatched === 0 && failed.length === 0;
 
-function runSummary({ marked, notNeeded, unwatchesWaiting = 0, failed, skipped }: MirrorRun) {
-  const waiting = unwatchesWaiting > 0 ? `, ${unwatchesWaiting.toLocaleString()} waiting to be marked unwatched` : "";
-  const since = notNeeded > 0 ? `, ${notNeeded.toLocaleString()} played in the meantime` : "";
-  return `${countOf(marked, "episode")} marked as played, ${leftCount(failed).toLocaleString()} failed${since}${waiting}, ${skippedSummary(skipped)}`;
+const unlessNone = (count: number, what: string) => (count > 0 ? [`${count.toLocaleString()} ${what}`] : []);
+
+function runSummary({ marked, unwatched, notNeeded, alreadyUnwatched, playedSince, failed, skipped }: MirrorRun) {
+  return [
+    `${countOf(marked, "episode")} marked as played`,
+    ...unlessNone(unwatched, "marked unwatched"),
+    `${leftCount(failed).toLocaleString()} failed`,
+    ...unlessNone(notNeeded, "played in the meantime"),
+    ...unlessNone(alreadyUnwatched, "marked unwatched in the meantime"),
+    ...unlessNone(playedSince, "kept as played again in the meantime"),
+    skippedSummary(skipped),
+  ].join(", ");
 }
 
 function LastRun({ run }: { run: MirrorRun }) {
@@ -366,7 +382,7 @@ export function Mirror() {
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title="Mirror" description="Mark episodes watched on one media source as played on the others." />
+      <PageHeader title="Mirror" description="Mark episodes watched or unwatched on one media source the same on the others." />
       {missing && (
         <Alert variant="warning">
           <span>
@@ -397,7 +413,8 @@ export function Mirror() {
             {run.isError && !isErrorKept && <Alert variant="destructive">{run.error.message}</Alert>}
             {lastRun.data && !mirroring && <LastRun run={lastRun.data} />}
             <Text size="xs" tone="muted">
-              Mirror now reads your servers and marks everything it finds as played, without asking. Make a plan first to see what it would do.
+              Mirror now reads your servers and marks everything it finds as played or unwatched, without asking. It backs up a server before marking anything
+              unwatched on it. Make a plan first to see what it would do.
             </Text>
           </CardContent>
         </Card>
@@ -416,7 +433,7 @@ export function Mirror() {
                     Made <Time value={stored.data.madeAt} /> · {planSummary(stored.data)}
                   </Text>
                 )}
-                {stored.data === null && !making && <Text tone="muted">No plan yet. Make one to see what would be marked as played.</Text>}
+                {stored.data === null && !making && <Text tone="muted">No plan yet. Make one to see what would be changed.</Text>}
               </div>
               <Button variant="outline" disabled={cannotStart || stored.isPending || mirroring} loading={making} onClick={() => start(make)}>
                 {stored.data ? "Make a new plan" : "Make a plan"}

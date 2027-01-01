@@ -28,6 +28,7 @@ const triggers: Record<Backup["trigger"], string> = {
   manual: "By hand",
   daily: "Daily",
   before_restore: "Before a Restore",
+  before_mirror: "Before a Mirror",
   uploaded: "Uploaded",
 };
 
