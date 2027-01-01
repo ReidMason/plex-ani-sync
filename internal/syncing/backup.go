@@ -19,7 +19,10 @@ import (
 
 type backupTrigger string
 
-const backupManual backupTrigger = "manual"
+const (
+	backupManual        backupTrigger = "manual"
+	backupBeforeRestore backupTrigger = "before_restore"
+)
 
 // ErrNoMediaSources means the User has nothing that can be backed up.
 var ErrNoMediaSources = errors.New("no media sources to back up")
@@ -152,10 +155,18 @@ func (sy *syncer) backUpSources(ctx context.Context, userID int64, sources []sto
 
 // backUpSource saves nothing unless everything was read.
 func (sy *syncer) backUpSource(ctx context.Context, userID int64, source store.MediaSource, trigger backupTrigger, madeAt time.Time) (saved *Backup, unavailableCause, err error) {
-	document, unavailableCause, err := sy.readDocument(ctx, userID, source, madeAt)
+	opened, unavailableCause, err := sy.openSource(ctx, userID, source)
 	if err != nil || unavailableCause != nil {
 		return nil, unavailableCause, err
 	}
+	document, unavailableCause, err := sy.readDocument(ctx, userID, source, opened, madeAt)
+	if err != nil || unavailableCause != nil {
+		return nil, unavailableCause, err
+	}
+	return sy.saveSourceBackup(ctx, userID, source, document, trigger)
+}
+
+func (sy *syncer) saveSourceBackup(ctx context.Context, userID int64, source store.MediaSource, document backup.Document, trigger backupTrigger) (saved *Backup, unavailableCause, err error) {
 	row, err := sy.saveBackup(ctx, userID, document, trigger)
 	if errors.Is(err, backup.ErrInvalid) || errors.Is(err, backup.ErrTooLarge) {
 		return nil, err, nil
@@ -168,11 +179,7 @@ func (sy *syncer) backUpSource(ctx context.Context, userID int64, source store.M
 }
 
 // readDocument gives a Media Source as it is now, in the form of a Backup. It is unavailable unless everything was read.
-func (sy *syncer) readDocument(ctx context.Context, userID int64, source store.MediaSource, at time.Time) (document backup.Document, unavailableCause, err error) {
-	opened, unavailableCause, err := sy.openSource(ctx, userID, source)
-	if err != nil || unavailableCause != nil {
-		return document, unavailableCause, err
-	}
+func (sy *syncer) readDocument(ctx context.Context, userID int64, source store.MediaSource, opened mediasource.OpenSource, at time.Time) (document backup.Document, unavailableCause, err error) {
 	identity, libraries, unavailableCause := readEverything(ctx, opened)
 	// Adapters report a cancelled request as unreachable.
 	if ctx.Err() != nil {

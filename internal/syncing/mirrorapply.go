@@ -23,7 +23,7 @@ const (
 
 var (
 	// ErrChangesNotInPlan means a chosen change isn't in the stored plan, such as when a newer one replaced it.
-	ErrChangesNotInPlan = errors.New("chosen changes are not in the stored mirror plan")
+	ErrChangesNotInPlan = errors.New("chosen changes are not in the stored plan")
 	// ErrSharedFileSplit means only some of the changes sharing a file were chosen, though writing them might mark the others.
 	ErrSharedFileSplit = errors.New("changes sharing a file must be chosen together")
 )

@@ -33,7 +33,7 @@ type Copy struct {
 	Watched     bool
 	// LastWatchedAt is only set when Watched.
 	LastWatchedAt *time.Time
-	// Mirrored means its play came from a Mirror, and LastWatchedAt was corrected.
+	// Mirrored means its play came from a Mirror or a Restore, and LastWatchedAt was corrected.
 	Mirrored bool
 	// Details are only given by DetailedShows.
 	Details *CopyDetails

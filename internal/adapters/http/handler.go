@@ -102,6 +102,7 @@ func NewHandler(d Deps) http.Handler {
 
 	mux.HandleFunc("GET /api/restore/plan", h.authenticated(h.storedRestorePlan))
 	mux.HandleFunc("POST /api/restore/plan", h.authenticated(h.makeRestorePlan))
+	mux.HandleFunc("POST /api/restore/plan/apply", h.authenticated(h.applyRestorePlan))
 	mux.HandleFunc("GET /api/restore/run", h.authenticated(h.restoreRun))
 
 	mux.HandleFunc("GET /api/schedule", h.authenticated(h.getSchedule))

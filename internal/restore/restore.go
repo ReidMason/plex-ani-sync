@@ -44,6 +44,8 @@ type EpisodeChange struct {
 	ExternalIDs *backup.ExternalIDs `json:"externalIds,omitempty"`
 	// LastPlayedAt is from the Backup for an addition and from the server for a removal, or nil when it isn't known.
 	LastPlayedAt *time.Time `json:"lastPlayedAt,omitempty"`
+	// Failure is why it was approved but not written.
+	Failure string `json:"failure,omitempty"`
 }
 
 // Skipped has items of one Show as they are in the Backup.
@@ -70,20 +72,59 @@ func (l located) ref() mirror.EpisodeRef {
 	return mirror.EpisodeRef{Season: l.Season, Number: l.Number, LastNumber: l.LastNumber, Title: l.Title}
 }
 
+// Items are what a server held when it was read, by its own item IDs.
+type Items map[string]located
+
+// ItemsOf takes a whole server.
+func ItemsOf(server backup.MediaSource) Items {
+	out := Items{}
+	for _, item := range locate(server) {
+		out[item.ItemID] = item
+	}
+	return out
+}
+
+// find also says why the item may not hold what it did, which is empty when it does.
+func (i Items) find(before located) (after located, doubt string) {
+	after, found := i[before.ItemID]
+	if !found {
+		return after, reasonGone
+	}
+	return after, doubtAbout(before, after)
+}
+
+// Found is the item of a change as the server has it now.
+type Found struct {
+	mirror.EpisodeRef
+	ShowTitle       string
+	ShowExternalIDs media.ExternalIDs
+	ExternalIDs     media.ExternalIDs
+	Watched         bool
+}
+
+// Recheck finds the item of a planned change again. The doubt says why it may not be the same Episode any more, and is empty when it is.
+func (i Items) Recheck(show ShowChanges, planned EpisodeChange) (found Found, doubt string) {
+	now, doubt := i.find(located{
+		Item: backup.Item{
+			ItemID: planned.ItemID, Season: planned.Season, Number: planned.Number, LastNumber: planned.LastNumber, Title: planned.Title, ExternalIDs: planned.ExternalIDs,
+		},
+		show: &backup.Show{Title: show.Title, ExternalIDs: show.ExternalIDs}, library: show.Library,
+	})
+	if doubt != "" {
+		return Found{}, doubt
+	}
+	return Found{
+		EpisodeRef: now.ref(), ShowTitle: now.show.Title, ShowExternalIDs: idsOf(now.show.ExternalIDs), ExternalIDs: idsOf(now.ExternalIDs), Watched: now.Watched,
+	}, ""
+}
+
 // CompareMediaSources finds items by the server's own IDs, so both must be of the same server. Items that aren't in the Backup are left out.
 func CompareMediaSources(saved, current backup.MediaSource) MediaSourceChanges {
-	now := map[string]located{}
-	for _, item := range locate(current) {
-		now[item.ItemID] = item
-	}
+	now := ItemsOf(current)
 	additions, removals := newGroups[ShowChanges](), newGroups[ShowChanges]()
 	skipped := newGroups[Skipped]()
 	for _, before := range locate(saved) {
-		after, found := now[before.ItemID]
-		reason := reasonGone
-		if found {
-			reason = doubtAbout(before, after)
-		}
+		after, reason := now.find(before)
 		switch {
 		case reason != "":
 			group := skipped.of(groupKey{before.show, reason}, Skipped{Title: before.show.Title, Library: before.library, Reason: reason})

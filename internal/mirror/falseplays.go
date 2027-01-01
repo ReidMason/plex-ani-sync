@@ -10,9 +10,10 @@ import (
 // A mark the server didn't confirm can have been carried out late, or by a clock that is off. An Episode started after it takes longer than this to play.
 const undatedTolerance = 10 * time.Minute
 
-// FalsePlay is a play a Mirror put on a server. ShownPlayedAt is nil when its date couldn't be read back, and then it may not exist.
+// FalsePlay is a play a Mirror or a Restore put on a server. ShownPlayedAt is nil when its date couldn't be read back, and then it may not exist.
 // RealPlayedAt is when the Episode was really last played, or nil when that wasn't known.
 type FalsePlay struct {
+	// TVDBID is the Show's, or 0 when it has none.
 	TVDBID int64
 	EpisodeRef
 	// ServerIdentity names the server and account, or is empty when that wasn't known.
@@ -120,7 +121,11 @@ func (p FalsePlay) likenessTo(c readCopy) likeness {
 	isUnknownServer := p.ServerIdentity == "" || c.serverIdentity == ""
 	// Item IDs repeat across servers.
 	isSameItem := p.ItemID == c.ItemID && (isSameServer || isUnknownServer)
-	if p.TVDBID == c.tvdbID {
+	isSameShow := p.TVDBID == c.tvdbID
+	if p.TVDBID == 0 || c.tvdbID == 0 {
+		isSameShow = isSameItem && isSameServer
+	}
+	if isSameShow {
 		switch compareIDs(&heldEpisode{ids: p.ExternalIDs}, &heldEpisode{ids: c.ExternalIDs}) {
 		case sameIDs:
 			return sameID

@@ -37,6 +37,37 @@ func (h *handlers) makeRestorePlan(w http.ResponseWriter, r *http.Request, s sto
 	}
 }
 
+func (h *handlers) applyRestorePlan(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
+	var approved syncing.RestoreApproval
+	if !decodeJSON(w, r, &approved, MaxRestoreApplyBodyBytes, codeInvalidItems) {
+		return
+	}
+	applied, err := h.Sync.ApplyRestorePlan(s.UserID, approved)
+	var unavailable syncing.RestoreTargetUnavailableError
+	switch {
+	case errors.Is(err, syncing.ErrInvalidItems):
+		writeError(w, http.StatusBadRequest, codeInvalidItems)
+	case errors.Is(err, syncing.ErrRemovalsNotSupported):
+		writeError(w, http.StatusUnprocessableEntity, codeRemovalsNotSupported)
+	case errors.Is(err, syncing.ErrNoPlan):
+		writeError(w, http.StatusNotFound, codeNoPlan)
+	case errors.Is(err, syncing.ErrChangesNotInPlan):
+		writeError(w, http.StatusConflict, codeChangesNotInPlan)
+	case errors.Is(err, syncing.ErrSyncInProgress):
+		writeError(w, http.StatusConflict, codeSyncInProgress)
+	case errors.Is(err, syncing.ErrRestoreTargetMissing):
+		writeError(w, http.StatusConflict, codeNoRestoreTarget)
+	case errors.Is(err, syncing.ErrRestoreAccountChanged):
+		writeError(w, http.StatusConflict, codeRestoreAccountChanged)
+	case errors.As(err, &unavailable):
+		writeErrorBody(w, http.StatusBadGateway, map[string]any{"error": codeRestoreTargetDown, "unavailableMediaSources": unavailable.Unavailable})
+	case err != nil:
+		internalError(w, h.Logger, err)
+	default:
+		writeJSON(w, applied)
+	}
+}
+
 func (h *handlers) storedRestorePlan(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
 	plan, err := h.Sync.RestorePlan(r.Context(), s.UserID)
 	h.writeStoredPlan(w, plan, err)
