@@ -153,6 +153,9 @@ func recallFrom(rows []store.MirrorItem, pool mirrorPoolRead, accounts knownAcco
 		case at >= 0 && !isUnowned && listed[at][row.ItemID]:
 			memory.servers[at].add(row)
 			continue
+		case isRead && !memory.servers[i].isUnowned && row.OutstandingSince != nil:
+			// The item is missing, which can be for a while only.
+			continue
 		case isRead && !memory.servers[i].isUnowned && row.UnwatchedSince == nil:
 			memory.gone = append(memory.gone, keyOf(row))
 			continue
@@ -224,7 +227,16 @@ func rememberedOf(i store.MirrorItem) (mirror.Remembered, error) {
 	if len(i.WaitingEpisodes) == 0 {
 		return out, nil
 	}
-	return out, json.Unmarshal(i.WaitingEpisodes, &out.Waiting)
+	var episodes []mirror.WaitingEpisode
+	if err := json.Unmarshal(i.WaitingEpisodes, &episodes); err != nil {
+		return mirror.Remembered{}, err
+	}
+	if i.OutstandingSince == nil {
+		out.Waiting = episodes
+	} else if len(episodes) > 0 {
+		out.Outstanding = &mirror.Outstanding{Since: *i.OutstandingSince, Episodes: episodes}
+	}
+	return out, nil
 }
 
 type sourceItem struct {
@@ -236,9 +248,14 @@ type sourceItem struct {
 func (sy *syncer) remember(ctx context.Context, work mirrorWork, changes []*mirrorChange) error {
 	pool, memory := work.pool, work.memory
 	marked := markedByRun(changes)
+	after := work.planAfter(marked)
 	found := map[sourceItem]mirror.Unwatch{}
-	for _, u := range work.unwatchesAfter(marked) {
+	for _, u := range after.Unwatches {
 		found[sourceItem{u.MediaSourceID, u.ItemID}] = u
+	}
+	outstanding := map[sourceItem]mirror.Outstanding{}
+	for _, o := range after.Outstanding {
+		outstanding[sourceItem{o.MediaSourceID, o.ItemID}] = o.Outstanding
 	}
 	states := make([][]store.MirrorItemState, len(memory.servers))
 	for i, server := range memory.servers {
@@ -246,7 +263,7 @@ func (sy *syncer) remember(ctx context.Context, work mirrorWork, changes []*mirr
 		switch {
 		case server.isUnowned:
 		case i < len(pool.reads):
-			states[i], err = statesRead(pool.reads[i], marked, found)
+			states[i], err = statesRead(pool.reads[i], marked, found, outstanding)
 		default:
 			states[i] = statesSettled(server, found)
 		}
@@ -280,8 +297,8 @@ func markedByRun(changes []*mirrorChange) map[sourceItem]mirror.MarkAs {
 	return out
 }
 
-// unwatchesAfter finds those of the User again, as one is finished once it has been carried out everywhere.
-func (w mirrorWork) unwatchesAfter(marked map[sourceItem]mirror.MarkAs) []mirror.Unwatch {
+// planAfter finds the unwatches of the User again, as one is finished once it has been carried out everywhere.
+func (w mirrorWork) planAfter(marked map[sourceItem]mirror.MarkAs) mirror.Plan {
 	sources := slices.Clone(w.sources)
 	isAnyUnwatched := false
 	for item, as := range marked {
@@ -296,15 +313,15 @@ func (w mirrorWork) unwatchesAfter(marked map[sourceItem]mirror.MarkAs) []mirror
 		sources[at].Unwatched[item.itemID] = true
 	}
 	if !isAnyUnwatched {
-		return w.plan.Unwatches
+		return w.plan.Plan
 	}
-	return mirror.NewPlan(sources, w.restored...).Unwatches
+	return mirror.NewPlan(sources, w.restored...)
 }
 
 // listing is an item as listed in one Library.
 type listing struct{ libraryKey, itemID string }
 
-func statesRead(read sourceRead, marked map[sourceItem]mirror.MarkAs, unwatches map[sourceItem]mirror.Unwatch) ([]store.MirrorItemState, error) {
+func statesRead(read sourceRead, marked map[sourceItem]mirror.MarkAs, unwatches map[sourceItem]mirror.Unwatch, outstanding map[sourceItem]mirror.Outstanding) ([]store.MirrorItemState, error) {
 	seen := map[listing]bool{}
 	var out []store.MirrorItemState
 	for _, show := range read.shows {
@@ -324,6 +341,13 @@ func statesRead(read sourceRead, marked map[sourceItem]mirror.MarkAs, unwatches 
 							return nil, err
 						}
 						state.UnwatchedSince, state.WaitingEpisodes = &u.SeenWatchedAt, episodes
+					}
+					if o, isOutstanding := outstanding[item]; isOutstanding && state.Watched {
+						episodes, err := json.Marshal(o.Episodes)
+						if err != nil {
+							return nil, err
+						}
+						state.OutstandingSince, state.WaitingEpisodes = &o.Since, episodes
 					}
 					out = append(out, state)
 				}

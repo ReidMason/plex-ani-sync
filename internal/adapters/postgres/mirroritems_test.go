@@ -187,3 +187,42 @@ func TestManyMirrorItemsAreSavedAtOnce(t *testing.T) {
 	}
 	t.Logf("listed them in %s", time.Since(started))
 }
+
+func TestAMediaSourceNoLongerCopiedFromKeepsOnlyTheUnwatchesMadeElsewhere(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	uid := newUser(t, s)
+	id := mirroredLibraries(t, s, uid, "http://plex", "1")
+	at := time.Now().UTC().Truncate(time.Microsecond)
+	episodes := []byte(`[{"season": 1}]`)
+	saved := []store.MirrorItemState{
+		{LibraryKey: "1", ItemID: "outstanding", Watched: true, CopiedFrom: true, ReadAt: at, OutstandingSince: &at, WaitingEpisodes: episodes},
+		{LibraryKey: "1", ItemID: "waiting", CopiedFrom: true, ReadAt: at, UnwatchedSince: &at, WaitingEpisodes: episodes},
+	}
+	assertKept := func(wantCopiedFrom bool) {
+		t.Helper()
+		items, err := s.ListMirrorItems(ctx, uid)
+		if err != nil || len(items) != 2 {
+			t.Fatalf("items %+v, %v", items, err)
+		}
+		for _, i := range items {
+			isOutstanding := i.ItemID == "outstanding"
+			if i.CopiedFrom != wantCopiedFrom || isOutstanding != (i.OutstandingSince != nil && i.OutstandingSince.Equal(at)) || (isOutstanding || wantCopiedFrom) != (i.WaitingEpisodes != nil) || (i.UnwatchedSince != nil) != (!isOutstanding && wantCopiedFrom) {
+				t.Errorf("item %+v", i)
+			}
+		}
+	}
+	saveItems(t, s, []int64{id}, saved...)
+	assertKept(true)
+
+	if err := s.StopCopyingFrom(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	assertKept(false)
+
+	if _, err := s.SetMirrorDirection(ctx, id, uid, store.MirrorCopyTo); err != nil {
+		t.Fatal(err)
+	}
+	saveItems(t, s, []int64{id}, saved...)
+	assertKept(false)
+}

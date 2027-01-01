@@ -7,9 +7,9 @@ import { MirrorLibraryPicker } from "@/components/LibraryPicker";
 
 const choices: { direction: MirrorDirection; label: string; description: string }[] = [
   { direction: "off", label: "Off", description: "Mirror doesn't read or change this server." },
-  { direction: "both_ways", label: "Both ways", description: "What you watch here is marked as played on other servers, and the other way round." },
-  { direction: "copy_from", label: "Copy from only", description: "What you watch here is marked as played on other servers. Mirror never changes this one." },
-  { direction: "copy_to", label: "Copy to only", description: "What you watch on other servers is marked as played here. What you watch only here stays here." },
+  { direction: "both_ways", label: "Both ways", description: "What you watch or mark unwatched here is marked the same on other servers, and the other way round." },
+  { direction: "copy_from", label: "Copy from only", description: "What you watch or mark unwatched here is marked the same on other servers. Mirror never changes this one." },
+  { direction: "copy_to", label: "Copy to only", description: "What you watch or mark unwatched on other servers is marked the same here, even if you played it here since. What you watch only here stays here." },
 ];
 
 export function MirrorChoice({ source }: { source: ListedMediaSource }) {

@@ -71,7 +71,7 @@ Marking an Episode as played on a Media Source because it is Watched on another,
 _Avoid_: Sync (that is writing to a Tracker), two-way sync
 
 **Unwatch**:
-The User, or a Restore, marking an Episode unwatched on a Media Source where a Mirror last saw it Watched. The next Mirror carries it out on every other Media Source in Mirror holding the Episode, and it waits for those it can't change yet, during which the Episode isn't marked as played again. A later play, or a Restore of the Episode as played on any server, cancels it. An item holding several Episodes is only marked unwatched once all of them were, and a later play or a Restore of any Episode in a file cancels the Unwatch of the whole file. An Episode missing, or added again, is not an Unwatch.
+The User, or a Restore, marking an Episode unwatched on a Media Source that can be copied from, where a Mirror last saw it Watched. The next Mirror carries it out on every other Media Source holding the Episode that can be copied to, and it waits for those it can't change yet, during which the Episode isn't marked as played again. It finishes without those that are only copied from: the play one still shows no longer counts, and is cleared if Mirror can copy to it later. A later play on a Media Source that can be copied from, or a Restore of the Episode as played on any server, cancels it. An item holding several Episodes is only marked unwatched once all of them were, and a later play or a Restore of any Episode in a file cancels the Unwatch of the whole file. An Episode missing, or added again, is not an Unwatch.
 _Avoid_: Unplay, removal (that is in a Restore Plan)
 
 **Mirror Plan**:
