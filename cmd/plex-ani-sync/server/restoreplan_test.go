@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -395,4 +396,33 @@ func TestARestorePlanCannotOverlapAnotherRunAndIsReportedToItsUserUntilItEnds(t 
 	if status, _ := b.storedRestorePlan(); status != http.StatusOK {
 		t.Errorf("status %d, want the plan kept after leaving the page", status)
 	}
+}
+
+func TestAnUploadedBackupThatClaimsToBeOfAnotherServerOnlyChangesTheSameEpisodes(t *testing.T) {
+	t.Parallel()
+	p, b, srv, _ := watchedThenBackedUp(t)
+	srv.SetMachineIdentifier(func(string) string { return "machine-1" })
+	srv.AddEpisode("2", plexservertest.Episode{Show: "The Office", Season: 1, Number: 1, Title: "Pilot"})
+	srv.Unwatch(plexItem(0))
+	other := startApp(t)
+	elsewhere, otherServer := animeSetup(t, other)
+	otherServer.SetMachineIdentifier(func(string) string { return "machine-2" })
+	addEpisodes(otherServer, "Frieren", 1, 1, 1, played(1))
+	otherServer.SetShowGUIDs("2", "Frieren", "tvdb://77")
+	addEpisodes(otherServer, "Bleach", 1, 2, 2, nil)
+	addEpisodes(otherServer, "Bleach", 1, 3, 3, played(1))
+	otherServer.AddEpisode("2", plexservertest.Episode{Show: "The Office", Season: 1, Number: 1, Title: "Downsize", ViewCount: 1})
+	elsewhere.mustAdd(otherServer.URL)
+	file := elsewhere.mustDownloadBackup(elsewhere.mustBackUpAll().Backups[0].ID)
+	claimed := strings.Replace(unpacked(t, file), "plex:machine-2", "plex:machine-1", 1)
+	status, uploaded, code := b.uploadBackup(packed(t, claimed))
+	if status != http.StatusOK {
+		t.Fatalf("uploading to %s: status %d %s", p.URL, status, code)
+	}
+
+	const another = ": Its ID on the server now belongs to a different episode"
+	b.mustMakeRestorePlan(uploaded.ID).assert(t, []string{"Frieren 1x1"}, nil, []string{
+		"Bleach 1x2" + another, "Bleach 1x3" + another,
+		"The Office 1x1: It could not be confirmed as still the same episode, as no ID in common shows that it is",
+	})
 }

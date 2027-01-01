@@ -16,7 +16,7 @@ const (
 	reasonGone           = "The server no longer has it"
 	reasonAnotherEpisode = "Its ID on the server now belongs to a different episode"
 	reasonRegrouped      = "Its file now holds a different number of episodes"
-	reasonUnsure         = "It could not be confirmed as still the same episode, as it has moved and has no ID in common with the backup"
+	reasonUnsure         = "It could not be confirmed as still the same episode, as no ID in common shows that it is"
 )
 
 const specialsSeason = 0
@@ -131,36 +131,54 @@ func locate(server backup.MediaSource) []located {
 	return out
 }
 
-// doubtAbout says why an item may not hold what it did, as servers can give an ID to another item. It is empty when it does.
+// doubtAbout says why an item may not hold what it did. It is empty when it does. An item ID alone proves nothing, as servers can reuse one and an
+// uploaded Backup can claim to be of any server.
 func doubtAbout(before, after located) string {
 	isSame, isKnown := mirror.CompareIDs(before.ref(), after.ref(), idsOf(before.ExternalIDs), idsOf(after.ExternalIDs))
-	isSameShow, isShowKnown := compareShows(*before.show, *after.show)
+	shows := compareShows(*before.show, *after.show)
 	switch {
-	case isKnown && !isSame, !isKnown && isShowKnown && !isSameShow:
+	case isKnown && !isSame, !isKnown && shows == differentShows:
 		return reasonAnotherEpisode
 	case before.ref().Count() != after.ref().Count():
 		return reasonRegrouped
-	case isSame, isSameShow && isSamePlace(before, after):
+	case isSame, shows == sameShowByID && isSamePlace(before, after), shows == sameShowByTitle && isSamePlace(before, after) && hasSameTitle(before, after):
 		return ""
 	}
 	return reasonUnsure
 }
 
-func compareShows(a, b backup.Show) (isSame, isKnown bool) {
-	if isSame, isKnown = mirror.CompareIDs(mirror.EpisodeRef{}, mirror.EpisodeRef{}, idsOf(a.ExternalIDs), idsOf(b.ExternalIDs)); isKnown {
-		return isSame, true
+type showComparison int
+
+const (
+	unknownShows showComparison = iota
+	differentShows
+	sameShowByTitle
+	sameShowByID
+)
+
+func compareShows(a, b backup.Show) showComparison {
+	isSame, isKnown := mirror.CompareIDs(mirror.EpisodeRef{}, mirror.EpisodeRef{}, idsOf(a.ExternalIDs), idsOf(b.ExternalIDs))
+	switch {
+	case isSame:
+		return sameShowByID
+	case isKnown:
+		return differentShows
+	case a.Title == "" || b.Title == "":
+		return unknownShows
+	case strings.EqualFold(a.Title, b.Title):
+		return sameShowByTitle
 	}
-	isKnown = a.Title != "" && b.Title != ""
-	return isKnown && strings.EqualFold(a.Title, b.Title), isKnown
+	return differentShows
 }
 
 // isSamePlace also needs the same title where a number doesn't say which Episode it is.
 func isSamePlace(before, after located) bool {
-	if before.Season != after.Season || !isSameNumber(before.Number, after.Number) {
-		return false
-	}
 	isPlacedByNumber := before.Number != nil && before.Season != specialsSeason
-	return isPlacedByNumber || before.Title != "" && before.Title == after.Title
+	return before.Season == after.Season && isSameNumber(before.Number, after.Number) && (isPlacedByNumber || hasSameTitle(before, after))
+}
+
+func hasSameTitle(before, after located) bool {
+	return before.Title != "" && before.Title == after.Title
 }
 
 func isSameNumber(a, b *int) bool { return a == nil && b == nil || a != nil && b != nil && *a == *b }

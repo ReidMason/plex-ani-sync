@@ -189,6 +189,7 @@ func TestAnItemIsOnlyChangedWhileItHoldsTheEpisodeInTheBackup(t *testing.T) {
 		"no IDs in another Show":                    {saved: "1x1", now: "1x1", nowIn: "Bleach", tvdb: "5", reason: another},
 		"no IDs in another Show of the same name":   {saved: "1x1", now: "1x1", tvdb: "5", reason: another},
 		"no IDs in a Show without IDs":              {saved: "1x1", now: "1x1", savedTVDB: "none", additions: same},
+		"no IDs in a Show without IDs, retitled":    {saved: "1x1 title=Pilot", now: "1x1 title=Magic", savedTVDB: "none", reason: unsure},
 		"no IDs in another Show without IDs":        {saved: "1x1", now: "1x1", nowIn: "Bleach", savedTVDB: "none", reason: another},
 		"no IDs in Shows that weren't named":        {saved: "1x1", now: "1x1", savedTVDB: "none", withoutShowTitle: true, reason: unsure},
 		"no IDs at another number":                  {saved: "1x1", now: "1x2", reason: unsure},
