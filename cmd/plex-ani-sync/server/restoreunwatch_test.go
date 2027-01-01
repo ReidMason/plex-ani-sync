@@ -377,3 +377,70 @@ func TestAMirrorNeverUnwatchesWhatARestoreDid(t *testing.T) {
 		t.Errorf("unmarked %v, want only what the Restore did %v", after, before)
 	}
 }
+
+func TestRemovalsOnAnotherServerOnlyUnwatchItemsWhoseEpisodesWereAllUnwatched(t *testing.T) {
+	t.Parallel()
+	_, b, plex, jellyfin := plexAndJellyfin(t)
+	addEpisodes(plex, "Frieren", 1, 1, 3, nil)
+	addEpisodes(plex, "Frieren", 1, 4, 4, played(5))
+	for _, first := range []int{1, 3, 5} {
+		jellyfin.AddEpisode(jellyfinAnime, jellyfinservertest.Episode{Show: "Frieren", Season: 1, Number: first, NumberEnd: first + 1, Title: "x", PlayedBy: playedByAlice(2)})
+	}
+	jellyfin.SetProviderIDs(jellyfinAnime, "Frieren", map[string]string{"Tvdb": "77"})
+	made := b.mustBackUp(b.mustAdd(plex.URL))
+
+	plan := b.mustMakeRestorePlanTo(made, b.mustAddJellyfin(jellyfin))
+
+	plan.assert(t, nil, []string{"Frieren 1x1-2"},
+		[]string{"Frieren 1x3: The server holds it together with other episodes, which the backup doesn't have or has with another watched state"})
+	if status, applied := b.applyRestorePlan(removalsOf(plan, jellyfinItem(1))); status != http.StatusConflict || applied.Error != "changes_not_in_plan" {
+		t.Errorf("approving a skipped item: status %d %+v", status, applied)
+	}
+	applied := b.mustApplyRestorePlan(removalsOf(plan))
+	applied.assertCounts(t, 2, 0, 0)
+	if sent := jellyfin.Unmarks(); !slices.Equal(sent, []string{jellyfinItem(0)}) {
+		t.Errorf("unmarked %v, want only the item whose Episodes were all unwatched", sent)
+	}
+	if sent := plex.Unmarks(); len(sent) != 0 {
+		t.Errorf("unmarked %v on the server the backup is of", sent)
+	}
+	b.mustRestore(b.mustMakeRestorePlan(applied.Backup.ID)).assertCounts(t, 2, 0, 0)
+	if got := jellyfin.PlaysOf(jellyfinItem(0), "alice"); got.Count != 1 || !got.Last.Equal(playedDaysAgo(2)) {
+		t.Errorf("after undoing it has %+v, want its play back", got)
+	}
+}
+
+func TestARemovalOnAnotherServerThatNoLongerCertainlyMatchesTheBackupIsLeftAlone(t *testing.T) {
+	t.Parallel()
+	_, b, old, other := twoMediaSources(t)
+	for _, srv := range []*plexservertest.Server{old, other} {
+		srv.SetShowGUIDs("2", "Frieren", "tvdb://77")
+		srv.SetShowGUIDs("2", "Bleach", "tvdb://78")
+	}
+	for n, id := range []string{"tvdb://1", "tvdb://2", "tvdb://3"} {
+		addEpisodes(old, "Frieren", 1, n+1, n+1, withGUIDs(id))
+	}
+	addEpisodes(old, "Bleach", 1, 1, 1, nil)
+	addEpisodes(other, "Frieren", 1, 1, 3, played(1))
+	addEpisodes(other, "Bleach", 1, 1, 1, played(1))
+	made := b.mustBackUp(b.mustAdd(old.URL))
+	plan := b.mustMakeRestorePlanTo(made, b.mustAdd(other.URL))
+	plan.assert(t, nil, []string{"Bleach 1x1", "Frieren 1x1", "Frieren 1x2", "Frieren 1x3"}, nil)
+	if status := b.deleteBackup(made.ID); status != http.StatusNoContent {
+		t.Fatalf("deleting the backup: status %d", status)
+	}
+	// Item 0 is now an Episode the Backup doesn't have, and items 1 and 2 could both be Episode 2.
+	other.Reidentify(plexItem(0), "tvdb://9")
+	other.Reidentify(plexItem(2), "tvdb://2")
+
+	applied := b.mustApplyRestorePlan(removalsOf(plan))
+
+	applied.assertCounts(t, 1, 0, 3)
+	applied.Plan.assertRemovalFailures(t,
+		"Frieren 1x1: It no longer matches an episode in the backup",
+		"Frieren 1x2: It no longer matches an episode in the backup",
+		"Frieren 1x3: It has been identified differently since this plan was made. Make a new plan to see it")
+	if sent := other.Unmarks(); !slices.Equal(sent, []string{plexItem(3)}) {
+		t.Errorf("unmarked %v, want only the one that still matches", sent)
+	}
+}

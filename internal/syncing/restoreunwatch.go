@@ -6,11 +6,14 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/ReidMason/plex-ani-sync/internal/media"
 	"github.com/ReidMason/plex-ani-sync/internal/mediasource"
+	"github.com/ReidMason/plex-ani-sync/internal/restore"
 	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
 
 const (
+	failureIdentifiedAnew    = "It has been identified differently since this plan was made. Make a new plan to see it"
 	failurePlayedSincePlan   = "It has been played again since this plan was made. Make a new plan to see it"
 	failurePlayedSinceBackup = "It was played again during the restore"
 	failureStopping          = "Not tried, because the app was stopping"
@@ -22,6 +25,21 @@ func writesOf(approved []*approvedEpisode) []*approvedCopy {
 		out[i] = a.write
 	}
 	return out
+}
+
+// whyNotUnwatched says what the User didn't know when approving a removal. It is empty when nothing has changed.
+func whyNotUnwatched(now restore.Found, planned restore.EpisodeChange) string {
+	var plannedIDs media.ExternalIDs
+	if planned.ExternalIDs != nil {
+		plannedIDs = media.ExternalIDs(*planned.ExternalIDs)
+	}
+	switch {
+	case now.ExternalIDs != plannedIDs:
+		return failureIdentifiedAnew
+	case !isSameDate(now.LastPlayedAt, planned.LastPlayedAt):
+		return failurePlayedSincePlan
+	}
+	return ""
 }
 
 func isSameDate(a, b *time.Time) bool {

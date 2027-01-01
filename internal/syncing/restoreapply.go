@@ -1,6 +1,7 @@
 package syncing
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -75,11 +76,15 @@ func (sy *syncer) ApplyRestorePlan(userID int64, approval RestoreApproval) (Rest
 	if err != nil {
 		return RestoreApplied{}, err
 	}
-	toWatch, err := sy.recheck(ctx, target, additions, store.MarkedAsWatched)
+	stillMatched, err := sy.matchAgain(ctx, plan, target)
 	if err != nil {
 		return RestoreApplied{}, err
 	}
-	toUnwatch, err := sy.recheck(ctx, target, removals, store.MarkedAsUnwatched)
+	toWatch, err := sy.recheck(ctx, target, stillMatched, additions, store.MarkedAsWatched)
+	if err != nil {
+		return RestoreApplied{}, err
+	}
+	toUnwatch, err := sy.recheck(ctx, target, stillMatched, removals, store.MarkedAsUnwatched)
 	if err != nil {
 		return RestoreApplied{}, err
 	}
@@ -151,19 +156,20 @@ func (sy *syncer) recordFailedBackup(ctx context.Context, sourceID int64, err er
 }
 
 // recheck settles the items that the Backup made just before shows are already as wanted or can't be trusted to be the same, and returns the rest.
-func (sy *syncer) recheck(ctx context.Context, target restoreTarget, approved []*approvedEpisode, wanted store.MarkedAs) ([]*approvedEpisode, error) {
+func (sy *syncer) recheck(ctx context.Context, target restoreTarget, stillMatched matchRecheck, approved []*approvedEpisode, wanted store.MarkedAs) ([]*approvedEpisode, error) {
 	items := restore.ItemsOf(*target.current.MediaSource)
 	var writable []*approvedEpisode
 	var shows []show
 	for _, a := range approved {
 		now, doubt := items.Recheck(a.show, *a.change)
-		switch {
+		isNeeded, matchDoubt := stillMatched(a.change.ItemID)
+		switch doubt = cmp.Or(doubt, matchDoubt); {
 		case doubt != "":
 			a.write.failure = doubt
-		case now.Watched == (wanted == store.MarkedAsWatched):
+		case now.Watched == (wanted == store.MarkedAsWatched), !isNeeded:
 			a.write.outcome = copyNotNeeded
-		case wanted == store.MarkedAsUnwatched && !isSameDate(now.LastPlayedAt, a.change.LastPlayedAt):
-			a.write.failure = failurePlayedSincePlan
+		case wanted == store.MarkedAsUnwatched && whyNotUnwatched(now, *a.change) != "":
+			a.write.failure = whyNotUnwatched(now, *a.change)
 		default:
 			a.write.showTitle, a.write.EpisodeRef = now.ShowTitle, now.EpisodeRef
 			a.write.ItemDetails = mirror.ItemDetails{ExternalIDs: now.ExternalIDs, LastPlayedAt: a.change.LastPlayedAt}

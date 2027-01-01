@@ -264,6 +264,18 @@ func identityOf(kind Kind, parts ...string) string {
 // IdentityNamesUser says whether the Identity of this kind of server differs between its users.
 func (k Kind) IdentityNamesUser() bool { return k != KindPlex }
 
+// IsSameServer compares two Identities of a kind, whichever users they name.
+func (k Kind) IsSameServer(a, b string) bool { return k.serverOf(a) == k.serverOf(b) }
+
+func (k Kind) serverOf(identity string) string {
+	if !k.IdentityNamesUser() {
+		return identity
+	}
+	// A kind and a server come before the user.
+	parts := strings.SplitN(identity, ":", 3)
+	return strings.Join(parts[:min(len(parts), 2)], ":")
+}
+
 // Open returns an UnknownKindError for a kind it can't read and a SignInError when the User has no usable sign-in for the Media Source. It doesn't contact the server.
 func (s *Service) Open(ctx context.Context, userID int64, src store.MediaSource) (OpenSource, error) {
 	c, ok := s.connectors[Kind(src.Kind)]
