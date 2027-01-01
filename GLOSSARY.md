@@ -131,3 +131,15 @@ _Avoid_: Full sync
 **Audit Record**:
 A permanent note of one change written, or attempted, on a Tracker: which User and Entry, whether a Scheduled Sync or a manual Sync made it, the Entry's state before and after, and whether it succeeded. A state before of "not on list" means the Entry was added. Kept so changes can be reviewed and later reverted.
 _Avoid_: History, log line
+
+**Backup**:
+A copy of one Media Source's watched state, or of one Tracker's list, as it was at one moment. A Media Source's covers every Library on it, not only Anime or Mirrored ones; a Tracker's covers everything saved on each Entry. It never holds this project's own settings, Mappings or records, nor any credentials.
+_Avoid_: Snapshot, export, archive
+
+**Restore**:
+Bringing a Media Source or Tracker back towards a Backup by writing chosen changes from a Restore Plan.
+_Avoid_: Import, rollback, revert
+
+**Restore Plan**:
+The changes that would bring a Media Source or Tracker back to a Backup, split into those that add history back and those that remove history gained since. The User approves which to write; removals are never chosen for them.
+_Avoid_: Sync Plan, Mirror Plan
