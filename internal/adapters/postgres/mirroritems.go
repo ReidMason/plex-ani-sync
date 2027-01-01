@@ -23,7 +23,7 @@ func (s *Store) ListMirrorItems(ctx context.Context, userID int64) ([]store.Mirr
 	out := make([]store.MirrorItem, len(rows))
 	for i, r := range rows {
 		out[i] = store.MirrorItem{MediaSourceID: r.MediaSourceID, ServerIdentity: r.ServerIdentity, MirrorItemState: store.MirrorItemState{
-			LibraryKey: r.LibraryKey, ItemID: r.ItemID, Watched: r.Watched, AddedAt: timePtr(r.AddedAt), ReadAt: r.ReadAt.Time,
+			LibraryKey: r.LibraryKey, ItemID: r.ItemID, Watched: r.Watched, CopiedFrom: r.CopiedFrom, AddedAt: timePtr(r.AddedAt), ReadAt: r.ReadAt.Time,
 			UnwatchedSince: timePtr(r.UnwatchedSince), WaitingEpisodes: r.WaitingEpisodes,
 		}}
 	}
@@ -44,6 +44,7 @@ func (s *Store) SaveMirrorItems(ctx context.Context, serverIdentity string, medi
 		params.LibraryKeys = append(params.LibraryKeys, i.LibraryKey)
 		params.ItemIds = append(params.ItemIds, i.ItemID)
 		params.Watched = append(params.Watched, i.Watched)
+		params.CopiedFrom = append(params.CopiedFrom, i.CopiedFrom)
 		params.AddedAt = append(params.AddedAt, tsOrNull(i.AddedAt))
 		params.ReadAt = append(params.ReadAt, ts(i.ReadAt))
 		params.UnwatchedSince = append(params.UnwatchedSince, tsOrNull(i.UnwatchedSince))

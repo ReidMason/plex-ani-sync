@@ -1,12 +1,12 @@
 -- name: ListMirrorItems :many
-SELECT mi.media_source_id, mi.library_key, mi.item_id, mi.server_identity, mi.watched, mi.added_at, mi.read_at, mi.unwatched_since, mi.waiting_episodes
+SELECT mi.media_source_id, mi.library_key, mi.item_id, mi.server_identity, mi.watched, mi.copied_from, mi.added_at, mi.read_at, mi.unwatched_since, mi.waiting_episodes
 FROM mirror_items mi
 JOIN media_sources ms ON ms.id = mi.media_source_id
 WHERE ms.user_id = $1;
 
 -- name: LockSourcesInMirror :many
 SELECT id FROM media_sources
-WHERE id = ANY(sqlc.arg(media_source_ids)::bigint[]) AND included_in_mirror
+WHERE id = ANY(sqlc.arg(media_source_ids)::bigint[]) AND mirror_direction <> 'off'
 ORDER BY id
 FOR SHARE;
 
@@ -14,16 +14,16 @@ FOR SHARE;
 SELECT 1 FROM mirror_libraries WHERE media_source_id = ANY(sqlc.arg(media_source_ids)::bigint[]) ORDER BY media_source_id, library_key FOR SHARE;
 
 -- name: UpsertMirrorItems :exec
-INSERT INTO mirror_items (media_source_id, library_key, item_id, server_identity, watched, added_at, read_at, unwatched_since, waiting_episodes)
-SELECT ml.media_source_id, ml.library_key, items.item_id, sqlc.arg(server_identity), items.watched, items.added_at, items.read_at, items.unwatched_since, items.waiting_episodes
+INSERT INTO mirror_items (media_source_id, library_key, item_id, server_identity, watched, copied_from, added_at, read_at, unwatched_since, waiting_episodes)
+SELECT ml.media_source_id, ml.library_key, items.item_id, sqlc.arg(server_identity), items.watched, items.copied_from, items.added_at, items.read_at, items.unwatched_since, items.waiting_episodes
 FROM (
-    SELECT unnest(sqlc.arg(library_keys)::text[]) AS library_key, unnest(sqlc.arg(item_ids)::text[]) AS item_id, unnest(sqlc.arg(watched)::boolean[]) AS watched,
+    SELECT unnest(sqlc.arg(library_keys)::text[]) AS library_key, unnest(sqlc.arg(item_ids)::text[]) AS item_id, unnest(sqlc.arg(watched)::boolean[]) AS watched, unnest(sqlc.arg(copied_from)::boolean[]) AS copied_from,
         unnest(sqlc.arg(added_at)::timestamptz[]) AS added_at, unnest(sqlc.arg(read_at)::timestamptz[]) AS read_at,
         unnest(sqlc.arg(unwatched_since)::timestamptz[]) AS unwatched_since, unnest(sqlc.arg(waiting_episodes)::jsonb[]) AS waiting_episodes
 ) items
 JOIN mirror_libraries ml ON ml.library_key = items.library_key AND ml.media_source_id = ANY(sqlc.arg(media_source_ids)::bigint[])
 ON CONFLICT (media_source_id, library_key, item_id) DO UPDATE
-SET server_identity = EXCLUDED.server_identity, watched = EXCLUDED.watched, added_at = EXCLUDED.added_at, read_at = EXCLUDED.read_at,
+SET server_identity = EXCLUDED.server_identity, watched = EXCLUDED.watched, copied_from = EXCLUDED.copied_from, added_at = EXCLUDED.added_at, read_at = EXCLUDED.read_at,
     unwatched_since = EXCLUDED.unwatched_since, waiting_episodes = EXCLUDED.waiting_episodes;
 
 -- name: DeleteMirrorItems :exec

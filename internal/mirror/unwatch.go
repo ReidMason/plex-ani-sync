@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	reasonUnwatchesSeveral    = "It holds several episodes, and Mirror can't copy unwatching those yet"
+	reasonUnwatchesSeveral    = "Its file holds several episodes, and Mirror can't mark those unwatched yet"
 	reasonSharedFileUnwatched = "It shares a file with an episode that was marked unwatched"
 	reasonUnwatchedUnread     = "It was marked unwatched on a server where it can't be read now"
 
@@ -45,9 +45,9 @@ type WaitingEpisode struct {
 	Files       []string          `json:"files,omitempty"`
 }
 
-// WaitingOn makes an Unavailable Source of what is remembered about a server, so that no Episode with an unwatch waiting there is marked as played.
+// WaitingOn makes an Unavailable Source of what is remembered about a server that can be copied from, so that no Episode with an unwatch waiting there is marked as played.
 func WaitingOn(server MediaSource, remembered map[string]Remembered) Source {
-	out := Source{MediaSource: server, Remembered: remembered, Unavailable: true}
+	out := Source{MediaSource: server, Remembered: remembered, Unavailable: true, CanCopyFrom: true}
 	for id, r := range remembered {
 		for _, w := range r.Waiting {
 			held := media.Copy{ItemID: id, Files: w.Files, ExternalIDs: w.ExternalIDs, AddedAt: r.AddedAt}
@@ -98,12 +98,14 @@ type unwatching struct {
 	holding          map[*heldEpisode]*item
 }
 
-// unwatched is an item that was seen Watched and no longer is, with what each Episode it holds is matched with on every server.
+// unwatched is an item that was seen Watched and no longer is.
 type unwatched struct {
 	*item
 	isNew  bool
 	seenAt time.Time
-	linked map[*heldEpisode][]*heldEpisode
+	// linked has what each Episode it holds is matched with on every server, and involved also what is in one file with any of those.
+	linked   map[*heldEpisode][]*heldEpisode
+	involved []*heldEpisode
 }
 
 func (p *pooledShow) settleUnwatches(pool []Source) {
@@ -121,7 +123,8 @@ func (p *pooledShow) settleUnwatches(pool []Source) {
 	for _, u := range found {
 		u.linked = map[*heldEpisode][]*heldEpisode{}
 		for _, e := range u.holds {
-			u.linked[e] = p.linkedTo(e)
+			u.linked[e] = reachedFrom(e, p.matchesOf)
+			u.involved = append(append(u.involved, e), reachedFrom(e, p.involvedWith)...)
 		}
 		outcome, reason := p.settle(pool, u)
 		if outcome == UnwatchWaiting {
@@ -140,7 +143,7 @@ func (p *pooledShow) findUnwatched(pool []Source) []unwatched {
 	var found []unwatched
 	for _, i := range p.items {
 		r, isKnown := pool[i.source].Remembered[i.id]
-		if i.played || !isKnown || r.SeenWatchedAt == nil {
+		if !pool[i.source].CanCopyFrom || i.played || !isKnown || r.SeenWatchedAt == nil {
 			continue
 		}
 		if !isSameAddedDate(i.addedAt, r.AddedAt) {
@@ -163,19 +166,37 @@ func whyNewStart(i *item) string {
 	return reasonAddedAgain
 }
 
-// linkedTo has every Episode that certainly is the same as e, also through others.
-func (p *pooledShow) linkedTo(e *heldEpisode) []*heldEpisode {
+// reachedFrom has every other Episode found from e, also through others.
+func reachedFrom(e *heldEpisode, next func(*heldEpisode) []*heldEpisode) []*heldEpisode {
 	seen := map[*heldEpisode]bool{e: true}
-	var linked []*heldEpisode
-	for next := []*heldEpisode{e}; len(next) > 0; next = next[1:] {
-		for _, c := range p.matcher.candidates(next[0]) {
-			if !seen[c] && p.matcher.isMatch(next[0], c) {
+	var out []*heldEpisode
+	for left := []*heldEpisode{e}; len(left) > 0; left = left[1:] {
+		for _, c := range next(left[0]) {
+			if !seen[c] {
 				seen[c] = true
-				linked, next = append(linked, c), append(next, c)
+				out, left = append(out, c), append(left, c)
 			}
 		}
 	}
-	return linked
+	return out
+}
+
+func (p *pooledShow) matchesOf(e *heldEpisode) []*heldEpisode {
+	return slices.DeleteFunc(p.matcher.candidates(e), func(c *heldEpisode) bool { return !p.matcher.isMatch(e, c) })
+}
+
+// involvedWith also has what other servers list for the same file, when that doesn't say which Episode is which.
+func (p *pooledShow) involvedWith(e *heldEpisode) []*heldEpisode {
+	out := p.matchesOf(e)
+	for _, l := range p.matcher.otherListings(e) {
+		out = append(out, l.holders...)
+	}
+	return out
+}
+
+// isComparedAsAWhole means marking the item says something about several Episodes.
+func (p *pooledShow) isComparedAsAWhole(i *item) bool {
+	return len(i.holds) > 1 || slices.ContainsFunc(i.holds, func(e *heldEpisode) bool { return len(p.matcher.otherListings(e)) > 0 })
 }
 
 func (p *pooledShow) settle(pool []Source, u unwatched) (UnwatchOutcome, string) {
@@ -203,8 +224,8 @@ func (p *pooledShow) isWatchedInAnotherCopy(u unwatched) bool {
 // isPlayedSince compares whole seconds, as that is all Plex gives.
 func (p *pooledShow) isPlayedSince(pool []Source, u unwatched) bool {
 	since := u.seenAt.Truncate(time.Second)
-	return u.anyLinked(func(c *heldEpisode) bool {
-		if !c.played {
+	return slices.ContainsFunc(u.involved, func(c *heldEpisode) bool {
+		if !c.counts {
 			return false
 		}
 		if c.lastPlayedAt == nil {
@@ -222,7 +243,7 @@ func (p *pooledShow) wasMarkedByUser(pool []Source, i *item) bool {
 
 func (p *pooledShow) isWatchedNowhereElse(pool []Source, u unwatched) bool {
 	isDoubtful := slices.ContainsFunc(u.holds, func(e *heldEpisode) bool { return p.matcher.judge(e).doubt != "" })
-	return !isDoubtful && !isAnyWatchedOnUnavailable(pool) && !u.anyLinked(func(c *heldEpisode) bool { return c.played })
+	return !isDoubtful && !isAnyWatchedOnUnavailable(pool) && !slices.ContainsFunc(u.involved, func(c *heldEpisode) bool { return c.played })
 }
 
 func isAnyWatchedOnUnavailable(pool []Source) bool {
@@ -239,14 +260,15 @@ func isAnyWatchedOnUnavailable(pool []Source) bool {
 	})
 }
 
-func (u unwatched) anyLinked(matches func(*heldEpisode) bool) bool {
-	return slices.ContainsFunc(u.holds, func(e *heldEpisode) bool { return slices.ContainsFunc(u.linked[e], matches) })
-}
-
 func (p *pooledShow) propose(pool []Source, waiting []unwatched) {
 	for _, u := range waiting {
 		if pool[u.source].Unavailable {
 			continue
+		}
+		for _, c := range u.involved {
+			if target := p.holding[c]; c.played && c.source != u.source && p.isComparedAsAWhole(target) {
+				p.skippedUnwatches[target] = reasonUnwatchesSeveral
+			}
 		}
 		for _, e := range u.holds {
 			isCertain := p.areAllOneEpisode(append([]*heldEpisode{e}, u.linked[e]...))
@@ -264,9 +286,9 @@ func (p *pooledShow) propose(pool []Source, waiting []unwatched) {
 
 func (p *pooledShow) proposeUnwatching(target *item, u unwatched, isCertain bool) {
 	switch {
-	case len(target.holds) > 1:
+	case p.isComparedAsAWhole(target):
 		p.skippedUnwatches[target] = reasonUnwatchesSeveral
-	case len(u.holds) > 1:
+	case p.isComparedAsAWhole(u.item):
 		p.skippedUnwatches[u.item] = reasonUnwatchesSeveral
 	case !isCertain:
 		p.skippedUnwatches[target] = reasonLinkedToAnother
@@ -289,13 +311,11 @@ func (p *pooledShow) hold(pool []Source, waiting []unwatched) {
 	isReadable := map[*item]bool{}
 	var episodes []*heldEpisode
 	for _, u := range waiting {
-		for _, e := range u.holds {
-			for _, c := range append([]*heldEpisode{e}, u.linked[e]...) {
-				i := p.holding[c]
-				episodes = append(episodes, c)
-				p.held[i] = true
-				isReadable[i] = isReadable[i] || !pool[u.source].Unavailable
-			}
+		for _, c := range u.involved {
+			i := p.holding[c]
+			episodes = append(episodes, c)
+			p.held[i] = true
+			isReadable[i] = isReadable[i] || !pool[u.source].Unavailable
 		}
 	}
 	for i := range p.held {
@@ -304,7 +324,7 @@ func (p *pooledShow) hold(pool []Source, waiting []unwatched) {
 		case !wouldBePlayed || pool[i.source].Unavailable || p.skippedUnwatches[i] != "":
 		case !isReadable[i]:
 			p.skippedUnwatches[i] = reasonUnwatchedUnread
-		case len(i.holds) > 1:
+		case p.isComparedAsAWhole(i):
 			p.skippedUnwatches[i] = reasonUnwatchesSeveral
 		}
 	}
@@ -366,7 +386,7 @@ func (p *pooledShow) reportNewStart(pool []Source, i *item, reason string) {
 }
 
 func (p *pooledShow) reportNothingRemembered(pool []Source, i *item) {
-	if _, isKnown := pool[i.source].Remembered[i.id]; !isKnown {
+	if _, isKnown := pool[i.source].Remembered[i.id]; !isKnown && pool[i.source].CanCopyFrom {
 		p.reportNewStart(pool, i, reasonNotSeenWatching)
 	}
 }

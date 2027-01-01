@@ -5,7 +5,7 @@ import { type ListedMediaSource, type Me, plexInUse, removeMediaSource } from "@
 import { JellyfinSignInAgain } from "@/components/JellyfinSignInAgain";
 import { LibraryPicker } from "@/components/LibraryPicker";
 import { MediaSourceHeading, kindNames } from "@/components/MediaSourceKind";
-import { MirrorSwitch } from "@/components/MirrorSwitch";
+import { MirrorChoice } from "@/components/MirrorChoice";
 import { ReSignInBanner } from "@/components/ReSignInBanner";
 import { refreshAll } from "@/refresh";
 import { Alert, Badge, Button, Card, CardContent, ConfirmDialog, DialogTrigger, EmptyState, PageHeader } from "@reidmason/ui";
@@ -66,7 +66,7 @@ function ServerCard({ source, removing, onRemove }: { source: ListedMediaSource;
           ) : (
             <LibraryPicker mediaSourceId={source.id} />
           )}
-          <MirrorSwitch source={source} />
+          <MirrorChoice source={source} />
           <div className="mt-auto flex items-center justify-between gap-3 border-t pt-4">
             {source.needsSignIn ? (
               <Badge variant="warning">Needs sign-in</Badge>

@@ -171,8 +171,7 @@ func TestSigningInAgainKeepsTheUsersChoicesAndReadsAsTheNewUser(t *testing.T) {
 			t.Parallel()
 			p, b, srv, src := watchedByTwoUsers(t)
 			linkedToList(p, b)
-			b.setIncludedInMirror(src.ID, true)
-			src.IncludedInMirror = true
+			b.setMirrorDirection(src.ID, bothWays)
 			asAlice := b.watchedEpisodes()
 			srv.RevokeTokens()
 			b.syncNow()
@@ -187,6 +186,9 @@ func TestSigningInAgainKeepsTheUsersChoicesAndReadsAsTheNewUser(t *testing.T) {
 			}
 			if list := b.mediaSources(); len(list) != 1 || list[0] != src {
 				t.Errorf("list %+v", list)
+			}
+			if got := b.mirrorDirections(); got[src.ID] != bothWays {
+				t.Errorf("mirror directions %v, want the choice kept", got)
 			}
 			if _, libraries := b.libraries(src.ID); len(libraries) != 1 || !libraries[0].Selected {
 				t.Errorf("libraries %+v, want the choice kept", libraries)

@@ -72,10 +72,40 @@ type TMDBLink struct {
 }
 
 type MediaSource struct {
-	ID               int64
-	URL              string
-	Kind             string
-	IncludedInMirror bool
+	ID              int64
+	URL             string
+	Kind            string
+	MirrorDirection MirrorDirection
+}
+
+// MirrorDirection is which way watches go between a Media Source and the others in a Mirror.
+type MirrorDirection string
+
+const (
+	MirrorOff      MirrorDirection = "off"
+	MirrorBothWays MirrorDirection = "both_ways"
+	MirrorCopyFrom MirrorDirection = "copy_from"
+	MirrorCopyTo   MirrorDirection = "copy_to"
+)
+
+func (d MirrorDirection) IsKnown() bool { return d == MirrorOff || d.CanCopyFrom() || d.CanCopyTo() }
+
+func (d MirrorDirection) CanCopyFrom() bool { return d == MirrorBothWays || d == MirrorCopyFrom }
+
+func (d MirrorDirection) CanCopyTo() bool { return d == MirrorBothWays || d == MirrorCopyTo }
+
+// With allows whatever either does.
+func (d MirrorDirection) With(other MirrorDirection) MirrorDirection {
+	canCopyFrom, canCopyTo := d.CanCopyFrom() || other.CanCopyFrom(), d.CanCopyTo() || other.CanCopyTo()
+	switch {
+	case canCopyFrom && canCopyTo:
+		return MirrorBothWays
+	case canCopyFrom:
+		return MirrorCopyFrom
+	case canCopyTo:
+		return MirrorCopyTo
+	}
+	return MirrorOff
 }
 
 type JellyfinSignIn struct {
@@ -178,6 +208,8 @@ type MirrorItemState struct {
 	LibraryKey string
 	ItemID     string
 	Watched    bool
+	// CopiedFrom means its server could be copied from then, without which a later unwatch says nothing.
+	CopiedFrom bool
 	// AddedAt is nil when the server gave none.
 	AddedAt *time.Time
 	ReadAt  time.Time
@@ -263,6 +295,7 @@ type FalsePlay struct {
 	MediaSourceIdentity string
 	ItemID              string
 	Episode             MirroredEpisode
+	EpisodeTitle        string
 	AttemptedAt         time.Time
 	ShownPlayedAt       *time.Time
 	RealPlayedAt        *time.Time
@@ -362,7 +395,7 @@ type Store interface {
 	// InsertMediaSource returns ErrNotFound when the user already has a source with that URL.
 	InsertMediaSource(ctx context.Context, userID int64, url, kind string) (MediaSource, error)
 	ListMediaSources(ctx context.Context, userID int64) ([]MediaSource, error)
-	SetIncludedInMirror(ctx context.Context, id, userID int64, included bool) (updated bool, err error)
+	SetMirrorDirection(ctx context.Context, id, userID int64, direction MirrorDirection) (updated bool, err error)
 	DeleteMediaSource(ctx context.Context, id, userID int64) (deleted bool, err error)
 	MediaSource(ctx context.Context, id, userID int64) (MediaSource, error)
 	// LockMediaSource is MediaSource that also makes other callers of it wait until the transaction ends.

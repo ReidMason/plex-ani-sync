@@ -23,8 +23,11 @@ export interface MediaSourceStatus extends MediaSource {
   needsSignIn: boolean;
 }
 
+/** Which way watches go between a server and the others in Mirror. */
+export type MirrorDirection = "off" | "both_ways" | "copy_from" | "copy_to";
+
 export interface ListedMediaSource extends MediaSourceStatus {
-  includedInMirror: boolean;
+  mirrorDirection: MirrorDirection;
 }
 
 export interface Library {
@@ -342,10 +345,10 @@ export async function setMirrorLibraries(mediaSourceId: number, keys: string[]):
   });
 }
 
-export async function setIncludedInMirror(mediaSourceId: number, included: boolean): Promise<void> {
+export async function setMirrorDirection(mediaSourceId: number, direction: MirrorDirection): Promise<void> {
   await request(`/api/media-sources/${mediaSourceId}/mirror`, {
     method: "PUT",
-    body: { included },
+    body: { direction },
     failure: "Saving the Mirror choice failed",
   });
 }
@@ -477,7 +480,7 @@ export interface MirrorLeft {
 export interface MirrorServers {
   unavailableMediaSources: MediaSourceStatus[];
   mediaSourcesWithoutLibraries?: MediaSource[];
-  /** Left out because another included media source reaches the same server and account. */
+  /** Left out because another media source in Mirror reaches the same server and account. */
   sameServers?: (MediaSource & { sameAs: MediaSource })[];
 }
 
@@ -540,9 +543,11 @@ export function useActiveMirror() {
 }
 
 const mirrorErrors: Record<string, string> = {
-  mirror_pool_too_small: "Include at least two media sources in Mirror first",
-  mirror_same_server: "The included media sources are all the same server and account, so they count as one. Include another server",
-  too_few_reachable: "Fewer than two included servers could be read, so nothing could be compared",
+  mirror_all_off: "Mirror is off for every media source, so there is no server to copy from or to",
+  mirror_nothing_to_copy_from: "There is no server to copy from. Set one to Both ways or Copy from only",
+  mirror_nothing_to_copy_to: "There is no different server to copy to. Set another one to Both ways or Copy to only",
+  mirror_same_server: "There is no different server to copy to. The media sources in Mirror are all the same server and account, so they count as one",
+  too_few_reachable: "The servers Mirror needs to copy from or to could not be read",
   sync_in_progress: runInProgress,
   interrupted: "It was cut short because the app was stopping",
   internal_error: "Something went wrong. The app's log says what",

@@ -73,15 +73,15 @@ func New(o Options) *Service {
 }
 
 type MediaSource struct {
-	ID               int64  `json:"id"`
-	URL              string `json:"url"`
-	Kind             Kind   `json:"kind"`
-	NeedsSignIn      bool   `json:"needsSignIn"`
-	IncludedInMirror bool   `json:"includedInMirror"`
+	ID              int64                 `json:"id"`
+	URL             string                `json:"url"`
+	Kind            Kind                  `json:"kind"`
+	NeedsSignIn     bool                  `json:"needsSignIn"`
+	MirrorDirection store.MirrorDirection `json:"mirrorDirection"`
 }
 
 func mediaSourceOf(row store.MediaSource) MediaSource {
-	return MediaSource{ID: row.ID, URL: row.URL, Kind: Kind(row.Kind), IncludedInMirror: row.IncludedInMirror}
+	return MediaSource{ID: row.ID, URL: row.URL, Kind: Kind(row.Kind), MirrorDirection: row.MirrorDirection}
 }
 
 func (s *Service) List(ctx context.Context, userID int64) ([]MediaSource, error) {
@@ -102,11 +102,12 @@ func (s *Service) List(ctx context.Context, userID int64) ([]MediaSource, error)
 	return out, nil
 }
 
-// SetIncludedInMirror reports false when the Media Source is not the user's. Leaving one out forgets what Mirror remembers about it.
-func (s *Service) SetIncludedInMirror(ctx context.Context, userID, sourceID int64, included bool) (updated bool, err error) {
+// SetMirrorDirection reports false when the Media Source is not the user's. It keeps the mirrored Libraries, but forgets what Mirror last saw on one that can't be
+// copied from, as an unwatch there isn't meant for the others.
+func (s *Service) SetMirrorDirection(ctx context.Context, userID, sourceID int64, direction store.MirrorDirection) (updated bool, err error) {
 	err = s.db.InTx(ctx, func(tx store.Store) error {
-		updated, err = tx.SetIncludedInMirror(ctx, sourceID, userID, included)
-		if err != nil || !updated || included {
+		updated, err = tx.SetMirrorDirection(ctx, sourceID, userID, direction)
+		if err != nil || !updated || direction.CanCopyFrom() {
 			return err
 		}
 		return tx.ForgetMirrorItemsOf(ctx, sourceID)

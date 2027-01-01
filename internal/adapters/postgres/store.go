@@ -275,7 +275,7 @@ func (s *Store) PlexAccountToken(ctx context.Context, userID int64) ([]byte, err
 }
 
 func mediaSourceOf(r dbgen.GetMediaSourceRow) store.MediaSource {
-	return store.MediaSource{ID: r.ID, URL: r.Url, Kind: r.Kind, IncludedInMirror: r.IncludedInMirror}
+	return store.MediaSource{ID: r.ID, URL: r.Url, Kind: r.Kind, MirrorDirection: store.MirrorDirection(r.MirrorDirection)}
 }
 
 func (s *Store) InsertMediaSource(ctx context.Context, userID int64, url, kind string) (store.MediaSource, error) {
@@ -295,8 +295,8 @@ func (s *Store) ListMediaSources(ctx context.Context, userID int64) ([]store.Med
 	return out, nil
 }
 
-func (s *Store) SetIncludedInMirror(ctx context.Context, id, userID int64, included bool) (bool, error) {
-	n, err := s.q.SetIncludedInMirror(ctx, dbgen.SetIncludedInMirrorParams{ID: id, UserID: userID, IncludedInMirror: included})
+func (s *Store) SetMirrorDirection(ctx context.Context, id, userID int64, direction store.MirrorDirection) (bool, error) {
+	n, err := s.q.SetMirrorDirection(ctx, dbgen.SetMirrorDirectionParams{ID: id, UserID: userID, MirrorDirection: string(direction)})
 	return n > 0, err
 }
 
@@ -525,7 +525,7 @@ func (s *Store) ListFalsePlays(ctx context.Context, userID int64) ([]store.False
 				ShowTVDBID: r.ShowTvdbID, Season: int(r.Season), Number: intPtr(r.EpisodeNumber), LastNumber: intPtr(r.LastEpisodeNumber),
 				TVDBID: r.EpisodeTvdbID, TMDBID: r.EpisodeTmdbID, IMDBID: r.EpisodeImdbID,
 			},
-			ShownPlayedAt: timePtr(r.ShownPlayedAt), RealPlayedAt: timePtr(r.RealPlayedAt), UnwatchedAt: timePtr(r.UnwatchedAt),
+			EpisodeTitle: r.EpisodeTitle, ShownPlayedAt: timePtr(r.ShownPlayedAt), RealPlayedAt: timePtr(r.RealPlayedAt), UnwatchedAt: timePtr(r.UnwatchedAt),
 		}
 	}
 	return out, nil

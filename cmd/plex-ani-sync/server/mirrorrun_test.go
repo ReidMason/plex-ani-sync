@@ -200,9 +200,9 @@ func TestTheLastRunIsKeptWithWhatWasLeftUntilTheNextOneReplacesIt(t *testing.T) 
 func TestMirrorNowIsRefusedLikeAPlanAndKeepsWhy(t *testing.T) {
 	t.Parallel()
 	for failure, prepare := range map[string]func(t *testing.T) *browser{
-		"mirror_pool_too_small": func(t *testing.T) *browser {
+		"mirror_nothing_to_copy_to": func(t *testing.T) *browser {
 			_, b, _, _ := frierenToMirror(t)
-			b.setIncludedInMirror(b.mediaSources()[0].ID, false)
+			b.setMirrorDirection(b.mediaSources()[0].ID, mirrorOff)
 			return b
 		},
 		"mirror_same_server": func(t *testing.T) *browser {
@@ -267,7 +267,7 @@ func TestEveryCopyAndAFileHoldingSeveralEpisodesAreEachMarkedOnce(t *testing.T) 
 func TestAServerTakenOutOfMirrorWhileItIsReadIsNotChanged(t *testing.T) {
 	t.Parallel()
 	for name, leave := range map[string]func(b *browser, target mediaSource){
-		"switched off":         func(b *browser, target mediaSource) { b.setIncludedInMirror(target.ID, false) },
+		"switched off":         func(b *browser, target mediaSource) { b.setMirrorDirection(target.ID, mirrorOff) },
 		"mirrors no library":   func(b *browser, target mediaSource) { b.selectMirrorLibraries(target.ID, nil) },
 		"removed from the app": func(b *browser, target mediaSource) { b.removeMediaSource(target.ID) },
 	} {
@@ -649,7 +649,7 @@ func TestAnotherUserCannotStartARunOrSeeItsResult(t *testing.T) {
 	if bobs != http.StatusConflict {
 		t.Errorf("bob mirroring: status %d", bobs)
 	}
-	if last := bob.lastMirrorRun(); last == nil || last.Failure != "mirror_pool_too_small" || last.Marked != 0 {
+	if last := bob.lastMirrorRun(); last == nil || last.Failure != "mirror_all_off" || last.Marked != 0 {
 		t.Errorf("bob sees %+v, want only their own", last)
 	}
 	signedOut, _ := p.browser().mirrorNow()

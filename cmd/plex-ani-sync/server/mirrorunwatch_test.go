@@ -22,23 +22,12 @@ func (p mirrorPlan) assertToUnwatch(t *testing.T, sourceURL string, want ...stri
 	}
 }
 
-func (b *browser) sourceAt(url string) mediaSource {
-	b.t.Helper()
-	for _, src := range b.mediaSources() {
-		if src.URL == url {
-			return src
-		}
-	}
-	b.t.Fatalf("no media source at %s", url)
-	return mediaSource{}
-}
-
 // startAgainInMirror leaves a Media Source out and includes it again.
 func (b *browser) startAgainInMirror(url string) {
 	b.t.Helper()
 	id := b.sourceAt(url).ID
-	b.setIncludedInMirror(id, false)
-	b.setIncludedInMirror(id, true)
+	b.setMirrorDirection(id, mirrorOff)
+	b.setMirrorDirection(id, bothWays)
 }
 
 // mirroredToJellyfin has Episodes 1 to 3 played on Plex and mirrored to Jellyfin a day ago.
@@ -343,7 +332,7 @@ func TestAnItemHoldingSeveralEpisodesIsSkippedWhenOneWasUnwatched(t *testing.T) 
 
 	plan.assertToUnwatch(t, jellyfin.URL)
 	plan.assertProposed(t, plex.URL)
-	plan.assertSkipped(t, "Frieren 1x1-2 on "+jellyfin.URL+": It holds several episodes, and Mirror can't copy unwatching those yet")
+	plan.assertSkipped(t, "Frieren 1x1-2 on "+jellyfin.URL+": Its file holds several episodes, and Mirror can't mark those unwatched yet")
 }
 
 func TestUnwatchesAreCountedInTheLogAndListedAtDebugLevel(t *testing.T) {
@@ -440,14 +429,39 @@ func TestAServerTakenOutOfMirrorWhileItIsReadIsNotRemembered(t *testing.T) {
 	defer release()
 	done := b.mirrorInBackground()
 	<-arrived
-	b.setIncludedInMirror(b.sourceAt(plex.URL).ID, false)
+	b.setMirrorDirection(b.sourceAt(plex.URL).ID, mirrorOff)
 	release()
 	<-done
 	plex.Unwatch(plexItem(0))
-	b.setIncludedInMirror(b.sourceAt(plex.URL).ID, true)
+	b.setMirrorDirection(b.sourceAt(plex.URL).ID, bothWays)
 
 	plan := b.mustMakeMirrorPlan()
 
 	plan.assertToUnwatch(t, jellyfin.URL)
 	plan.assertProposed(t, plex.URL, "Frieren 1x1")
+}
+
+func TestAnUnwatchFromWhileAServerCouldNotBeCopiedFromIsNeverProposed(t *testing.T) {
+	t.Parallel()
+	for name, mirrorMeanwhile := range map[string]func(*browser){
+		"without a run meanwhile": func(*browser) {},
+		"with a run meanwhile":    func(b *browser) { b.mustMirror() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, b, plex, jellyfin := mirroredToJellyfin(t)
+			b.setMirrorDirection(b.sourceAt(jellyfin.URL).ID, copyTo)
+			mirrorMeanwhile(b)
+			jellyfin.Unwatch(jellyfinItem(0), "alice")
+
+			whileCopiedTo := b.mustMakeMirrorPlan()
+			b.setMirrorDirection(b.sourceAt(jellyfin.URL).ID, bothWays)
+			after := b.mustMakeMirrorPlan()
+
+			for _, plan := range []mirrorPlan{whileCopiedTo, after} {
+				plan.assertToUnwatch(t, plex.URL)
+				plan.assertProposed(t, jellyfin.URL, "Frieren 1x1")
+			}
+		})
+	}
 }

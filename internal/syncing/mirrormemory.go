@@ -20,6 +20,8 @@ type mirrorMemory struct {
 type rememberedServer struct {
 	identity string
 	source   store.MediaSource
+	// direction is only for one that couldn't be read.
+	direction store.MirrorDirection
 	// sourceIDs are the Media Sources that reach it.
 	sourceIDs []int64
 	// items has the latest row of each item, and rows has all of them.
@@ -86,6 +88,7 @@ func recallFrom(rows []store.MirrorItem, pool mirrorPoolRead) mirrorMemory {
 			n = len(unread)
 			unread = append(unread, rememberedServer{identity: row.ServerIdentity, source: source, items: map[string]store.MirrorItem{}})
 		}
+		unread[n].direction = unread[n].direction.With(source.MirrorDirection)
 		unread[n].add(row)
 	}
 	memory.servers = append(memory.servers, unread...)
@@ -126,14 +129,16 @@ func (m mirrorMemory) addTo(sources []mirror.Source) ([]mirror.Source, error) {
 			out[i].Remembered = remembered
 			continue
 		}
-		out = append(out, mirror.WaitingOn(mirror.MediaSource(toMediaSourceJSON(server.source)), remembered))
+		waiting := mirror.WaitingOn(mirror.MediaSource(toMediaSourceJSON(server.source)), remembered)
+		waiting.CanCopyFrom = server.direction.CanCopyFrom()
+		out = append(out, waiting)
 	}
 	return out, nil
 }
 
 func rememberedOf(i store.MirrorItem) (mirror.Remembered, error) {
 	out := mirror.Remembered{Watched: i.Watched, AddedAt: i.AddedAt, SeenWatchedAt: i.UnwatchedSince}
-	if i.Watched {
+	if i.Watched && i.CopiedFrom {
 		out.SeenWatchedAt = &i.ReadAt
 	}
 	if len(i.WaitingEpisodes) == 0 {
@@ -202,7 +207,7 @@ func statesRead(read sourceRead, marked map[sourceItem]bool, unwatches map[sourc
 					}
 					seen[at] = true
 					item := sourceItem{read.source.ID, c.ItemID}
-					state := store.MirrorItemState{LibraryKey: show.LibraryKey, ItemID: c.ItemID, Watched: c.Watched || marked[item], AddedAt: c.AddedAt, ReadAt: read.readAt}
+					state := store.MirrorItemState{LibraryKey: show.LibraryKey, ItemID: c.ItemID, Watched: c.Watched || marked[item], CopiedFrom: read.direction.CanCopyFrom(), AddedAt: c.AddedAt, ReadAt: read.readAt}
 					if u, isUnwatched := unwatches[item]; isUnwatched && !state.Watched && u.Outcome == mirror.UnwatchWaiting {
 						episodes, err := json.Marshal(u.Episodes)
 						if err != nil {

@@ -66,10 +66,12 @@ func TestTheReportSaysWhyAFileDidNotHelpOnEachOtherServer(t *testing.T) {
 		[]media.Season{episode("c", "0x1", watched)},
 		[]media.Season{episode("d1", "0x1", watched, f), episode("d2", "0x2", unwatched, otherF)},
 	))
-	several := mirror.NewPlan(pool(
-		[]media.Season{episode("a", "0x1", unwatched, f)},
-		[]media.Season{episode("e", "0x1", watched, f), episode("e", "0x2", watched, f)},
-	))
+	servers := pool(
+		[]media.Season{episode("a", "0x1", unwatched, f), episode("a2", "0x2", unwatched, f)},
+		[]media.Season{episode("e", "0x1", watched, f, g)},
+	)
+	servers[0].ListsFilesWhole = true
+	several := mirror.NewPlan(servers)
 
 	skipped := append(plan.Report.Skipped, several.Report.Skipped...)
 

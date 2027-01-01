@@ -40,7 +40,7 @@ func (q *Queries) DeleteMirrorItemsOfMediaSource(ctx context.Context, mediaSourc
 }
 
 const listMirrorItems = `-- name: ListMirrorItems :many
-SELECT mi.media_source_id, mi.library_key, mi.item_id, mi.server_identity, mi.watched, mi.added_at, mi.read_at, mi.unwatched_since, mi.waiting_episodes
+SELECT mi.media_source_id, mi.library_key, mi.item_id, mi.server_identity, mi.watched, mi.copied_from, mi.added_at, mi.read_at, mi.unwatched_since, mi.waiting_episodes
 FROM mirror_items mi
 JOIN media_sources ms ON ms.id = mi.media_source_id
 WHERE ms.user_id = $1
@@ -61,6 +61,7 @@ func (q *Queries) ListMirrorItems(ctx context.Context, userID int64) ([]MirrorIt
 			&i.ItemID,
 			&i.ServerIdentity,
 			&i.Watched,
+			&i.CopiedFrom,
 			&i.AddedAt,
 			&i.ReadAt,
 			&i.UnwatchedSince,
@@ -87,7 +88,7 @@ func (q *Queries) LockMirrorLibraries(ctx context.Context, mediaSourceIds []int6
 
 const lockSourcesInMirror = `-- name: LockSourcesInMirror :many
 SELECT id FROM media_sources
-WHERE id = ANY($1::bigint[]) AND included_in_mirror
+WHERE id = ANY($1::bigint[]) AND mirror_direction <> 'off'
 ORDER BY id
 FOR SHARE
 `
@@ -113,16 +114,16 @@ func (q *Queries) LockSourcesInMirror(ctx context.Context, mediaSourceIds []int6
 }
 
 const upsertMirrorItems = `-- name: UpsertMirrorItems :exec
-INSERT INTO mirror_items (media_source_id, library_key, item_id, server_identity, watched, added_at, read_at, unwatched_since, waiting_episodes)
-SELECT ml.media_source_id, ml.library_key, items.item_id, $1, items.watched, items.added_at, items.read_at, items.unwatched_since, items.waiting_episodes
+INSERT INTO mirror_items (media_source_id, library_key, item_id, server_identity, watched, copied_from, added_at, read_at, unwatched_since, waiting_episodes)
+SELECT ml.media_source_id, ml.library_key, items.item_id, $1, items.watched, items.copied_from, items.added_at, items.read_at, items.unwatched_since, items.waiting_episodes
 FROM (
-    SELECT unnest($2::text[]) AS library_key, unnest($3::text[]) AS item_id, unnest($4::boolean[]) AS watched,
-        unnest($5::timestamptz[]) AS added_at, unnest($6::timestamptz[]) AS read_at,
-        unnest($7::timestamptz[]) AS unwatched_since, unnest($8::jsonb[]) AS waiting_episodes
+    SELECT unnest($2::text[]) AS library_key, unnest($3::text[]) AS item_id, unnest($4::boolean[]) AS watched, unnest($5::boolean[]) AS copied_from,
+        unnest($6::timestamptz[]) AS added_at, unnest($7::timestamptz[]) AS read_at,
+        unnest($8::timestamptz[]) AS unwatched_since, unnest($9::jsonb[]) AS waiting_episodes
 ) items
-JOIN mirror_libraries ml ON ml.library_key = items.library_key AND ml.media_source_id = ANY($9::bigint[])
+JOIN mirror_libraries ml ON ml.library_key = items.library_key AND ml.media_source_id = ANY($10::bigint[])
 ON CONFLICT (media_source_id, library_key, item_id) DO UPDATE
-SET server_identity = EXCLUDED.server_identity, watched = EXCLUDED.watched, added_at = EXCLUDED.added_at, read_at = EXCLUDED.read_at,
+SET server_identity = EXCLUDED.server_identity, watched = EXCLUDED.watched, copied_from = EXCLUDED.copied_from, added_at = EXCLUDED.added_at, read_at = EXCLUDED.read_at,
     unwatched_since = EXCLUDED.unwatched_since, waiting_episodes = EXCLUDED.waiting_episodes
 `
 
@@ -131,6 +132,7 @@ type UpsertMirrorItemsParams struct {
 	LibraryKeys     []string
 	ItemIds         []string
 	Watched         []bool
+	CopiedFrom      []bool
 	AddedAt         []pgtype.Timestamptz
 	ReadAt          []pgtype.Timestamptz
 	UnwatchedSince  []pgtype.Timestamptz
@@ -144,6 +146,7 @@ func (q *Queries) UpsertMirrorItems(ctx context.Context, arg UpsertMirrorItemsPa
 		arg.LibraryKeys,
 		arg.ItemIds,
 		arg.Watched,
+		arg.CopiedFrom,
 		arg.AddedAt,
 		arg.ReadAt,
 		arg.UnwatchedSince,

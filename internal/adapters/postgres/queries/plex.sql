@@ -17,22 +17,22 @@ SELECT token_encrypted FROM plex_accounts WHERE user_id = $1;
 -- name: InsertMediaSource :one
 INSERT INTO media_sources (user_id, url, kind) VALUES ($1, $2, $3)
 ON CONFLICT (user_id, url) DO NOTHING
-RETURNING id, url, kind, included_in_mirror;
+RETURNING id, url, kind, mirror_direction;
 
 -- name: ListMediaSources :many
-SELECT id, url, kind, included_in_mirror FROM media_sources WHERE user_id = $1 ORDER BY id;
+SELECT id, url, kind, mirror_direction FROM media_sources WHERE user_id = $1 ORDER BY id;
 
--- name: SetIncludedInMirror :execrows
-UPDATE media_sources SET included_in_mirror = $3 WHERE id = $1 AND user_id = $2;
+-- name: SetMirrorDirection :execrows
+UPDATE media_sources SET mirror_direction = $3 WHERE id = $1 AND user_id = $2;
 
 -- name: DeleteMediaSource :execrows
 DELETE FROM media_sources WHERE id = $1 AND user_id = $2;
 
 -- name: GetMediaSource :one
-SELECT id, url, kind, included_in_mirror FROM media_sources WHERE id = $1 AND user_id = $2;
+SELECT id, url, kind, mirror_direction FROM media_sources WHERE id = $1 AND user_id = $2;
 
 -- name: LockMediaSource :one
-SELECT id, url, kind, included_in_mirror FROM media_sources WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE;
+SELECT id, url, kind, mirror_direction FROM media_sources WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE;
 
 -- name: ListSelectedLibraries :many
 SELECT library_key, title FROM anime_libraries WHERE media_source_id = $1 ORDER BY title, library_key;

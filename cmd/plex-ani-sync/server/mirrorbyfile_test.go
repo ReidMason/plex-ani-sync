@@ -200,19 +200,21 @@ func TestPathsStayOutOfMirrorPlansRecordsAndLogsWhichSayHowEpisodesWereMatched(t
 	}, opt)
 
 	answers := b.rawMirrorPlans()
-	b.mustMirror().assertCounts(t, 4, 0, 0)
+	b.mustMirror().assertCounts(t, 3, 0, 0)
 
 	out := logs.String()
 	special := `reason="No ID in common with another server. Specials are only matched by ID"`
 	for _, want := range []string{
-		` mirror_kind=mirror by_file=2 by_id=1 by_number=1 only_by_file=2 skipped=4 shows_without_tvdb_id=0`,
+		` mirror_kind=mirror by_file=2 by_id=1 by_number=0 only_by_file=2 skipped=5 shows_without_tvdb_id=0`,
 		` mirror_kind=mirror ` + special + ` episodes=4`,
+		`season=1 number=3 media_source_id=2 reason="No ID in common with another server, and the servers number this show differently" file.media_source_1="no such file on the other server"`,
 		`show=Frieren tvdb_id=77 season=0 number=4 media_source_id=2 without_file="no ID in common and no number to match by"`,
 		`show=Frieren tvdb_id=77 season=2 number=1 media_source_id=2 without_file="the IDs disagree"`,
 		`season=0 number=7 media_source_id=2 ` + special + ` file.media_source_1="no such file on the other server"`,
 		`season=0 number=8 media_source_id=2 ` + special + ` file.media_source_1="no path returned"`,
 		`season=0 number=9 media_source_id=2 ` + special + ` file.media_source_1="no folder in its path"`,
 		`season=0 number=10 media_source_id=2 ` + special + ` file.media_source_1="more than one fits"`,
+		` mirror_kind=mirror show=Frieren tvdb_id=77 between=1,2 alike=false files_alike=0 ids_alike=1 files_different=2 ids_different=0`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("log missing %q:\n%s", want, out)
@@ -262,7 +264,7 @@ func TestABackupIsRestoredByFileToAServerThatNumbersTheShowDifferently(t *testin
 		}
 	}
 	out := logs.String()
-	for _, want := range []string{"plan=restore media_source_id=2 by_file=2 by_id=0 by_number=0 only_by_file=2 skipped=1", `file.other="no such file on the other server"`} {
+	for _, want := range []string{"plan=restore media_source_id=2 by_file=2 by_id=0 by_number=0 only_by_file=2 skipped=1", "tvdb_id=77 alike=false files_alike=0 ids_alike=0 files_different=2 ids_different=0", `file.other="no such file on the other server"`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("log missing %q:\n%s", want, out)
 		}

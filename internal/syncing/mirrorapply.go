@@ -1,6 +1,7 @@
 package syncing
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"sync"
@@ -14,6 +15,8 @@ const (
 	failureUnreadable    = "Not tried, because this server could not be read"
 	failureStopped       = "Not tried, because the server stopped answering"
 	failureLeftMirror    = "Not tried, because this server is no longer included in Mirror"
+	failureNotCopiedTo   = "Not tried, because Mirror can no longer copy to this server"
+	failureNotChecked    = "Not tried, because the Mirror choice for this server could not be checked"
 	failureSignIn        = "The server rejected its sign-in. Sign in to it again"
 	failureNoAccess      = "The server refused to mark it"
 	failureItemGone      = "The server no longer has it"
@@ -68,8 +71,15 @@ func changesOf(plan mirror.Plan, as mirror.MarkAs) []*mirrorChange {
 
 // applyMirror makes each change on its own, leaving its outcome in its copies.
 func (sy *syncer) applyMirror(ctx context.Context, userID int64, pool mirrorPoolRead, changes []*mirrorChange) error {
-	// Reading whole Libraries can take minutes, and the User may have changed their mind since.
-	included, err := sy.mirrorPool(ctx, userID)
+	if len(changes) == 0 {
+		return nil
+	}
+	// Reading whole Libraries can take minutes, and the User may have changed their mind or signed in as someone else since.
+	current, err := sy.mirrorPool(ctx, userID)
+	if err != nil {
+		return err
+	}
+	identified, unidentified, err := sy.identifyServers(ctx, userID, current)
 	if err != nil {
 		return err
 	}
@@ -81,21 +91,72 @@ func (sy *syncer) applyMirror(ctx context.Context, userID int64, pool mirrorPool
 				copies = append(copies, c.copies...)
 			}
 		}
-		isIncluded := slices.ContainsFunc(included, func(s selection) bool { return s.source.ID == read.source.ID && len(s.keys) > 0 })
-		switch {
-		case len(copies) == 0:
-		case !isIncluded:
-			failAll(copies, failureLeftMirror)
-		default:
-			servers.Go(func() {
-				// Opening it again could mark them for someone else, if the User has signed in to it as another person since.
-				defer sy.dropCachedShows(context.WithoutCancel(ctx), read.selection, read.opened.SignInID())
-				sy.newServerWrites(userID, read.source, read.identity, read.opened, store.WrittenByMirror).writeAll(ctx, copies)
-			})
+		if len(copies) == 0 {
+			continue
 		}
+		server, failure := findAgain(read, identified, unidentified)
+		if failure = cmp.Or(failure, whyNotCopiedTo(read.source.ID, server)); failure != "" {
+			failAll(copies, failure)
+			continue
+		}
+		servers.Go(func() {
+			// Opening it again could mark them for someone else, if the User has signed in to it as another person since.
+			defer sy.dropCachedShows(context.WithoutCancel(ctx), read.selection, read.opened.SignInID())
+			writes := sy.newServerWrites(userID, read.source, read.identity, read.opened, store.WrittenByMirror)
+			writes.whyNotAllowed = func(ctx context.Context) string { return sy.whyNoLongerCopiedTo(ctx, userID, read.source.ID, server) }
+			writes.writeAll(ctx, copies)
+		})
 	}
 	servers.Wait()
 	return nil
+}
+
+// findAgain returns the server that was read as it is set up now, or why it can't be told.
+func findAgain(read sourceRead, identified []selection, unidentified []unavailableSource) (server selection, failure string) {
+	for _, u := range unidentified {
+		switch {
+		case u.source.ID != read.source.ID:
+		case u.needsSignIn:
+			return selection{}, failureSignIn
+		default:
+			return selection{}, failureUnreadable
+		}
+	}
+	if at := slices.IndexFunc(identified, func(s selection) bool { return s.identity == read.identity }); at >= 0 {
+		server = identified[at]
+	}
+	return server, ""
+}
+
+// whyNotCopiedTo is empty when the server can be changed through the Media Source.
+func whyNotCopiedTo(sourceID int64, server selection) string {
+	switch {
+	case !server.isReachedBy(sourceID) || len(server.keys) == 0:
+		return failureLeftMirror
+	case !server.direction.CanCopyTo():
+		return failureNotCopiedTo
+	}
+	return ""
+}
+
+// whyNoLongerCopiedTo checks again while the server is being changed, as that can take minutes too.
+func (sy *syncer) whyNoLongerCopiedTo(ctx context.Context, userID, sourceID int64, server selection) string {
+	current, err := sy.mirrorPool(ctx, userID)
+	if err != nil {
+		sy.log(ctx).Error("could not check the mirror direction", "user_id", userID, "media_source_id", sourceID, "error", err)
+		return failureNotChecked
+	}
+	var now selection
+	for _, s := range current {
+		switch {
+		case !server.isReachedBy(s.source.ID):
+		case now.source.ID == 0:
+			now = s
+		default:
+			now.combine(s)
+		}
+	}
+	return whyNotCopiedTo(sourceID, now)
 }
 
 // outcome is copyKept, with why, when any copy couldn't be marked.
@@ -147,7 +208,7 @@ func (sy *syncer) falsePlays(ctx context.Context, userID int64) (mirror.FalsePla
 		e := r.Episode
 		plays[i] = mirror.FalsePlay{
 			ServerIdentity: r.MediaSourceIdentity, ItemID: r.ItemID, AttemptedAt: r.AttemptedAt,
-			TVDBID: e.ShowTVDBID, EpisodeRef: mirror.EpisodeRef{Season: e.Season, Number: e.Number, LastNumber: e.LastNumber},
+			TVDBID: e.ShowTVDBID, EpisodeRef: mirror.EpisodeRef{Season: e.Season, Number: e.Number, LastNumber: e.LastNumber, Title: r.EpisodeTitle},
 			ExternalIDs:   media.ExternalIDs{TVDB: e.TVDBID, TMDB: e.TMDBID, IMDB: e.IMDBID},
 			ShownPlayedAt: r.ShownPlayedAt, RealPlayedAt: r.RealPlayedAt, UnwatchedAt: r.UnwatchedAt,
 		}

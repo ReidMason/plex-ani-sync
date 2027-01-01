@@ -258,6 +258,8 @@ type selection struct {
 	identity string
 	// sameAs has the other Media Sources with this identity in a Mirror pool.
 	sameAs []store.MediaSource
+	// direction is what any of the Media Sources combined in a Mirror pool allows.
+	direction store.MirrorDirection
 }
 
 func groupSelections(rows []store.AnimeLibrary) []selection {

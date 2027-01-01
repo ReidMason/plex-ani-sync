@@ -18,7 +18,7 @@ func mirroredLibraries(t *testing.T, s store.Store, uid int64, url string, keys 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SetIncludedInMirror(ctx, src.ID, uid, true); err != nil {
+	if _, err := s.SetMirrorDirection(ctx, src.ID, uid, store.MirrorBothWays); err != nil {
 		t.Fatal(err)
 	}
 	var libraries []store.SelectedLibrary
@@ -70,7 +70,7 @@ func TestMirrorItemsRoundTripAndAreReplacedOnlyWhenSavedAgain(t *testing.T) {
 	full := store.MirrorItemState{LibraryKey: "1", ItemID: "a", AddedAt: &at, ReadAt: at, UnwatchedSince: &at, WaitingEpisodes: []byte(`[{"season": 1}]`)}
 	saveItems(t, s, []int64{id}, full, store.MirrorItemState{LibraryKey: "1", ItemID: "b", ReadAt: at})
 
-	saveItems(t, s, []int64{id}, store.MirrorItemState{LibraryKey: "1", ItemID: "b", Watched: true, ReadAt: at})
+	saveItems(t, s, []int64{id}, store.MirrorItemState{LibraryKey: "1", ItemID: "b", Watched: true, CopiedFrom: true, ReadAt: at})
 
 	items, err := s.ListMirrorItems(ctx, uid)
 	if err != nil || len(items) != 2 {
@@ -79,11 +79,11 @@ func TestMirrorItemsRoundTripAndAreReplacedOnlyWhenSavedAgain(t *testing.T) {
 	for _, i := range items {
 		switch i.ItemID {
 		case "a":
-			if i.ServerIdentity != "plex:1" || i.Watched || !i.AddedAt.Equal(at) || !i.ReadAt.Equal(at) || !i.UnwatchedSince.Equal(at) || string(i.WaitingEpisodes) != `[{"season": 1}]` {
+			if i.ServerIdentity != "plex:1" || i.Watched || i.CopiedFrom || !i.AddedAt.Equal(at) || !i.ReadAt.Equal(at) || !i.UnwatchedSince.Equal(at) || string(i.WaitingEpisodes) != `[{"season": 1}]` {
 				t.Errorf("a is %+v", i)
 			}
 		case "b":
-			if !i.Watched || i.AddedAt != nil || i.UnwatchedSince != nil || i.WaitingEpisodes != nil {
+			if !i.Watched || !i.CopiedFrom || i.AddedAt != nil || i.UnwatchedSince != nil || i.WaitingEpisodes != nil {
 				t.Errorf("b is %+v", i)
 			}
 		}
@@ -117,7 +117,7 @@ func TestMirrorItemsAreKeptOnlyForWhatTakesPartInMirror(t *testing.T) {
 	save()
 	assertItems(t, s, uid, map[string]bool{key(first, "/2/y"): false, key(second, "/2/y"): false})
 
-	if _, err := s.SetIncludedInMirror(ctx, first, uid, false); err != nil {
+	if _, err := s.SetMirrorDirection(ctx, first, uid, store.MirrorOff); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.ForgetMirrorItemsOf(ctx, first); err != nil {
@@ -144,16 +144,16 @@ func TestAddingMirrorItemsKeepsTheMirrorChoicesAndRecords(t *testing.T) {
 	if _, err := s.InsertMirrorRecord(ctx, record); err != nil {
 		t.Fatal(err)
 	}
-	migrations := migrationsOf(t)
+	migrations, _ := migrationsOf(t)
 
-	if _, err := migrations.DownTo(ctx, 40); err != nil {
+	if _, err := migrations.DownTo(ctx, 41); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := migrations.Up(ctx); err != nil {
 		t.Fatal(err)
 	}
 
-	if src, err := s.MediaSource(ctx, id, uid); err != nil || !src.IncludedInMirror {
+	if src, err := s.MediaSource(ctx, id, uid); err != nil || src.MirrorDirection != store.MirrorBothWays {
 		t.Errorf("media source %+v, %v", src, err)
 	}
 	if keys, err := s.MirrorLibraryKeys(ctx, uid); err != nil || len(keys[id]) != 2 {

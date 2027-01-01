@@ -12,10 +12,10 @@ import (
 )
 
 const (
-	several     = "holds several episodes"
-	unreadable  = "on a server where it can't be read now"
-	sharedWith  = "shares a file with an episode that was marked unwatched"
-	disagreeing = "IDs disagree with those on another server"
+	holdsSeveral = "holds several episodes"
+	unreadable   = "on a server where it can't be read now"
+	sharedWith   = "shares a file with an episode that was marked unwatched"
+	disagreeing  = "IDs disagree with those on another server"
 )
 
 var (
@@ -36,7 +36,7 @@ func on(remembered map[string]mirror.Remembered, seasons ...media.Season) mirror
 			}
 		}
 	}
-	return mirror.Source{Shows: []mirror.Show{{Title: "Frieren", TVDBID: 77, Seasons: seasons}}, Remembered: remembered}
+	return mirror.Source{Shows: []mirror.Show{{Title: "Frieren", TVDBID: 77, Seasons: seasons}}, Remembered: remembered, CanCopyFrom: true, CanCopyTo: true}
 }
 
 func numbered(servers ...mirror.Source) []mirror.Source {
@@ -322,7 +322,7 @@ func TestAnItemHoldingSeveralEpisodesIsSkippedWhenAnUnwatchInvolvesIt(t *testing
 				on(nil, episode("b1", "1x1 tvdb=1", watched), episode("b2", "1x2 tvdb=2", watched)),
 				on(nil, episode("c1", "1x1 tvdb=1", unwatched)),
 			),
-			want: wantedUnwatches{outcomes: []string{"file waiting"}, skipped: []string{"1: 1x1|" + several}},
+			want: wantedUnwatches{outcomes: []string{"file waiting"}, skipped: []string{"1: 1x1|" + holdsSeveral}},
 		},
 		"one of its episodes was unwatched elsewhere": {
 			servers: numbered(
@@ -330,7 +330,7 @@ func TestAnItemHoldingSeveralEpisodesIsSkippedWhenAnUnwatchInvolvesIt(t *testing
 				on(nil, inOneItem("file", watched, 1, 2)),
 				on(nil, episode("c1", "1x1 tvdb=1", watched), episode("c2", "1x2 tvdb=2", unwatched)),
 			),
-			want: wantedUnwatches{unwatched: []string{"c1"}, played: []string{"c2"}, outcomes: []string{"a1 waiting"}, skipped: []string{"2: 1x1|" + several}},
+			want: wantedUnwatches{unwatched: []string{"c1"}, played: []string{"c2"}, outcomes: []string{"a1 waiting"}, skipped: []string{"2: 1x1|" + holdsSeveral}},
 		},
 		"it is unplayed and one of its episodes was unwatched elsewhere": {
 			servers: numbered(
@@ -338,7 +338,7 @@ func TestAnItemHoldingSeveralEpisodesIsSkippedWhenAnUnwatchInvolvesIt(t *testing
 				on(nil, inOneItem("file", unwatched, 1, 2)),
 				on(nil, episode("c1", "1x1 tvdb=1", watched), episode("c2", "1x2 tvdb=2", watched)),
 			),
-			want: wantedUnwatches{unwatched: []string{"c1"}, outcomes: []string{"a1 waiting"}, skipped: []string{"2: 1x1|" + several}},
+			want: wantedUnwatches{unwatched: []string{"c1"}, outcomes: []string{"a1 waiting"}, skipped: []string{"2: 1x1|" + holdsSeveral}},
 		},
 		"one of its episodes was played since": {
 			servers: numbered(
@@ -450,5 +450,79 @@ func TestTheReportSaysWhyAnItemsStartingPointIsNew(t *testing.T) {
 	want := []string{"1: 1x1 Its added date changed", "1: 1x2 The server gave no added date", "1: 1x3 Nothing was remembered about it"}
 	if !slices.Equal(got, want) {
 		t.Errorf("new starts %q, want %q", got, want)
+	}
+}
+
+func (d direction) remembering(source mirror.Source) mirror.Source {
+	source.CanCopyFrom, source.CanCopyTo = d.from, d.to
+	return source
+}
+
+func TestAnUnwatchIsNeverProposedOnAServerThatCannotBeCopiedToNorFromOneThatCannotBeCopiedFrom(t *testing.T) {
+	t.Parallel()
+	const first = "1x1 tvdb=1"
+	unwatchedOnA := func() mirror.Source { return on(items(seenWatched(), "a"), episode("a", first, unwatched)) }
+	for name, c := range map[string]struct {
+		servers []mirror.Source
+		want    wantedUnwatches
+	}{
+		"from and to servers that allow it": {
+			servers: numbered(copyFrom.remembering(unwatchedOnA()), copyTo.remembering(on(nil, episode("b", first, watched))), copyTo.remembering(on(nil, episode("c", first, unwatched)))),
+			want:    wantedUnwatches{unwatched: []string{"b"}, outcomes: []string{"a waiting"}},
+		},
+		"watched on one that can't be copied to": {
+			servers: numbered(unwatchedOnA(), copyFrom.remembering(on(nil, episode("b", first, watched))), on(nil, episode("c", first, unwatched))),
+			want:    wantedUnwatches{outcomes: []string{"a waiting"}},
+		},
+		"unwatched on one that can't be copied from": {
+			servers: numbered(copyTo.remembering(unwatchedOnA()), on(nil, episode("b", first, watched))),
+			want:    wantedUnwatches{played: []string{"a"}},
+		},
+		"played since on one that can't be copied from": {
+			servers: numbered(unwatchedOnA(), copyTo.remembering(on(nil, lastPlayed(after, episode("b", first, watched))))),
+			want:    wantedUnwatches{unwatched: []string{"b"}, outcomes: []string{"a waiting"}},
+		},
+		"played without a date on one that can't be copied from": {
+			servers: numbered(unwatchedOnA(), copyTo.remembering(on(items(seenUnplayed(), "b"), episode("b", first, watched))), on(nil, episode("c", first, unwatched))),
+			want:    wantedUnwatches{unwatched: []string{"b"}, outcomes: []string{"a waiting"}},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assertUnwatches(t, mirror.NewPlan(c.servers), c.want)
+		})
+	}
+}
+
+func TestAnUnwatchInAFileTheServersListDifferentlyIsSkippedAndNothingInItIsPlayed(t *testing.T) {
+	t.Parallel()
+	const f = "/tv/Frieren/Season 1/f.mkv"
+	perEpisode := func(server string, firstPlayed, secondPlayed bool) []media.Season {
+		return []media.Season{episode(server+"1", "1x5 tvdb=5", firstPlayed, f), episode(server+"2", "1x6 tvdb=6", secondPlayed, f)}
+	}
+	whole := func(item string, played bool) []media.Season { return several(item, played, f, "2x1") }
+	for name, c := range map[string]struct {
+		servers []mirror.Source
+		want    wantedUnwatches
+	}{
+		"one of its episodes": {
+			servers: numbered(on(items(seenWatched(), "a1", "a2"), perEpisode("a", unwatched, watched)...), on(nil, whole("j", watched)...), on(nil, whole("k", unwatched)...)),
+			want:    wantedUnwatches{outcomes: []string{"a1 waiting"}, skipped: []string{"1: 1x5|" + holdsSeveral, "2: 2x1|" + holdsSeveral, "3: 2x1|" + holdsSeveral}},
+		},
+		"the item holding it whole": {
+			servers: numbered(on(items(seenWatched(), "j"), whole("j", unwatched)...), on(nil, perEpisode("a", watched, watched)...), on(nil, perEpisode("b", unwatched, unwatched)...)),
+			want: wantedUnwatches{outcomes: []string{"j waiting"}, skipped: []string{
+				"1: 2x1|" + holdsSeveral, "2: 1x5|" + holdsSeveral, "2: 1x6|" + holdsSeveral, "3: 1x5|" + holdsSeveral, "3: 1x6|" + holdsSeveral,
+			}},
+		},
+		"played whole since": {
+			servers: numbered(on(items(seenWatched(), "a1", "a2"), perEpisode("a", unwatched, unwatched)...), on(nil, lastPlayed(after, whole("j", watched)[0]))),
+			want:    wantedUnwatches{played: []string{"a1", "a2"}, outcomes: []string{"a1 cancelled", "a2 cancelled"}},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assertUnwatches(t, mirror.NewPlan(c.servers), c.want)
+		})
 	}
 }

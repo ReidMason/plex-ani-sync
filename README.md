@@ -126,7 +126,15 @@ Addresses must be reachable from inside the container, so not `localhost`.
 
 ## Mirror
 
-Mirror marks Episodes watched on one media server as played on the others. A plan only shows what it would change. **Mirror now** reads the servers again and makes every change it finds, without asking. An Episode marked unwatched on one server since the last run is shown in the plan as one to mark unwatched on the others. That isn't carried out yet, and the Episode isn't marked as played again while it waits.
+Mirror marks Episodes watched on one media server as played on the others. Every server starts Off. On the Media Sources page, set each one that should take part, then pick its libraries:
+
+- **Both ways**: its watches go to other servers, and it is brought up to date with them.
+- **Copy from only**: its watches go to other servers, and Mirror never changes it.
+- **Copy to only**: it is brought up to date with the others, and its own watches go nowhere.
+
+Backups, Restores and AniList syncs ignore this choice.
+
+A plan only shows what it would change. **Mirror now** reads the servers again and makes every change it finds, without asking. An Episode marked unwatched on one server since the last run is shown in the plan as one to mark unwatched on the others. That isn't carried out yet, and the Episode isn't marked as played again while it waits.
 
 Each plan and run has its own `run_id` on all its log lines. They show what started it, how long each server took to read, and the changes and skips by reason. To also log each Episode changed or skipped, set `LOG_LEVEL=debug` in `.env` and run `docker compose up -d`. These lines then hold show titles, but never tokens, server addresses or file paths.
 

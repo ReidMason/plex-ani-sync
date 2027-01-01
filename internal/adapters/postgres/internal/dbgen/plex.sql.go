@@ -89,7 +89,7 @@ func (q *Queries) DeleteMediaSource(ctx context.Context, arg DeleteMediaSourcePa
 }
 
 const getMediaSource = `-- name: GetMediaSource :one
-SELECT id, url, kind, included_in_mirror FROM media_sources WHERE id = $1 AND user_id = $2
+SELECT id, url, kind, mirror_direction FROM media_sources WHERE id = $1 AND user_id = $2
 `
 
 type GetMediaSourceParams struct {
@@ -98,10 +98,10 @@ type GetMediaSourceParams struct {
 }
 
 type GetMediaSourceRow struct {
-	ID               int64
-	Url              string
-	Kind             string
-	IncludedInMirror bool
+	ID              int64
+	Url             string
+	Kind            string
+	MirrorDirection string
 }
 
 func (q *Queries) GetMediaSource(ctx context.Context, arg GetMediaSourceParams) (GetMediaSourceRow, error) {
@@ -111,7 +111,7 @@ func (q *Queries) GetMediaSource(ctx context.Context, arg GetMediaSourceParams) 
 		&i.ID,
 		&i.Url,
 		&i.Kind,
-		&i.IncludedInMirror,
+		&i.MirrorDirection,
 	)
 	return i, err
 }
@@ -141,7 +141,7 @@ func (q *Queries) GetSetting(ctx context.Context, key string) (string, error) {
 const insertMediaSource = `-- name: InsertMediaSource :one
 INSERT INTO media_sources (user_id, url, kind) VALUES ($1, $2, $3)
 ON CONFLICT (user_id, url) DO NOTHING
-RETURNING id, url, kind, included_in_mirror
+RETURNING id, url, kind, mirror_direction
 `
 
 type InsertMediaSourceParams struct {
@@ -151,10 +151,10 @@ type InsertMediaSourceParams struct {
 }
 
 type InsertMediaSourceRow struct {
-	ID               int64
-	Url              string
-	Kind             string
-	IncludedInMirror bool
+	ID              int64
+	Url             string
+	Kind            string
+	MirrorDirection string
 }
 
 func (q *Queries) InsertMediaSource(ctx context.Context, arg InsertMediaSourceParams) (InsertMediaSourceRow, error) {
@@ -164,7 +164,7 @@ func (q *Queries) InsertMediaSource(ctx context.Context, arg InsertMediaSourcePa
 		&i.ID,
 		&i.Url,
 		&i.Kind,
-		&i.IncludedInMirror,
+		&i.MirrorDirection,
 	)
 	return i, err
 }
@@ -225,14 +225,14 @@ func (q *Queries) ListAnimeLibrariesForUser(ctx context.Context, userID int64) (
 }
 
 const listMediaSources = `-- name: ListMediaSources :many
-SELECT id, url, kind, included_in_mirror FROM media_sources WHERE user_id = $1 ORDER BY id
+SELECT id, url, kind, mirror_direction FROM media_sources WHERE user_id = $1 ORDER BY id
 `
 
 type ListMediaSourcesRow struct {
-	ID               int64
-	Url              string
-	Kind             string
-	IncludedInMirror bool
+	ID              int64
+	Url             string
+	Kind            string
+	MirrorDirection string
 }
 
 func (q *Queries) ListMediaSources(ctx context.Context, userID int64) ([]ListMediaSourcesRow, error) {
@@ -248,7 +248,7 @@ func (q *Queries) ListMediaSources(ctx context.Context, userID int64) ([]ListMed
 			&i.ID,
 			&i.Url,
 			&i.Kind,
-			&i.IncludedInMirror,
+			&i.MirrorDirection,
 		); err != nil {
 			return nil, err
 		}
@@ -352,7 +352,7 @@ func (q *Queries) ListSelectedLibraries(ctx context.Context, mediaSourceID int64
 }
 
 const lockMediaSource = `-- name: LockMediaSource :one
-SELECT id, url, kind, included_in_mirror FROM media_sources WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE
+SELECT id, url, kind, mirror_direction FROM media_sources WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE
 `
 
 type LockMediaSourceParams struct {
@@ -361,10 +361,10 @@ type LockMediaSourceParams struct {
 }
 
 type LockMediaSourceRow struct {
-	ID               int64
-	Url              string
-	Kind             string
-	IncludedInMirror bool
+	ID              int64
+	Url             string
+	Kind            string
+	MirrorDirection string
 }
 
 func (q *Queries) LockMediaSource(ctx context.Context, arg LockMediaSourceParams) (LockMediaSourceRow, error) {
@@ -374,23 +374,23 @@ func (q *Queries) LockMediaSource(ctx context.Context, arg LockMediaSourceParams
 		&i.ID,
 		&i.Url,
 		&i.Kind,
-		&i.IncludedInMirror,
+		&i.MirrorDirection,
 	)
 	return i, err
 }
 
-const setIncludedInMirror = `-- name: SetIncludedInMirror :execrows
-UPDATE media_sources SET included_in_mirror = $3 WHERE id = $1 AND user_id = $2
+const setMirrorDirection = `-- name: SetMirrorDirection :execrows
+UPDATE media_sources SET mirror_direction = $3 WHERE id = $1 AND user_id = $2
 `
 
-type SetIncludedInMirrorParams struct {
-	ID               int64
-	UserID           int64
-	IncludedInMirror bool
+type SetMirrorDirectionParams struct {
+	ID              int64
+	UserID          int64
+	MirrorDirection string
 }
 
-func (q *Queries) SetIncludedInMirror(ctx context.Context, arg SetIncludedInMirrorParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setIncludedInMirror, arg.ID, arg.UserID, arg.IncludedInMirror)
+func (q *Queries) SetMirrorDirection(ctx context.Context, arg SetMirrorDirectionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setMirrorDirection, arg.ID, arg.UserID, arg.MirrorDirection)
 	if err != nil {
 		return 0, err
 	}

@@ -1,25 +1,29 @@
 package server_test
 
 import (
-	"bytes"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"strconv"
-	"strings"
 	"testing"
-
-	"github.com/ReidMason/plex-ani-sync/internal/adapters/http/plexservertest"
 )
 
-func (b *browser) setIncludedInMirror(id int64, included bool) int {
+const (
+	mirrorOff = "off"
+	bothWays  = "both_ways"
+	copyFrom  = "copy_from"
+	copyTo    = "copy_to"
+)
+
+func (b *browser) setMirrorDirection(id int64, direction string) int {
 	b.t.Helper()
-	payload, _ := json.Marshal(map[string]bool{"included": included})
-	req, _ := http.NewRequest(http.MethodPut, b.app.URL+"/api/media-sources/"+strconv.FormatInt(id, 10)+"/mirror", bytes.NewReader(payload))
-	req.Header.Set("Content-Type", "application/json")
-	for _, c := range b.cookies {
-		req.AddCookie(c)
-	}
-	resp, err := http.DefaultClient.Do(req)
+	return b.putMirrorChoice(id, map[string]any{"direction": direction})
+}
+
+func (b *browser) putMirrorChoice(id int64, body any) int {
+	b.t.Helper()
+	payload, _ := json.Marshal(body)
+	resp, err := http.DefaultClient.Do(b.request(http.MethodPut, "/api/media-sources/"+strconv.FormatInt(id, 10)+"/mirror", payload))
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -27,113 +31,120 @@ func (b *browser) setIncludedInMirror(id int64, included bool) int {
 	return resp.StatusCode
 }
 
-func (b *browser) includedInMirror() map[int64]bool {
+func (b *browser) mirrorDirections() map[int64]string {
 	b.t.Helper()
-	included := map[int64]bool{}
-	for _, src := range b.mediaSources() {
-		included[src.ID] = src.IncludedInMirror
+	resp := b.do(http.MethodGet, b.app.URL+"/api/media-sources")
+	defer resp.Body.Close()
+	var sources []struct {
+		ID              int64  `json:"id"`
+		MirrorDirection string `json:"mirrorDirection"`
 	}
-	return included
+	if err := json.NewDecoder(resp.Body).Decode(&sources); err != nil {
+		b.t.Fatal(err)
+	}
+	directions := map[int64]string{}
+	for _, src := range sources {
+		directions[src.ID] = src.MirrorDirection
+	}
+	return directions
 }
 
-func TestEachMediaSourceIsLeftOutOfMirrorUntilTheUserIncludesIt(t *testing.T) {
+func TestEachMediaSourceIsOffUntilTheUserChoosesAndAnyCombinationCanBeSaved(t *testing.T) {
 	t.Parallel()
-	p := startApp(t)
-	b, plexServer := animeSetup(t, p)
+	b, plexServer := animeSetup(t, startApp(t))
 	plex := b.mustAdd(plexServer.URL)
 	jellyfin := b.mustAddJellyfin(newJellyfin(t))
-	assertIncluded := func(when string, wantPlex, wantJellyfin bool) {
+	assertDirections := func(wantPlex, wantJellyfin string) {
 		t.Helper()
-		if got := b.includedInMirror(); len(got) != 2 || got[plex.ID] != wantPlex || got[jellyfin.ID] != wantJellyfin {
-			t.Errorf("%s: included %v, want plex %v and jellyfin %v", when, got, wantPlex, wantJellyfin)
+		if got, want := b.mirrorDirections(), map[int64]string{plex.ID: wantPlex, jellyfin.ID: wantJellyfin}; !maps.Equal(got, want) {
+			t.Errorf("directions %v, want %v", got, want)
 		}
 	}
-	assertIncluded("once added", false, false)
+	assertDirections(mirrorOff, mirrorOff)
 
-	for _, step := range []struct {
-		when                   string
-		id                     int64
-		included               bool
-		wantPlex, wantJellyfin bool
-	}{
-		{"with jellyfin included", jellyfin.ID, true, false, true},
-		{"with both included", plex.ID, true, true, true},
-		{"with jellyfin left out again", jellyfin.ID, false, true, false},
-	} {
-		if status := b.setIncludedInMirror(step.id, step.included); status != http.StatusNoContent {
-			t.Errorf("%s: status %d, want 204", step.when, status)
+	all := []string{copyTo, copyFrom, bothWays, mirrorOff}
+	for _, first := range all {
+		for _, second := range all {
+			for id, direction := range map[int64]string{plex.ID: first, jellyfin.ID: second} {
+				if status := b.setMirrorDirection(id, direction); status != http.StatusNoContent {
+					t.Errorf("saving %s: status %d, want 204", direction, status)
+				}
+			}
+			assertDirections(first, second)
 		}
-		assertIncluded(step.when, step.wantPlex, step.wantJellyfin)
-	}
-
-	added := plexservertest.New(t)
-	added.Allow("tok-a")
-	if src := b.mustAdd(added.URL); src.IncludedInMirror || b.includedInMirror()[src.ID] {
-		t.Error("a newly added Media Source is included")
 	}
 }
 
-func TestSigningInToPlexAgainKeepsWhichMediaSourcesAreInMirror(t *testing.T) {
+func TestChangingTheMirrorDirectionKeepsTheMirroredLibraries(t *testing.T) {
+	t.Parallel()
+	b, srv := animeSetup(t, startApp(t))
+	src := b.mustAdd(srv.URL)
+	b.includeInMirror(src, "2")
+
+	for _, direction := range []string{copyFrom, mirrorOff, copyTo, bothWays} {
+		b.setMirrorDirection(src.ID, direction)
+
+		if _, libraries := b.libraries(src.ID); len(libraries) != 1 || !libraries[0].Mirrored {
+			t.Errorf("with %s: libraries %+v, want the one picked", direction, libraries)
+		}
+	}
+}
+
+func TestSigningInToPlexAgainKeepsTheMirrorDirections(t *testing.T) {
 	t.Parallel()
 	p, b, first, second := twoMediaSources(t)
-	included, leftOut := b.mustAdd(first.URL), b.mustAdd(second.URL)
-	b.setIncludedInMirror(included.ID, true)
+	leading, off := b.mustAdd(first.URL), b.mustAdd(second.URL)
+	b.setMirrorDirection(leading.ID, copyFrom)
 
 	b.link(p, "tok-new", "alice_plex")
 
-	if got := b.includedInMirror(); !got[included.ID] || got[leftOut.ID] {
-		t.Errorf("included %v, want only %d", got, included.ID)
+	if got := b.mirrorDirections(); got[leading.ID] != copyFrom || got[off.ID] != mirrorOff {
+		t.Errorf("directions %v, want only %d copied from", got, leading.ID)
 	}
 }
 
-func TestAnotherUserCanNeitherSeeNorChangeWhichMediaSourcesAreInMirror(t *testing.T) {
+func TestAnotherUserCanNeitherSeeNorChangeTheMirrorDirection(t *testing.T) {
 	t.Parallel()
 	p := startApp(t)
 	alice, srv := animeSetup(t, p)
 	src := alice.mustAdd(srv.URL)
+	alice.setMirrorDirection(src.ID, copyFrom)
 	bob := p.signedIn("sub-bob", "Bob")
 
-	if status := bob.setIncludedInMirror(src.ID, true); status != http.StatusNotFound || alice.includedInMirror()[src.ID] {
-		t.Errorf("including: status %d, included %v, want 404 and no change", status, alice.includedInMirror())
-	}
-	alice.setIncludedInMirror(src.ID, true)
-	if status := bob.setIncludedInMirror(src.ID, false); status != http.StatusNotFound || !alice.includedInMirror()[src.ID] {
-		t.Errorf("leaving out: status %d, included %v, want 404 and no change", status, alice.includedInMirror())
+	for _, direction := range []string{bothWays, mirrorOff} {
+		if status := bob.setMirrorDirection(src.ID, direction); status != http.StatusNotFound || alice.mirrorDirections()[src.ID] != copyFrom {
+			t.Errorf("saving %s: status %d, directions %v, want 404 and no change", direction, status, alice.mirrorDirections())
+		}
 	}
 	if got := bob.mediaSources(); len(got) != 0 {
 		t.Errorf("bob sees %+v", got)
 	}
 }
 
-func TestAMirrorChoiceThatDoesNotSayWhetherToIncludeIsRejected(t *testing.T) {
+func TestAnUnknownMirrorDirectionIsRejected(t *testing.T) {
 	t.Parallel()
-	p := startApp(t)
-	b, srv := animeSetup(t, p)
+	b, srv := animeSetup(t, startApp(t))
 	src := b.mustAdd(srv.URL)
-	b.setIncludedInMirror(src.ID, true)
-	req, _ := http.NewRequest(http.MethodPut, p.URL+"/api/media-sources/"+strconv.FormatInt(src.ID, 10)+"/mirror", strings.NewReader(`{}`))
-	for _, c := range b.cookies {
-		req.AddCookie(c)
-	}
+	b.setMirrorDirection(src.ID, copyFrom)
 
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusBadRequest || !b.includedInMirror()[src.ID] {
-		t.Errorf("status %d, included %v, want 400 and no change", resp.StatusCode, b.includedInMirror())
+	for name, body := range map[string]any{
+		"missing": map[string]any{}, "empty": map[string]any{"direction": ""}, "unknown": map[string]any{"direction": "sideways"},
+		"another case": map[string]any{"direction": "Copy_To"}, "not text": map[string]any{"direction": true}, "the old switch": map[string]any{"included": true},
+	} {
+		if status := b.putMirrorChoice(src.ID, body); status != http.StatusBadRequest || b.mirrorDirections()[src.ID] != copyFrom {
+			t.Errorf("%s: status %d, directions %v, want 400 and no change", name, status, b.mirrorDirections())
+		}
 	}
 }
 
-func TestSyncsReadEveryMediaSourceWhicheverAreInMirror(t *testing.T) {
+func TestSyncsReadEveryMediaSourceWhateverItsMirrorDirection(t *testing.T) {
 	t.Parallel()
-	for name, inMirror := range map[string][2]bool{
-		"none":        {false, false},
-		"only first":  {true, false},
-		"only second": {false, true},
-		"both":        {true, true},
+	for name, directions := range map[string][2]string{
+		"both off":        {mirrorOff, mirrorOff},
+		"one copied from": {copyFrom, mirrorOff},
+		"one copied to":   {mirrorOff, copyTo},
+		"copied between":  {copyTo, copyFrom},
+		"both ways":       {bothWays, bothWays},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -143,7 +154,7 @@ func TestSyncsReadEveryMediaSourceWhicheverAreInMirror(t *testing.T) {
 			selectFrierenOn(b, first, second)
 			linkedToList(p, b)
 			for i, src := range b.mediaSources() {
-				b.setIncludedInMirror(src.ID, inMirror[i])
+				b.setMirrorDirection(src.ID, directions[i])
 			}
 
 			_, plan := b.syncNow()
