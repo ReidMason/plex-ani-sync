@@ -1,0 +1,13 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/:/unscrobble",
+    "query": {
+      "key": "1005",
+      "identifier": "com.plexapp.plugins.library"
+    }
+  },
+  "status": 200,
+  "contentType": "text/html",
+  "body": null
+}

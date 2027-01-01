@@ -1,0 +1,13 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/:/unscrobble",
+    "query": {
+      "key": "1004",
+      "identifier": "com.plexapp.plugins.library"
+    }
+  },
+  "status": 404,
+  "contentType": "text/html",
+  "body": "<html><head><title>Not Found</title></head><body><h1>404 Not Found</h1></body></html>"
+}

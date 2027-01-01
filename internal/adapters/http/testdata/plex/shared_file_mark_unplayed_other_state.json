@@ -1,0 +1,58 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/library/metadata/1006",
+    "query": {
+      "includeGuids": "1"
+    }
+  },
+  "status": 200,
+  "contentType": "application/json",
+  "body": {
+    "MediaContainer": {
+      "size": 1,
+      "Metadata": [
+        {
+          "ratingKey": "1006",
+          "key": "/library/metadata/1006",
+          "parentRatingKey": "1002",
+          "grandparentRatingKey": "1003",
+          "guid": "plex://episode/000000000000000000000005",
+          "parentGuid": "plex://season/000000000000000000000002",
+          "grandparentGuid": "plex://show/000000000000000000000003",
+          "type": "episode",
+          "title": "Episode 3",
+          "grandparentKey": "/library/metadata/1003",
+          "parentKey": "/library/metadata/1002",
+          "grandparentTitle": "Show 1",
+          "index": 8,
+          "parentIndex": 1,
+          "viewCount": 1,
+          "lastViewedAt": 1767323059,
+          "Media": [
+            {
+              "id": 2003,
+              "Part": [
+                {
+                  "id": 3003,
+                  "file": "/media/file-2.mkv"
+                }
+              ]
+            }
+          ],
+          "Guid": [
+            {
+              "id": "imdb://tt9000003"
+            },
+            {
+              "id": "tmdb://9000003"
+            },
+            {
+              "id": "tvdb://9000003"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
