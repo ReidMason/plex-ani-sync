@@ -38,11 +38,12 @@ type restorePlan struct {
 		} `json:"origin"`
 	} `json:"backup"`
 	MediaSource *struct {
-		Target    mediaSource   `json:"target"`
-		Account   string        `json:"account"`
-		Additions []restoreShow `json:"additions"`
-		Removals  []restoreShow `json:"removals"`
-		Skipped   []restoreShow `json:"skipped"`
+		Target     mediaSource   `json:"target"`
+		Account    string        `json:"account"`
+		SameServer bool          `json:"sameServer"`
+		Additions  []restoreShow `json:"additions"`
+		Removals   []restoreShow `json:"removals"`
+		Skipped    []restoreShow `json:"skipped"`
 	} `json:"mediaSource"`
 	Error       string         `json:"error"`
 	Unavailable []failedBackup `json:"unavailableMediaSources"`

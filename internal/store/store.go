@@ -39,9 +39,20 @@ type AuditRecord struct {
 	AniListID      int64
 	BeforeStatus   *string
 	BeforeProgress *int
-	AfterStatus    string
-	AfterProgress  int
-	Outcome        string
+	// AfterStatus and AfterProgress are nil when the Entry was deleted.
+	AfterStatus   *string
+	AfterProgress *int
+	Outcome       string
+	// DetailsEncrypted is what a Restore changed, sealed as it can hold private notes. It is nil for a Sync.
+	DetailsEncrypted []byte
+}
+
+// AuditResult replaces what a record said before its change was attempted.
+type AuditResult struct {
+	AfterStatus      *string
+	AfterProgress    *int
+	Outcome          string
+	DetailsEncrypted []byte
 }
 
 type Mapping struct {
@@ -149,7 +160,7 @@ type RestorePlan struct {
 	MadeAt        time.Time
 }
 
-// MirrorWriter is what marked an item as played.
+// MirrorWriter is what marked an item.
 type MirrorWriter string
 
 const (
@@ -157,11 +168,21 @@ const (
 	WrittenByRestore MirrorWriter = "restore"
 )
 
-// MirrorRecord is one attempt by a Mirror or a Restore to mark an item as played on a Media Source, which may since have been removed.
+// MarkedAs is what an item was marked as.
+type MarkedAs string
+
+const (
+	MarkedAsWatched MarkedAs = "watched"
+	// MarkedAsUnwatched is only ever done by a Restore.
+	MarkedAsUnwatched MarkedAs = "unwatched"
+)
+
+// MirrorRecord is one attempt by a Mirror or a Restore to mark an item on a Media Source, which may since have been removed.
 type MirrorRecord struct {
 	ID              int64
 	UserID          int64
 	WrittenBy       MirrorWriter
+	MarkedAs        MarkedAs
 	AttemptedAt     time.Time
 	MediaSourceURL  string
 	MediaSourceKind string
@@ -212,6 +233,8 @@ type FalsePlay struct {
 	AttemptedAt         time.Time
 	ShownPlayedAt       *time.Time
 	RealPlayedAt        *time.Time
+	// UnwatchedAt is when a Restore next marked the item as unwatched, or nil when none has.
+	UnwatchedAt *time.Time
 }
 
 // BackupOrigin identifies what a Backup was made of by details that outlive the Media Source or Tracker.
@@ -285,7 +308,8 @@ type Store interface {
 	UpsertAniListMedia(ctx context.Context, fetchedAt time.Time, media []AniListMedia) error
 	DeleteAniListMedia(ctx context.Context) error
 
-	InsertAuditRecord(ctx context.Context, r AuditRecord) error
+	InsertAuditRecord(ctx context.Context, r AuditRecord) (id int64, err error)
+	FinishAuditRecord(ctx context.Context, id int64, result AuditResult) error
 	ListAuditRecords(ctx context.Context, userID int64) ([]AuditRecord, error)
 
 	CountMappings(ctx context.Context) (int64, error)

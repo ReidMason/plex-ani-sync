@@ -45,7 +45,7 @@ WHERE user_id = $1 AND kind = $2 AND username = $3;
 
 -- name: DeleteExpiredBackups :many
 -- Keeps the newest and the newest whole one of each origin. An upload never counts as either, as it can be another person's,
--- and nor does one dated in the future, as the clock was wrong when it was made.
+-- and nor does one dated in the future, as the clock was wrong when it was made. An empty one only replaces others that are.
 DELETE FROM backups b
 WHERE b.trigger IN ('daily', 'before_restore')
     AND b.made_at < @made_before
@@ -59,5 +59,6 @@ WHERE b.trigger IN ('daily', 'before_restore')
             AND newer.made_at <= @now
             AND (newer.made_at, newer.id) > (b.made_at, b.id)
             AND (newer.incomplete = '' OR b.incomplete <> '')
+            AND (newer.items > 0 OR b.items = 0)
     )
 RETURNING b.id, b.user_id;

@@ -77,6 +77,8 @@ type Item struct {
 	// PlayCount is as the server gave it. Jellyfin counts from when playback starts and Plex from when it ends.
 	PlayCount        int   `json:"playCount"`
 	ResumePositionMs int64 `json:"resumePositionMs"`
+	// ShownPlayedAt is the date as the server gave it, even of a False Play. It isn't kept in the Backup.
+	ShownPlayedAt *time.Time `json:"-"`
 }
 
 // LibraryRead is a Library with every Copy's Details, and False Plays corrected.
@@ -127,7 +129,7 @@ func itemsOf(show media.Show, seen map[string]bool, madeAt time.Time) []Item {
 func itemOf(season int, e media.Episode, c media.Copy, madeAt time.Time) Item {
 	out := Item{
 		ItemID: c.ItemID, Season: max(season, 0), Title: e.Title, ExternalIDs: externalIDsOf(c.ExternalIDs), Files: c.Details.Files, Watched: c.Watched,
-		LastPlayedAt: c.Details.LastPlayedAt, PlayCount: max(c.Details.PlayCount, 0), ResumePositionMs: max(c.Details.ResumePosition.Milliseconds(), 0),
+		LastPlayedAt: c.Details.LastPlayedAt, ShownPlayedAt: c.Details.LastPlayedAt, PlayCount: max(c.Details.PlayCount, 0), ResumePositionMs: max(c.Details.ResumePosition.Milliseconds(), 0),
 	}
 	if c.Mirrored {
 		out.LastPlayedAt = c.LastWatchedAt

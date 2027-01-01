@@ -14,7 +14,7 @@ const (
 	failureUnreadable    = "Not tried, because this server could not be read"
 	failureStopped       = "Not tried, because the server stopped answering"
 	failureSignIn        = "The server rejected its sign-in. Sign in to it again"
-	failureNoAccess      = "The server refused to mark it as played"
+	failureNoAccess      = "The server refused to mark it"
 	failureItemGone      = "The server no longer has it"
 	failureUnconfirmed   = "The server gave no clear answer, so it may or may not have been marked"
 	failureServerError   = "The server answered with an error"
@@ -233,7 +233,7 @@ func (sy *syncer) falsePlays(ctx context.Context, userID int64) (mirror.FalsePla
 			ServerIdentity: r.MediaSourceIdentity, ItemID: r.ItemID, AttemptedAt: r.AttemptedAt,
 			TVDBID: e.ShowTVDBID, EpisodeRef: mirror.EpisodeRef{Season: e.Season, Number: e.Number, LastNumber: e.LastNumber},
 			ExternalIDs:   media.ExternalIDs{TVDB: e.TVDBID, TMDB: e.TMDBID, IMDB: e.IMDBID},
-			ShownPlayedAt: r.ShownPlayedAt, RealPlayedAt: r.RealPlayedAt,
+			ShownPlayedAt: r.ShownPlayedAt, RealPlayedAt: r.RealPlayedAt, UnwatchedAt: r.UnwatchedAt,
 		}
 	}
 	return mirror.NewFalsePlays(plays), nil

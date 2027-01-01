@@ -82,9 +82,43 @@ describe("audit log", () => {
   });
 });
 
+describe("AniList changes by a restore", () => {
+  const restored = (id: number, before: object | null, after: object | null, outcome = "succeeded", failure?: string) => ({
+    ...record(id, "Frieren", "2025-03-02T10:00:00Z", outcome, 1),
+    trigger: "restore",
+    before,
+    after,
+    details: { before, after, failure },
+  });
+  const openRestored = async (entry: object) => {
+    await renderApp({ "GET /api/audit-records": [entry] }, "/audit");
+    return (await screen.findByText("Frieren")).closest("tr")!;
+  };
+
+  it("says so, with every field that changed", async () => {
+    const row = await openRestored(restored(1, { status: "CURRENT", progress: 1, score: 50, notes: "Old" }, { status: "CURRENT", progress: 5, score: 80, notes: "New" }));
+
+    expect(row).toHaveTextContent("Frieren · Restore");
+    for (const text of ["Progress 1 → 5", "Score 50 of 100 → 80 of 100", "Notes changed"]) expect(row).toHaveTextContent(text);
+    expect(row).not.toHaveTextContent("Old");
+  });
+
+  it("shows a deletion", async () => {
+    expect(await openRestored(restored(1, { status: "CURRENT", progress: 2 }, null))).toHaveTextContent("Deleted from list, was Watching at 2");
+  });
+
+  it("shows why one failed or wasn't confirmed", async () => {
+    const row = await openRestored(restored(1, null, { status: "CURRENT", progress: 2 }, "unconfirmed", "AniList gave no clear answer"));
+
+    expect(row).toHaveTextContent("Unconfirmed");
+    expect(row).toHaveTextContent("AniList gave no clear answer");
+  });
+});
+
 const mirrorRecord = (id: number, showTitle: string, number: number | null, attemptedAt: string, outcome: string, failure?: string) => ({
   id,
   writtenBy: id === 2 ? "restore" : "mirror",
+  markedAs: "watched",
   attemptedAt,
   showTitle,
   episode: { season: 1, number, lastNumber: null, title: `Title ${id}` },
@@ -132,6 +166,13 @@ describe("media server changes", () => {
 
     const rows = within(await screen.findByRole("table", { name: "Media server changes" })).getAllByRole("row").slice(1);
     expect(rows.map((row) => within(row).getAllByRole("cell")[1].textContent)).toEqual(["Frieren · Mirror", "Frieren · Restore", "Bleach · Mirror"]);
+  });
+
+  it("says which episodes were marked as unwatched", async () => {
+    await openMirrorRecords([mirrorRecords[0], { ...mirrorRecords[1], markedAs: "unwatched" }]);
+
+    const rows = within(await screen.findByRole("table", { name: "Media server changes" })).getAllByRole("row").slice(1);
+    expect(rows.map((row) => within(row).getAllByRole("cell")[1].textContent)).toEqual(["Frieren · Mirror", "Frieren · Restore · Marked as unwatched"]);
   });
 
   it("shows an unconfirmed write as neither a failure nor a success", async () => {

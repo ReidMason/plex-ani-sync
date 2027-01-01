@@ -37,17 +37,34 @@ func (s *Source) PlayState(ctx context.Context, conn media.Connection, itemID st
 }
 
 func (s *Source) MarkPlayed(ctx context.Context, conn media.Connection, itemID string) (*time.Time, error) {
-	query := url.Values{"key": {itemID}, "identifier": {"com.plexapp.plugins.library"}}
-	resp, err := s.get(ctx, s.client.sendOnce, conn, "/:/scrobble?"+query.Encode(), nil)
+	err := s.sendMark(ctx, conn, "/:/scrobble", itemID)
 	if errors.Is(err, media.ErrNoAccess) {
 		return nil, err
-	}
-	if err == nil {
-		resp.Body.Close()
 	}
 	state, readErr := s.PlayState(ctx, conn, itemID)
 	if state.Played {
 		return state.LastPlayedAt, nil
 	}
 	return nil, whyUnplayed(err, readErr)
+}
+
+func (s *Source) MarkUnplayed(ctx context.Context, conn media.Connection, itemID string) error {
+	err := s.sendMark(ctx, conn, "/:/unscrobble", itemID)
+	if errors.Is(err, media.ErrNoAccess) {
+		return err
+	}
+	state, readErr := s.PlayState(ctx, conn, itemID)
+	if readErr == nil && !state.Played {
+		return nil
+	}
+	return whyUnchanged(err, readErr, errStillPlayed)
+}
+
+func (s *Source) sendMark(ctx context.Context, conn media.Connection, path, itemID string) error {
+	query := url.Values{"key": {itemID}, "identifier": {"com.plexapp.plugins.library"}}
+	resp, err := s.get(ctx, s.client.sendOnce, conn, path+"?"+query.Encode(), nil)
+	if err == nil {
+		resp.Body.Close()
+	}
+	return err
 }

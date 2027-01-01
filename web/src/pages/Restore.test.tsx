@@ -5,6 +5,7 @@ import type { FakeRoutes } from "@/test/fakeApi";
 import { renderApp } from "@/test/renderApp";
 
 const plex = { id: 1, url: "http://plex.local:32400", kind: "plex" };
+const jellyfin = { id: 2, url: "http://jellyfin.local:8096", kind: "jellyfin" };
 const hoursAgo = (n: number) => new Date(Date.now() - n * 3_600_000).toISOString();
 const origin = { kind: "plex", address: "http://old.local:32400" };
 const backup = { id: 7, madeAt: hoursAgo(48), trigger: "manual", origin, items: 1204 };
@@ -20,7 +21,7 @@ const changes = {
   skipped: [{ title: "Lost", library: "Drama", reason: "The server no longer has it", episodes: [{ ...episode("l1", 1, 1, "Pilot"), watched: true }, { ...episode("l2", 1, 2, "Tabula Rasa"), watched: false }] }],
 };
 
-const planOf = (mediaSource: object = {}) => ({ madeAt: hoursAgo(2), backup, mediaSource: { target: plex, account: "same", ...changes, ...mediaSource } });
+const planOf = (mediaSource: object = {}) => ({ madeAt: hoursAgo(2), backup, mediaSource: { target: plex, sameServer: true, account: "same", ...changes, ...mediaSource } });
 const nothing = { additions: [], removals: [], skipped: [] };
 
 const openRestore = (routes: FakeRoutes = {}, path = "/backups/restore") => renderApp({ "GET /api/backups": [backup], "GET /api/restore/plan": planOf(), ...routes }, path);
@@ -131,15 +132,32 @@ describe("Restore page", () => {
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   });
 
-  it("shows removals without letting them be ticked or approved", async () => {
-    const { user } = await openRestore();
-
+  it("marks as unwatched only what was ticked, apart from what adds history", async () => {
+    const plan = planOf();
+    const failure = "It was played again during the restore";
+    const left = { ...plan, mediaSource: { ...plan.mediaSource, removals: [{ ...changes.removals[0], episodes: [{ ...changes.removals[0].episodes[0], failure }] }] } };
+    let attempts = 0;
+    const applied = { backup: { ...backup, id: 8, trigger: "before_restore" }, notNeeded: 0 };
+    const { api, user } = await openRestore({
+      "GET /api/restore/plan": plan,
+      "POST /api/restore/plan/apply": () =>
+        attempts++ === 0 ? { ...applied, plan: left, written: 0, failed: 1 } : { ...applied, plan: { ...plan, mediaSource: { ...plan.mediaSource, removals: [] } }, written: 1, failed: 0 },
+    });
     const removals = await removing();
-    await user.click(removals.getByRole("button", { name: /Frieren/ }));
-    await removals.findByRole("checkbox", { name: /Aura/ });
-    for (const checkbox of removals.getAllByRole("checkbox")) expect(checkbox).toBeDisabled();
-    expect(removals.getByText(/isn't possible yet/)).toBeVisible();
-    expect(removals.queryByRole("button", { name: /^Mark/ })).not.toBeInTheDocument();
+    expect(removals.getByText(/play dates, play counts and resume positions/)).toBeVisible();
+    expect(removals.getByRole("button", { name: "Mark 0 episodes as unwatched" })).toBeDisabled();
+
+    await user.click(removals.getByRole("checkbox", { name: "Frieren" }));
+    await user.click(removals.getByRole("button", { name: "Mark 1 episode as unwatched" }));
+
+    expect(await screen.findByText("1 episode could not be marked")).toBeVisible();
+    expect((await removing()).getByText(new RegExp(failure))).toBeVisible();
+    expect(await api.requestsTo("POST", "/api/restore/plan/apply")[0].json()).toEqual({ planMadeAt: plan.madeAt, removals: ["f9"] });
+
+    await user.click((await removing()).getByRole("button", { name: "Mark 1 episode as unwatched" }));
+
+    expect(await screen.findByText("Marked 1 episode as unwatched")).toBeVisible();
+    expect(screen.queryByRole("region", { name: /Mark as unwatched/ })).not.toBeInTheDocument();
   });
 
   it("restores only what is ticked, and leaves what failed in the plan with its reason", async () => {
@@ -205,7 +223,7 @@ describe("Restore page", () => {
       "GET /api/restore/run": () => (ended ? null : { kind: "apply", startedAt: hoursAgo(1) }),
     });
 
-    expect(await screen.findByText(/Backing up the server, then marking episodes as watched\./)).toBeVisible();
+    expect(await screen.findByText(/Backing up the server, then marking the episodes you chose\./)).toBeVisible();
     expect((await adding()).getByRole("button", { name: /^Mark/ })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Make a new plan" })).toBeDisabled();
     ended = true;
@@ -221,6 +239,50 @@ describe("Restore page", () => {
     await openRestore({ "GET /api/restore/plan": planOf({ account }) });
 
     expect(await screen.findByText(text)).toBeVisible();
+    expect((await adding()).getByText("0 of 4 episodes ticked")).toBeVisible();
+  });
+
+  it("names another jellyfin user rather than a plex account", async () => {
+    await openRestore({ "GET /api/restore/plan": planOf({ target: jellyfin, account: "different" }) });
+
+    expect(await screen.findByText(/made as another Jellyfin user/)).toBeVisible();
+    expect((await adding()).getByText("0 of 4 episodes ticked")).toBeVisible();
+  });
+
+  it("plans a restore to another server once it is chosen", async () => {
+    const { api, user } = await openRestore(
+      {
+        "GET /api/media-sources": [plex, jellyfin],
+        "GET /api/restore/plan": { status: 404, body: { error: "no_plan" } },
+        "POST /api/restore/plan": planOf({ target: jellyfin, sameServer: false, account: "separate" }),
+      },
+      "/backups/restore?backup=7",
+    );
+
+    expect(await screen.findByRole("radio", { name: /The server it was backed up from/ })).toBeChecked();
+    await user.click(await screen.findByRole("radio", { name: /http:\/\/jellyfin.local:8096/ }));
+    await user.click(screen.getByRole("button", { name: "Make a plan" }));
+
+    expect(await screen.findByText(/history in this backup is from/)).toHaveTextContent(
+      "The history in this backup is from http://old.local:32400 (Plex). It would be written to another server, http://jellyfin.local:8096 (Jellyfin), for the account you use there.",
+    );
+    expect(await api.requestsTo("POST", "/api/restore/plan")[0].json()).toEqual({ backupId: 7, mediaSourceId: 2 });
+    expect((await adding()).getByText("4 of 4 episodes ticked")).toBeVisible();
+    expect((await removing()).getByText("0 of 1 episode ticked")).toBeVisible();
+    expect((await removing()).getByText(/may be this server's own history/)).toBeVisible();
+  });
+
+  it("plans again for the same other server", async () => {
+    await openRestore({ "GET /api/media-sources": [plex, jellyfin], "GET /api/restore/plan": planOf({ target: jellyfin, sameServer: false, account: "separate" }) });
+
+    expect(await screen.findByRole("radio", { name: /http:\/\/jellyfin.local:8096/ })).toBeChecked();
+  });
+
+  it("ticks nothing for another server when the plex accounts differ", async () => {
+    await openRestore({ "GET /api/restore/plan": planOf({ sameServer: false, account: "different" }) });
+
+    expect(await screen.findByText(/made with another Plex account/)).toBeVisible();
+    expect(screen.getByText(/written to another server/)).toBeVisible();
     expect((await adding()).getByText("0 of 4 episodes ticked")).toBeVisible();
   });
 

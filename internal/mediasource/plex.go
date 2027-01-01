@@ -41,6 +41,8 @@ type PlexServers interface {
 	// MarkPlayed always stamps the server's current time, and raises the play count each time. It returns the date the server then shows,
 	// media.ErrItemGone, or media.ErrUnconfirmed when the item may have been marked.
 	MarkPlayed(ctx context.Context, c media.Connection, itemID string) (*time.Time, error)
+	// MarkUnplayed also clears the play date, play count and resume position. It returns media.ErrItemGone, or media.ErrUnconfirmed when the item may have been marked.
+	MarkUnplayed(ctx context.Context, c media.Connection, itemID string) error
 }
 
 type plexConnector struct {
@@ -49,12 +51,21 @@ type plexConnector struct {
 }
 
 func (p plexConnector) open(ctx context.Context, userID int64, src store.MediaSource) (OpenSource, error) {
+	return p.connect(ctx, userID, src)
+}
+
+func (p plexConnector) openToRestore(ctx context.Context, userID int64, src store.MediaSource) (RestorableSource, error) {
+	opened, err := p.connect(ctx, userID, src)
+	return restorablePlex{opened}, err
+}
+
+func (p plexConnector) connect(ctx context.Context, userID int64, src store.MediaSource) (openPlex, error) {
 	token, err := p.account.AccountToken(ctx, userID)
 	if errors.Is(err, plexaccount.ErrNotLinked) || errors.Is(err, plexaccount.ErrUnusableSignIn) {
-		return nil, SignInError{err}
+		return openPlex{}, SignInError{err}
 	}
 	if err != nil {
-		return nil, err
+		return openPlex{}, err
 	}
 	return openPlex{account: p.account, servers: p.servers, conn: media.Connection{URL: src.URL, Token: token}}, nil
 }
@@ -97,6 +108,12 @@ func (o openPlex) PlayState(ctx context.Context, itemID string) (media.PlayState
 // Plex ignores any date it is sent.
 func (o openPlex) MarkPlayed(ctx context.Context, itemID string, _ *time.Time) (*time.Time, error) {
 	return o.servers.MarkPlayed(ctx, o.conn, itemID)
+}
+
+type restorablePlex struct{ openPlex }
+
+func (r restorablePlex) MarkUnplayed(ctx context.Context, itemID string) error {
+	return r.servers.MarkUnplayed(ctx, r.conn, itemID)
 }
 
 func (p plexConnector) signInsNeeded(ctx context.Context, userID int64, sources []store.MediaSource) (map[int64]bool, error) {

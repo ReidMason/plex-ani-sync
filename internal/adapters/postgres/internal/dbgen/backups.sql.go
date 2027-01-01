@@ -42,6 +42,7 @@ WHERE b.trigger IN ('daily', 'before_restore')
             AND newer.made_at <= $2
             AND (newer.made_at, newer.id) > (b.made_at, b.id)
             AND (newer.incomplete = '' OR b.incomplete <> '')
+            AND (newer.items > 0 OR b.items = 0)
     )
 RETURNING b.id, b.user_id
 `
@@ -57,7 +58,7 @@ type DeleteExpiredBackupsRow struct {
 }
 
 // Keeps the newest and the newest whole one of each origin. An upload never counts as either, as it can be another person's,
-// and nor does one dated in the future, as the clock was wrong when it was made.
+// and nor does one dated in the future, as the clock was wrong when it was made. An empty one only replaces others that are.
 func (q *Queries) DeleteExpiredBackups(ctx context.Context, arg DeleteExpiredBackupsParams) ([]DeleteExpiredBackupsRow, error) {
 	rows, err := q.db.Query(ctx, deleteExpiredBackups, arg.MadeBefore, arg.Now)
 	if err != nil {

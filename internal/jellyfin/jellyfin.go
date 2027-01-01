@@ -64,4 +64,6 @@ type Client interface {
 	// MarkPlayed returns the play date the server then shows, which is its current time without a playedAt, and repeating it can change that date or raise the play count.
 	// It fails like Libraries, or returns media.ErrItemGone, or media.ErrUnconfirmed when the item may have been marked.
 	MarkPlayed(ctx context.Context, serverURL string, s SignIn, itemID string, playedAt *time.Time) (*time.Time, error)
+	// MarkUnplayed also clears the play date, play count and resume position, of every Episode the item holds. It fails like MarkPlayed.
+	MarkUnplayed(ctx context.Context, serverURL string, s SignIn, itemID string) error
 }

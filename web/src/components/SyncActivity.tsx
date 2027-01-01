@@ -143,7 +143,7 @@ export function SyncActivity() {
               <ListItemBody>{r.title || `AniList #${r.anilistId}`}</ListItemBody>
               <ListItemTrailing>
                 <Text as="span" size="sm" tone={r.outcome === "failed" ? "destructive" : "muted"}>
-                  {r.before ? `${r.before.progress}` : "new"} to {r.after.progress}
+                  {r.before ? `${r.before.progress}` : "new"} to {r.after ? r.after.progress : "deleted"}
                   {r.outcome === "failed" ? " · failed" : ""}
                 </Text>
               </ListItemTrailing>

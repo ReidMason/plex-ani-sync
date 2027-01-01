@@ -278,12 +278,12 @@ describe("Backups page", () => {
     expect(whole).not.toHaveTextContent("Incomplete");
   });
 
-  it("offers to restore a server's backup but not AniList's, which can't be planned yet", async () => {
+  it("offers to restore a backup of a server or of AniList", async () => {
     await openBackups({ "GET /api/backups": [aniListBackup, backup(1, plex, 7)] });
     await screen.findByText("412 entries");
 
     const [ofAniList, ofPlex] = await rows();
-    expect(within(ofAniList).queryByRole("link", { name: "Restore" })).not.toBeInTheDocument();
+    expect(within(ofAniList).getByRole("link", { name: "Restore" })).toBeVisible();
     expect(within(ofAniList).getByRole("link", { name: "Download" })).toBeVisible();
     expect(within(ofPlex).getByRole("link", { name: "Restore" })).toBeVisible();
   });

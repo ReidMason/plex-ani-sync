@@ -26,6 +26,9 @@ type MediaSourceChanges struct {
 	Additions []ShowChanges `json:"additions"`
 	Removals  []ShowChanges `json:"removals"`
 	Skipped   []Skipped     `json:"skipped"`
+
+	outcomes  map[string]outcome
+	isMatched bool
 }
 
 // ShowChanges has a Show as it is on the server now.
@@ -100,6 +103,8 @@ type Found struct {
 	ShowExternalIDs media.ExternalIDs
 	ExternalIDs     media.ExternalIDs
 	Watched         bool
+	// LastPlayedAt is the real date, and ShownPlayedAt the one the server gives.
+	LastPlayedAt, ShownPlayedAt *time.Time
 }
 
 // Recheck finds the item of a planned change again. The doubt says why it may not be the same Episode any more, and is empty when it is.
@@ -115,27 +120,78 @@ func (i Items) Recheck(show ShowChanges, planned EpisodeChange) (found Found, do
 	}
 	return Found{
 		EpisodeRef: now.ref(), ShowTitle: now.show.Title, ShowExternalIDs: idsOf(now.show.ExternalIDs), ExternalIDs: idsOf(now.ExternalIDs), Watched: now.Watched,
+		LastPlayedAt: now.LastPlayedAt, ShownPlayedAt: now.ShownPlayedAt,
 	}, ""
 }
 
-// CompareMediaSources finds items by the server's own IDs, so both must be of the same server. Items that aren't in the Backup are left out.
-func CompareMediaSources(saved, current backup.MediaSource) MediaSourceChanges {
-	now := ItemsOf(current)
-	additions, removals := newGroups[ShowChanges](), newGroups[ShowChanges]()
-	skipped := newGroups[Skipped]()
-	for _, before := range locate(saved) {
-		after, reason := now.find(before)
+// CompareMediaSources finds items by the server's own IDs when both are of the same server. Elsewhere, or when an item has gone, it matches Episodes by
+// the same rules as a Mirror. Items that aren't in the Backup are left out.
+func CompareMediaSources(saved, current backup.MediaSource, how Matching) MediaSourceChanges {
+	c := newComparison(saved, current, how)
+	unfound := c.saved
+	if how.IsSameServer {
+		unfound = c.compareByItemID()
+	}
+	if len(unfound) > 0 {
+		c.compareByMatching(unfound)
+	}
+	return MediaSourceChanges{
+		Additions: sortedChanges(c.additions), Removals: sortedChanges(c.removals), Skipped: sortedSkipped(c.skipped), outcomes: c.outcomes, isMatched: c.isMatched,
+	}
+}
+
+type comparison struct {
+	how                 Matching
+	saved, current      []located
+	now                 Items
+	additions, removals *groups[ShowChanges]
+	skipped             *groups[Skipped]
+	// outcomes has each item on the server that was compared.
+	outcomes  map[string]outcome
+	isMatched bool
+}
+
+func newComparison(saved, current backup.MediaSource, how Matching) *comparison {
+	return &comparison{
+		how: how, saved: locate(saved), current: locate(current), now: ItemsOf(current),
+		additions: newGroups[ShowChanges](), removals: newGroups[ShowChanges](), skipped: newGroups[Skipped](), outcomes: map[string]outcome{},
+	}
+}
+
+// compareByItemID returns the items that have gone.
+func (c *comparison) compareByItemID() (gone []located) {
+	for _, before := range c.saved {
+		after, reason := c.now.find(before)
 		switch {
+		case reason == reasonGone:
+			gone = append(gone, before)
 		case reason != "":
-			group := skipped.of(groupKey{before.show, reason}, Skipped{Title: before.show.Title, Library: before.library, Reason: reason})
-			group.Episodes = append(group.Episodes, SkippedEpisode{EpisodeRef: before.ref(), Watched: before.Watched})
+			c.skip(before, before.ref(), reason)
+			c.outcomes[after.ItemID] = outcome{doubt: reason}
 		case before.Watched && !after.Watched:
-			addChange(additions, after, before.LastPlayedAt)
+			c.add(after, before.LastPlayedAt)
 		case !before.Watched && after.Watched:
-			addChange(removals, after, after.LastPlayedAt)
+			c.remove(after)
+		default:
+			c.outcomes[after.ItemID] = outcome{}
 		}
 	}
-	return MediaSourceChanges{Additions: sortedChanges(additions), Removals: sortedChanges(removals), Skipped: sortedSkipped(skipped)}
+	return gone
+}
+
+func (c *comparison) add(item located, lastPlayedAt *time.Time) {
+	addChange(c.additions, item, lastPlayedAt)
+	c.outcomes[item.ItemID] = outcome{isChange: true}
+}
+
+func (c *comparison) remove(item located) {
+	addChange(c.removals, item, item.LastPlayedAt)
+	c.outcomes[item.ItemID] = outcome{isChange: true}
+}
+
+func (c *comparison) skip(before located, ref mirror.EpisodeRef, reason string) {
+	group := c.skipped.of(groupKey{before.show, reason}, Skipped{Title: before.show.Title, Library: before.library, Reason: reason})
+	group.Episodes = append(group.Episodes, SkippedEpisode{EpisodeRef: ref, Watched: before.Watched})
 }
 
 func addChange(to *groups[ShowChanges], item located, lastPlayedAt *time.Time) {

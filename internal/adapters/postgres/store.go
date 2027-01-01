@@ -53,6 +53,20 @@ func int4(p *int) pgtype.Int4 {
 	return pgtype.Int4{Int32: int32(*p), Valid: true}
 }
 
+func textPtr(v pgtype.Text) *string {
+	if !v.Valid {
+		return nil
+	}
+	return &v.String
+}
+
+func optionalText(p *string) pgtype.Text {
+	if p == nil {
+		return pgtype.Text{}
+	}
+	return pgtype.Text{String: *p, Valid: true}
+}
+
 func (s *Store) Ping(ctx context.Context) error {
 	_, err := s.q.Ping(ctx)
 	return err
@@ -123,15 +137,18 @@ func (s *Store) UpsertAniListMedia(ctx context.Context, fetchedAt time.Time, med
 
 func (s *Store) DeleteAniListMedia(ctx context.Context) error { return s.q.DeleteAniListMedia(ctx) }
 
-func (s *Store) InsertAuditRecord(ctx context.Context, r store.AuditRecord) error {
-	p := dbgen.InsertAuditRecordParams{
+func (s *Store) InsertAuditRecord(ctx context.Context, r store.AuditRecord) (int64, error) {
+	return s.q.InsertAuditRecord(ctx, dbgen.InsertAuditRecordParams{
 		UserID: r.UserID, CreatedAt: ts(r.CreatedAt), Trigger: r.Trigger, AnilistID: r.AniListID,
-		BeforeProgress: int4(r.BeforeProgress), AfterStatus: r.AfterStatus, AfterProgress: int32(r.AfterProgress), Outcome: r.Outcome,
-	}
-	if r.BeforeStatus != nil {
-		p.BeforeStatus = pgtype.Text{String: *r.BeforeStatus, Valid: true}
-	}
-	return s.q.InsertAuditRecord(ctx, p)
+		BeforeStatus: optionalText(r.BeforeStatus), BeforeProgress: int4(r.BeforeProgress),
+		AfterStatus: optionalText(r.AfterStatus), AfterProgress: int4(r.AfterProgress), Outcome: r.Outcome, DetailsEncrypted: r.DetailsEncrypted,
+	})
+}
+
+func (s *Store) FinishAuditRecord(ctx context.Context, id int64, r store.AuditResult) error {
+	return s.q.FinishAuditRecord(ctx, dbgen.FinishAuditRecordParams{
+		ID: id, AfterStatus: optionalText(r.AfterStatus), AfterProgress: int4(r.AfterProgress), Outcome: r.Outcome, DetailsEncrypted: r.DetailsEncrypted,
+	})
 }
 
 func (s *Store) ListAuditRecords(ctx context.Context, userID int64) ([]store.AuditRecord, error) {
@@ -143,10 +160,8 @@ func (s *Store) ListAuditRecords(ctx context.Context, userID int64) ([]store.Aud
 	for i, r := range rows {
 		out[i] = store.AuditRecord{
 			ID: r.ID, UserID: userID, CreatedAt: r.CreatedAt.Time, Trigger: r.Trigger, AniListID: r.AnilistID,
-			BeforeProgress: intPtr(r.BeforeProgress), AfterStatus: r.AfterStatus, AfterProgress: int(r.AfterProgress), Outcome: r.Outcome,
-		}
-		if r.BeforeStatus.Valid {
-			out[i].BeforeStatus = &r.BeforeStatus.String
+			BeforeStatus: textPtr(r.BeforeStatus), BeforeProgress: intPtr(r.BeforeProgress),
+			AfterStatus: textPtr(r.AfterStatus), AfterProgress: intPtr(r.AfterProgress), Outcome: r.Outcome, DetailsEncrypted: r.DetailsEncrypted,
 		}
 	}
 	return out, nil
@@ -458,7 +473,7 @@ func (s *Store) MirrorPlan(ctx context.Context, userID int64) (store.MirrorPlan,
 func (s *Store) InsertMirrorRecord(ctx context.Context, r store.MirrorRecord) (int64, error) {
 	e := r.Episode
 	return s.q.InsertMirrorRecord(ctx, dbgen.InsertMirrorRecordParams{
-		UserID: r.UserID, WrittenBy: string(r.WrittenBy), AttemptedAt: ts(r.AttemptedAt), MediaSourceUrl: r.MediaSourceURL, MediaSourceKind: r.MediaSourceKind, ItemID: r.ItemID,
+		UserID: r.UserID, WrittenBy: string(r.WrittenBy), MarkedAs: string(r.MarkedAs), AttemptedAt: ts(r.AttemptedAt), MediaSourceUrl: r.MediaSourceURL, MediaSourceKind: r.MediaSourceKind, ItemID: r.ItemID,
 		ShowTvdbID: e.ShowTVDBID, ShowTitle: r.ShowTitle, Season: int32(e.Season), EpisodeNumber: int4(e.Number), LastEpisodeNumber: int4(e.LastNumber),
 		EpisodeTitle: r.EpisodeTitle, EpisodeTvdbID: e.TVDBID, EpisodeTmdbID: e.TMDBID, EpisodeImdbID: e.IMDBID,
 		RealPlayedAt: tsOrNull(r.RealPlayedAt), Outcome: string(r.Result.Outcome), Failure: r.Result.Failure, MediaSourceIdentity: r.MediaSourceIdentity,
@@ -479,7 +494,7 @@ func (s *Store) ListMirrorRecords(ctx context.Context, userID int64) ([]store.Mi
 	out := make([]store.MirrorRecord, len(rows))
 	for i, r := range rows {
 		out[i] = store.MirrorRecord{
-			ID: r.ID, UserID: userID, WrittenBy: store.MirrorWriter(r.WrittenBy), AttemptedAt: r.AttemptedAt.Time, MediaSourceURL: r.MediaSourceUrl, MediaSourceKind: r.MediaSourceKind,
+			ID: r.ID, UserID: userID, WrittenBy: store.MirrorWriter(r.WrittenBy), MarkedAs: store.MarkedAs(r.MarkedAs), AttemptedAt: r.AttemptedAt.Time, MediaSourceURL: r.MediaSourceUrl, MediaSourceKind: r.MediaSourceKind,
 			ShowTitle: r.ShowTitle, EpisodeTitle: r.EpisodeTitle,
 			Episode: store.MirroredEpisode{Season: int(r.Season), Number: intPtr(r.EpisodeNumber), LastNumber: intPtr(r.LastEpisodeNumber)},
 			Result:  store.MirrorResult{Outcome: store.MirrorOutcome(r.Outcome), Failure: r.Failure},
@@ -501,7 +516,7 @@ func (s *Store) ListFalsePlays(ctx context.Context, userID int64) ([]store.False
 				ShowTVDBID: r.ShowTvdbID, Season: int(r.Season), Number: intPtr(r.EpisodeNumber), LastNumber: intPtr(r.LastEpisodeNumber),
 				TVDBID: r.EpisodeTvdbID, TMDBID: r.EpisodeTmdbID, IMDBID: r.EpisodeImdbID,
 			},
-			ShownPlayedAt: timePtr(r.ShownPlayedAt), RealPlayedAt: timePtr(r.RealPlayedAt),
+			ShownPlayedAt: timePtr(r.ShownPlayedAt), RealPlayedAt: timePtr(r.RealPlayedAt), UnwatchedAt: timePtr(r.UnwatchedAt),
 		}
 	}
 	return out, nil

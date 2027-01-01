@@ -6,16 +6,19 @@ import (
 
 	"github.com/ReidMason/plex-ani-sync/internal/store"
 	"github.com/ReidMason/plex-ani-sync/internal/syncing"
+	"github.com/ReidMason/plex-ani-sync/internal/trackers"
 )
 
 func (h *handlers) makeRestorePlan(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
 	var body struct {
 		BackupID int64 `json:"backupId"`
+		// MediaSourceID is left out to restore to the server the Backup was made of.
+		MediaSourceID int64 `json:"mediaSourceId"`
 	}
 	if !decodeJSON(w, r, &body, maxSmallBodyBytes, codeInvalidBody) {
 		return
 	}
-	plan, err := h.Sync.MakeRestorePlan(s.UserID, body.BackupID)
+	plan, err := h.Sync.MakeRestorePlan(s.UserID, body.BackupID, body.MediaSourceID)
 	var unavailable syncing.RestoreTargetUnavailableError
 	switch {
 	case errors.Is(err, syncing.ErrSyncInProgress):
@@ -30,6 +33,7 @@ func (h *handlers) makeRestorePlan(w http.ResponseWriter, r *http.Request, s sto
 		writeError(w, http.StatusConflict, codeNoRestoreTarget)
 	case errors.As(err, &unavailable):
 		writeErrorBody(w, http.StatusBadGateway, map[string]any{"error": codeRestoreTargetDown, "unavailableMediaSources": unavailable.Unavailable})
+	case writeAniListRestoreError(w, err):
 	case err != nil:
 		internalError(w, h.Logger, err)
 	default:
@@ -47,8 +51,6 @@ func (h *handlers) applyRestorePlan(w http.ResponseWriter, r *http.Request, s st
 	switch {
 	case errors.Is(err, syncing.ErrInvalidItems):
 		writeError(w, http.StatusBadRequest, codeInvalidItems)
-	case errors.Is(err, syncing.ErrRemovalsNotSupported):
-		writeError(w, http.StatusUnprocessableEntity, codeRemovalsNotSupported)
 	case errors.Is(err, syncing.ErrNoPlan):
 		writeError(w, http.StatusNotFound, codeNoPlan)
 	case errors.Is(err, syncing.ErrChangesNotInPlan):
@@ -61,11 +63,28 @@ func (h *handlers) applyRestorePlan(w http.ResponseWriter, r *http.Request, s st
 		writeError(w, http.StatusConflict, codeRestoreAccountChanged)
 	case errors.As(err, &unavailable):
 		writeErrorBody(w, http.StatusBadGateway, map[string]any{"error": codeRestoreTargetDown, "unavailableMediaSources": unavailable.Unavailable})
+	case writeAniListRestoreError(w, err):
 	case err != nil:
 		internalError(w, h.Logger, err)
 	default:
 		writeJSON(w, applied)
 	}
+}
+
+// writeAniListRestoreError reports false, and writes nothing, for an error that isn't about AniList.
+func writeAniListRestoreError(w http.ResponseWriter, err error) bool {
+	var unavailable syncing.RestoreTrackerUnavailableError
+	switch {
+	case errors.Is(err, syncing.ErrAniListNotLinked):
+		writeError(w, http.StatusConflict, codeAniListNotLinked)
+	case errors.Is(err, trackers.ErrNotAuthorised):
+		writeError(w, http.StatusConflict, codeNotAuthorised)
+	case errors.As(err, &unavailable):
+		writeErrorBody(w, http.StatusBadGateway, map[string]any{"error": codeRestoreTrackerDown, "failedTracker": unavailable.Failed})
+	default:
+		return false
+	}
+	return true
 }
 
 func (h *handlers) storedRestorePlan(w http.ResponseWriter, r *http.Request, s store.SessionUser) {

@@ -32,6 +32,7 @@ const columns: RecordColumn<MirrorRecord>[] = [
         <Text as="span" tone="muted">
           {" "}
           · {writers[r.writtenBy]}
+          {r.markedAs === "unwatched" && " · Marked as unwatched"}
         </Text>
       </>
     ),

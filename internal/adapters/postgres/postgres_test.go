@@ -184,10 +184,10 @@ func TestAuditRecordsKeepAbsentBeforeState(t *testing.T) {
 	uid := newUser(t, s)
 	at := time.Now().UTC().Truncate(time.Microsecond)
 	for _, r := range []store.AuditRecord{
-		{UserID: uid, CreatedAt: at, Trigger: "manual", AniListID: 1, AfterStatus: "CURRENT", AfterProgress: 3, Outcome: "succeeded"},
-		{UserID: uid, CreatedAt: at, Trigger: "manual", AniListID: 2, BeforeStatus: ptr("PLANNING"), BeforeProgress: ptr(0), AfterStatus: "CURRENT", AfterProgress: 1, Outcome: "failed"},
+		{UserID: uid, CreatedAt: at, Trigger: "manual", AniListID: 1, AfterStatus: ptr("CURRENT"), AfterProgress: ptr(3), Outcome: "succeeded"},
+		{UserID: uid, CreatedAt: at, Trigger: "manual", AniListID: 2, BeforeStatus: ptr("PLANNING"), BeforeProgress: ptr(0), AfterStatus: ptr("CURRENT"), AfterProgress: ptr(1), Outcome: "failed"},
 	} {
-		if err := s.InsertAuditRecord(ctx, r); err != nil {
+		if _, err := s.InsertAuditRecord(ctx, r); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -503,6 +503,7 @@ func TestOnlyExpiredBackupsWithNewerOnesOfTheSameOriginAreDeleted(t *testing.T) 
 		trigger    string
 		origin     store.BackupOrigin
 		incomplete bool
+		empty      bool
 	}
 	for name, c := range map[string]struct {
 		rows    []row
@@ -559,6 +560,10 @@ func TestOnlyExpiredBackupsWithNewerOnesOfTheSameOriginAreDeleted(t *testing.T) 
 		"not for one dated in the future, left by a clock that was wrong": {
 			rows: []row{{name: "future", daysOld: -3000, trigger: "daily"}, {name: "daily", daysOld: 41, trigger: "daily"}},
 		},
+		"not for a newer empty one, made before restoring a lost list": {
+			rows:    []row{{name: "empty", trigger: "before_restore", empty: true}, {name: "older empty", daysOld: 40, trigger: "before_restore", empty: true}, {name: "last with entries", daysOld: 41, trigger: "daily"}},
+			deleted: []string{"older empty"},
+		},
 		"all but one of those made at the same moment": {
 			rows:    []row{{name: "first", daysOld: 41, trigger: "daily"}, {name: "second", daysOld: 41, trigger: "daily"}},
 			deleted: []string{"first"},
@@ -573,7 +578,10 @@ func TestOnlyExpiredBackupsWithNewerOnesOfTheSameOriginAreDeleted(t *testing.T) 
 				if r.origin == (store.BackupOrigin{}) {
 					r.origin = plex
 				}
-				b := store.NewBackup{UserID: userID, MadeAt: now.Add(-time.Duration(r.daysOld * 24 * float64(time.Hour))), Trigger: r.trigger, Origin: r.origin, ContentsEncrypted: []byte("sealed")}
+				b := store.NewBackup{UserID: userID, MadeAt: now.Add(-time.Duration(r.daysOld * 24 * float64(time.Hour))), Trigger: r.trigger, Origin: r.origin, Items: 1, ContentsEncrypted: []byte("sealed")}
+				if r.empty {
+					b.Items = 0
+				}
 				if r.incomplete {
 					b.Incomplete = "not_authorised"
 				}

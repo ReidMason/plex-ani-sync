@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -38,6 +39,8 @@ type Episode struct {
 	// Path defaults to one of its own.
 	Path        string
 	WithoutPath bool
+	// OtherVersions has the paths of any further versions of the file.
+	OtherVersions []string
 }
 
 // AddLibrary adds a library of the given Jellyfin collection type, such as "tvshows" or "movies". An empty type is left out, as for mixed content.
@@ -168,7 +171,7 @@ func (s *Server) userViews(w http.ResponseWriter, r *http.Request, _ string) {
 func (s *Server) items(w http.ResponseWriter, r *http.Request, username string) {
 	q := r.URL.Query()
 	if q.Has("ids") {
-		s.itemsByID(w, q.Get("ids"), username)
+		s.itemsByID(w, strings.Split(q.Get("ids"), ","), fieldsOf(q), username)
 		return
 	}
 	l := s.library(q.Get("parentId"))
@@ -189,11 +192,7 @@ func (s *Server) items(w http.ResponseWriter, r *http.Request, username string) 
 		items = l.seriesItems()
 	case "Episode":
 		items = l.episodeItems(username, q.Get("isMissing") == "false")
-		if !slices.Contains(strings.Split(q.Get("fields"), ","), "Path") {
-			for _, item := range items {
-				delete(item, "Path")
-			}
-		}
+		keepRequested(items, fieldsOf(q))
 	}
 	start, _ := strconv.Atoi(q.Get("startIndex"))
 	limit, err := strconv.Atoi(q.Get("limit"))
@@ -208,15 +207,29 @@ func (s *Server) items(w http.ResponseWriter, r *http.Request, username string) 
 	writeItems(w, append([]map[string]any{}, items[start:min(start+limit, len(items))]...), total, start)
 }
 
-func (s *Server) itemsByID(w http.ResponseWriter, id, username string) {
+func fieldsOf(q url.Values) []string { return strings.Split(q.Get("fields"), ",") }
+
+// Jellyfin only returns these when fields has them.
+func keepRequested(items []map[string]any, fields []string) {
+	for _, item := range items {
+		for _, name := range []string{"Path", "MediaSources", "MediaSourceCount"} {
+			if !slices.Contains(fields, name) {
+				delete(item, name)
+			}
+		}
+	}
+}
+
+func (s *Server) itemsByID(w http.ResponseWriter, ids, fields []string, username string) {
 	found := []map[string]any{}
 	for _, l := range s.libraries {
 		for _, item := range l.episodeItems(username, false) {
-			if item["Id"] == id {
+			if slices.Contains(ids, item["Id"].(string)) {
 				found = append(found, item)
 			}
 		}
 	}
+	keepRequested(found, fields)
 	writeItems(w, found, len(found), 0)
 }
 
@@ -263,7 +276,16 @@ func (l *library) episodeItems(username string, withoutVirtual bool) []map[strin
 			item["ProviderIds"] = map[string]string{}
 		}
 		if !e.WithoutPath {
-			item["Path"] = cmp.Or(e.Path, "/media/"+l.itemID(i)+".mkv")
+			path := cmp.Or(e.Path, "/media/"+l.itemID(i)+".mkv")
+			item["Path"] = path
+			sources := []map[string]any{{"Path": path}}
+			for _, other := range e.OtherVersions {
+				sources = append(sources, map[string]any{"Path": other})
+			}
+			item["MediaSources"] = sources
+			if len(sources) > 1 {
+				item["MediaSourceCount"] = len(sources)
+			}
 		}
 		if e.Virtual {
 			item["LocationType"] = "Virtual"

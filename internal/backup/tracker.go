@@ -67,15 +67,20 @@ type FuzzyDate struct {
 func OfAniList(madeAt time.Time, list anilist.DetailedList, incomplete Incompleteness) Document {
 	contents := &Tracker{ScoreFormat: list.ScoreFormat, CustomLists: list.CustomLists, Entries: make([]Entry, len(list.Entries))}
 	for i, e := range list.Entries {
-		contents.Entries[i] = Entry{
-			EntryID: e.ID, MediaID: e.MediaID, Title: titleOf(e), Episodes: e.Episodes, Status: e.Status, Progress: e.Progress, Score: e.Score,
-			Rewatches: e.Rewatches, Priority: e.Priority, Private: e.Private, HiddenFromStatusLists: e.HiddenFromStatusLists, Notes: e.Notes,
-			CustomLists: e.CustomLists, AdvancedScores: e.AdvancedScores, StartedAt: fuzzyDateOf(e.StartedAt), CompletedAt: fuzzyDateOf(e.CompletedAt),
-			CreatedAt: unixTime(e.CreatedAt, madeAt), UpdatedAt: unixTime(e.UpdatedAt, madeAt),
-		}
+		contents.Entries[i] = EntryOf(e, madeAt)
 	}
 	origin := Origin{Kind: KindAniList, Address: list.Username, Identity: KindAniList + ":" + strconv.Itoa(list.UserID)}
 	return Document{Format: format, Version: version, MadeAt: madeAt.UTC(), Origin: origin, Incomplete: incomplete, Tracker: contents}
+}
+
+// EntryOf gives an Entry read from AniList at a moment in the form of a Backup.
+func EntryOf(e anilist.DetailedEntry, readAt time.Time) Entry {
+	return Entry{
+		EntryID: e.ID, MediaID: e.MediaID, Title: titleOf(e), Episodes: e.Episodes, Status: e.Status, Progress: e.Progress, Score: e.Score,
+		Rewatches: e.Rewatches, Priority: e.Priority, Private: e.Private, HiddenFromStatusLists: e.HiddenFromStatusLists, Notes: e.Notes,
+		CustomLists: e.CustomLists, AdvancedScores: e.AdvancedScores, StartedAt: fuzzyDateOf(e.StartedAt), CompletedAt: fuzzyDateOf(e.CompletedAt),
+		CreatedAt: unixTime(e.CreatedAt, readAt), UpdatedAt: unixTime(e.UpdatedAt, readAt),
+	}
 }
 
 func titleOf(e anilist.DetailedEntry) *Title {
@@ -125,7 +130,8 @@ func (t *Tracker) validate(origin Origin, madeAt time.Time) error {
 			return invalid("entry %d: %s", i, problem)
 		}
 	}
-	if len(t.Entries) == 0 {
+	// An empty list is one a Restore can start from, and so is backed up before it.
+	if t.Entries == nil {
 		return invalid("no entries")
 	}
 	return nil

@@ -222,6 +222,8 @@ type Envelope struct {
 		Message string `json:"message"`
 		Status  int    `json:"status"`
 		Path    []any  `json:"path"`
+		// Validation is documented as messages by field name.
+		Validation json.RawMessage `json:"validation"`
 	} `json:"errors"`
 }
 

@@ -71,11 +71,11 @@ The Episodes a Mirror would mark as played, and on which Media Source, plus thos
 _Avoid_: Sync Plan
 
 **Mirror Record**:
-A permanent note of one attempt to mark an Episode as played on a Media Source: which User, Episode and server, whether it worked, the play date the server then showed and the real one, if known. Kept after the Media Source is removed, so a date Mirror created is never taken for a real one. A Restore keeps the same note of each Episode it marks, saying that it was a Restore.
+A permanent note of one attempt to mark an Episode as played on a Media Source: which User, Episode and server, whether it worked, the play date the server then showed and the real one, if known. Kept after the Media Source is removed, so a date Mirror created is never taken for a real one. A Restore keeps the same note of each Episode it marks as played or unplayed, saying that it was a Restore.
 _Avoid_: Audit Record (that is a change on a Tracker)
 
 **False Play**:
-A play Mirror or a Restore put on a server that carries a date the User didn't watch on, or may do because the server didn't confirm it. Its date is replaced by the real one, or by none if that isn't known, before it is used. A later play of the Episode is a real one.
+A play Mirror or a Restore put on a server that carries a date the User didn't watch on, or may do because the server didn't confirm it. Its date is replaced by the real one, or by none if that isn't known, before it is used. A later play of the Episode is a real one, and so is any after a Restore marks it unwatched.
 _Avoid_: Fake play, mirrored date
 
 **Tracker**:
@@ -129,7 +129,7 @@ A Scheduled Sync mode that also Syncs every change in the plan.
 _Avoid_: Full sync
 
 **Audit Record**:
-A permanent note of one change written, or attempted, on a Tracker: which User and Entry, whether a Scheduled Sync or a manual Sync made it, the Entry's state before and after, and whether it succeeded. A state before of "not on list" means the Entry was added. Kept so changes can be reviewed and later reverted.
+A permanent note of one change written, or attempted, on a Tracker: which User and Entry, whether a Scheduled Sync, a manual Sync or a Restore made it, the Entry's state before and after, and whether it succeeded, which a Restore can't always confirm. A state before of "not on list" means the Entry was added, and one after means a Restore deleted it. Kept so changes can be reviewed and later reverted.
 _Avoid_: History, log line
 
 **Backup**:
@@ -141,9 +141,9 @@ A Backup the project makes of each Media Source and Tracker that has none from t
 _Avoid_: Scheduled backup, auto backup
 
 **Restore**:
-Bringing a Media Source or Tracker back towards a Backup by writing chosen changes from a Restore Plan. What it writes to is backed up just before, and nothing is written if that fails.
+Bringing a Media Source or Tracker back towards a Backup by writing chosen changes from a Restore Plan. A Media Source's Backup can go to any of the User's Media Sources, of either kind. What it writes to is backed up just before, and nothing is written if that fails. It is the only thing that marks an Episode unwatched, which also clears its play count and resume position on the server.
 _Avoid_: Import, rollback, revert
 
 **Restore Plan**:
-The changes that would bring a Media Source or Tracker back to a Backup, split into those that add history back and those that remove history gained since. The User approves which to write; removals are never chosen for them. Nothing is chosen for them when the Backup isn't known to be of the Plex Account linked now, as it can be another person's history.
+The changes that would bring a Media Source or Tracker back to a Backup, split into those that add history back and those that remove history gained since. The User approves which to write; removals are never chosen for them. Nothing is chosen for them when the Backup is of another Jellyfin user on the same server, or when both are Plex servers and it isn't known to be of the Plex Account linked now, as it can be another person's history. The same goes for a Backup of another AniList account, and then the plan never proposes deleting Entries. Servers without accounts in common, such as Plex and Jellyfin, can't be compared, so there the plan only names both.
 _Avoid_: Sync Plan, Mirror Plan

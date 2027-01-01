@@ -14,6 +14,7 @@ import (
 var (
 	errRefused       = errors.New("request refused")
 	errStillUnplayed = errors.New("accepted, but still unplayed")
+	errStillPlayed   = errors.New("accepted, but still played")
 )
 
 // A server that answers with an error of its own, or a proxy that gave up waiting for it, can still carry the request out.
@@ -23,6 +24,10 @@ func isRefusal(status int) bool {
 
 // whyUnplayed explains an item that wasn't seen played after a mark. readErr is from reading it back.
 func whyUnplayed(markErr, readErr error) error {
+	return whyUnchanged(markErr, readErr, errStillUnplayed)
+}
+
+func whyUnchanged(markErr, readErr, unchanged error) error {
 	if errors.Is(markErr, errRefused) {
 		if errors.Is(readErr, media.ErrItemGone) {
 			return readErr
@@ -32,7 +37,7 @@ func whyUnplayed(markErr, readErr error) error {
 		}
 	}
 	if markErr == nil {
-		markErr = errStillUnplayed
+		markErr = unchanged
 	}
 	return fmt.Errorf("%w: %w", media.ErrUnconfirmed, errors.Join(markErr, readErr))
 }

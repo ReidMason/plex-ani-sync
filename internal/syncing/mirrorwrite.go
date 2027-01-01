@@ -105,7 +105,7 @@ func (w *serverWrites) writeFile(ctx context.Context, copies []*approvedCopy) {
 		return
 	}
 	// Recorded first, so that no write goes unrecorded if the app stops midway.
-	ids, err := w.record(ctx, copies)
+	ids, err := w.record(ctx, copies, store.MarkedAsWatched)
 	if err != nil {
 		w.logger.Error("could not record mirror write", "user_id", w.userID, "error", err)
 		failAll(copies, failureNotRecordable)
@@ -151,11 +151,11 @@ func (w *serverWrites) isStillUnplayed(ctx context.Context, copies []*approvedCo
 	return true
 }
 
-func (w *serverWrites) record(ctx context.Context, copies []*approvedCopy) ([]int64, error) {
+func (w *serverWrites) record(ctx context.Context, copies []*approvedCopy, as store.MarkedAs) ([]int64, error) {
 	ids := make([]int64, len(copies))
 	err := w.db.InTx(ctx, func(tx store.Store) (err error) {
 		for i, c := range copies {
-			if ids[i], err = tx.InsertMirrorRecord(ctx, w.recordOf(c)); err != nil {
+			if ids[i], err = tx.InsertMirrorRecord(ctx, w.recordOf(c, as)); err != nil {
 				return err
 			}
 		}
@@ -251,10 +251,10 @@ func (w *serverWrites) whyRefused(ctx context.Context) string {
 	return failureNoAccess
 }
 
-func (w *serverWrites) recordOf(c *approvedCopy) store.MirrorRecord {
+func (w *serverWrites) recordOf(c *approvedCopy, as store.MarkedAs) store.MirrorRecord {
 	ids := c.ExternalIDs
 	return store.MirrorRecord{
-		UserID: w.userID, WrittenBy: w.writtenBy, AttemptedAt: w.now(), MediaSourceURL: w.source.URL, MediaSourceKind: w.source.Kind, MediaSourceIdentity: w.identity, ItemID: c.itemID,
+		UserID: w.userID, WrittenBy: w.writtenBy, MarkedAs: as, AttemptedAt: w.now(), MediaSourceURL: w.source.URL, MediaSourceKind: w.source.Kind, MediaSourceIdentity: w.identity, ItemID: c.itemID,
 		ShowTitle: c.showTitle, EpisodeTitle: c.Title, RealPlayedAt: c.LastPlayedAt,
 		Episode: store.MirroredEpisode{
 			ShowTVDBID: c.tvdbID, Season: c.Season, Number: c.Number, LastNumber: c.LastNumber, TVDBID: ids.TVDB, TMDBID: ids.TMDB, IMDBID: ids.IMDB,
