@@ -18,18 +18,20 @@ const (
 
 // Document is a whole Backup. It holds the contents of one origin, whose kind says which field they are in.
 type Document struct {
-	Format      string       `json:"format"`
-	Version     int          `json:"version"`
-	MadeAt      time.Time    `json:"madeAt"`
-	Origin      Origin       `json:"origin"`
-	MediaSource *MediaSource `json:"mediaSource,omitempty"`
+	Format      string         `json:"format"`
+	Version     int            `json:"version"`
+	MadeAt      time.Time      `json:"madeAt"`
+	Origin      Origin         `json:"origin"`
+	Incomplete  Incompleteness `json:"incomplete,omitempty"`
+	MediaSource *MediaSource   `json:"mediaSource,omitempty"`
+	Tracker     *Tracker       `json:"tracker,omitempty"`
 }
 
 // Origin identifies what was backed up by details that outlive it.
 type Origin struct {
 	Kind    string `json:"kind"`
 	Address string `json:"address"`
-	// Identity is the server's own ID, whatever its address. On Jellyfin it has the user's ID too.
+	// Identity is the server's own ID, whatever its address. On Jellyfin it has the user's ID too, and for a Tracker it is the account's ID.
 	Identity string `json:"identity"`
 }
 
@@ -145,8 +147,11 @@ func externalIDsOf(ids media.ExternalIDs) *ExternalIDs {
 	return &out
 }
 
-// Items counts Episodes, including each one in an item that holds several.
+// Items counts a Tracker's Entries, or a Media Source's Episodes, including each one in an item that holds several.
 func (d Document) Items() int {
+	if d.Tracker != nil {
+		return len(d.Tracker.Entries)
+	}
 	total := 0
 	for _, library := range d.MediaSource.Libraries {
 		for _, show := range library.Shows {

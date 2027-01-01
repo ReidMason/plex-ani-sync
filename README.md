@@ -108,9 +108,9 @@ Addresses must be reachable from inside the container, so not `localhost`.
 
 ## Backups
 
-The Backups page saves what each User has watched on a media server: the watched state, last played date, play count and resume position of every Episode in every show library. They are kept when the server is removed from the app. They don't protect against losing the app's own database, so back that up too.
+The Backups page saves what each User has watched on a media server: the watched state, last played date, play count and resume position of every Episode in every show library. It also saves everything on each Entry of their AniList anime list, including private Entries and notes once AniList is authorised; otherwise only what is public, and the Backup is marked incomplete. Backups are kept when the server is removed from the app or AniList is unlinked. Backups don't protect against losing the app's own database, so back that up too.
 
-A Backup can be downloaded as a file and uploaded again later, including to a fresh install. Files aren't encrypted. They hold no passwords or tokens, but do hold everything in the Backup, such as the server's address and file paths. An upload can be up to 16 MiB, and 64 MiB once decompressed, which is enough for over 100,000 Episodes. A reverse proxy in front of the app needs to allow bodies of that size (`client_max_body_size` in nginx, which is 1 MB by default).
+A Backup can be downloaded as a file and uploaded again later, including to a fresh install. Files aren't encrypted. They hold no passwords or tokens, but do hold everything in the Backup, such as the server's address and file paths, or private AniList notes. An upload can be up to 16 MiB, and 64 MiB once decompressed, which is enough for over 100,000 Episodes. A reverse proxy in front of the app needs to allow bodies of that size (`client_max_body_size` in nginx, which is 1 MB by default).
 
 ## AniList setup
 

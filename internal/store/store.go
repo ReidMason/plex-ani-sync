@@ -199,11 +199,11 @@ type FalsePlay struct {
 	RealPlayedAt        *time.Time
 }
 
-// BackupOrigin identifies what a Backup was made of by details that outlive the Media Source.
+// BackupOrigin identifies what a Backup was made of by details that outlive the Media Source or Tracker.
 type BackupOrigin struct {
 	Kind    string
 	Address string
-	// Identity is the server's own ID, whatever its address. On Jellyfin it has the user's ID too.
+	// Identity is the server's own ID, whatever its address. On Jellyfin it has the user's ID too, and for a Tracker it is the account's ID.
 	Identity string
 }
 
@@ -213,6 +213,8 @@ type NewBackup struct {
 	Trigger string
 	Origin  BackupOrigin
 	Items   int
+	// Incomplete says why the Backup lacks some of what its origin holds; it is empty for a whole one.
+	Incomplete string
 	// ContentsEncrypted is the sealed document.
 	ContentsEncrypted []byte
 }
@@ -224,6 +226,8 @@ type Backup struct {
 	Trigger string
 	Origin  BackupOrigin
 	Items   int
+	// Incomplete is as in NewBackup.
+	Incomplete string
 }
 
 // BackupContents is the document of a saved Backup, and what its file is named after.

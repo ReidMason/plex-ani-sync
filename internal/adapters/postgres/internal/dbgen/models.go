@@ -51,6 +51,7 @@ type Backup struct {
 	OriginIdentity    string
 	Items             int32
 	ContentsEncrypted []byte
+	Incomplete        string
 }
 
 type JellyfinSignIn struct {

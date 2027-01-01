@@ -55,6 +55,8 @@ var (
 	earliestBackup = time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
 	// A Restore puts item IDs into requests to a server.
 	serverID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+	// A later version may have reasons of its own.
+	incompleteness = regexp.MustCompile(`^[a-z_]{0,64}$`)
 )
 
 // payload is the contents of one kind of origin.
@@ -64,12 +66,20 @@ type payload interface {
 
 // payload returns the contents that the kind of the origin calls for.
 func (d Document) payload() (payload, error) {
+	if d.MediaSource != nil && d.Tracker != nil {
+		return nil, invalid("both a media source and a tracker")
+	}
 	switch mediasource.Kind(d.Origin.Kind) {
 	case mediasource.KindPlex, mediasource.KindJellyfin:
 		if d.MediaSource == nil {
 			return nil, invalid("no media source")
 		}
 		return d.MediaSource, nil
+	case KindAniList:
+		if d.Tracker == nil {
+			return nil, invalid("no tracker")
+		}
+		return d.Tracker, nil
 	default:
 		return nil, fmt.Errorf("%w: %.50q", ErrUnknownKind, d.Origin.Kind)
 	}
@@ -175,6 +185,9 @@ func (d Document) validate() error {
 		if s == "" || len(s) > maxOriginLength || strings.ContainsFunc(s, unicode.IsControl) {
 			return invalid("origin")
 		}
+	}
+	if !incompleteness.MatchString(string(d.Incomplete)) {
+		return invalid("incompleteness")
 	}
 	return contents.validate(d.Origin, d.MadeAt)
 }
