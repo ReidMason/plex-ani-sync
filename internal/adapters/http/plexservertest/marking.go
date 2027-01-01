@@ -16,6 +16,21 @@ type Plays struct {
 	Last time.Time
 }
 
+// Details are everything an episode keeps about its plays, as Plex names them.
+type Details struct {
+	ViewCount    int   `json:"viewCount"`
+	LastViewedAt int64 `json:"lastViewedAt"`
+	ViewOffset   int64 `json:"viewOffset"`
+}
+
+// DetailsOf returns the details of an episode, by its rating key.
+func (s *Server) DetailsOf(ratingKey string) Details {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.episode(ratingKey)
+	return Details{ViewCount: e.ViewCount, LastViewedAt: e.LastViewedAt, ViewOffset: e.ViewOffset}
+}
+
 // SetClock changes where the server gets the current time, which is otherwise the real one.
 func (s *Server) SetClock(now func() time.Time) {
 	s.mu.Lock()
@@ -46,9 +61,10 @@ func (s *Server) PlayAt(ratingKey string, at time.Time) {
 func (s *Server) Unwatch(ratingKey string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	e := s.episode(ratingKey)
-	e.ViewCount, e.LastViewedAt, e.ViewOffset = 0, 0, 0
+	s.episode(ratingKey).unplay()
 }
+
+func (e *episode) unplay() { e.ViewCount, e.LastViewedAt, e.ViewOffset = 0, 0, 0 }
 
 // Reidentify gives an episode other external IDs, as fixing a wrong match can.
 func (s *Server) Reidentify(ratingKey string, guids ...string) {
@@ -68,7 +84,14 @@ func (s *Server) Marks() []string {
 	return slices.Clone(s.marks)
 }
 
-// FailMarks answers 500 to marking these episodes, which stay unplayed. Without any it stops failing.
+// Unmarks returns the rating key of each request to mark an episode as unplayed, in the order they came.
+func (s *Server) Unmarks() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.unmarks)
+}
+
+// FailMarks answers 500 to marking these episodes as played or unplayed, which changes nothing. Without any it stops failing.
 func (s *Server) FailMarks(ratingKeys ...string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -82,7 +105,7 @@ func (s *Server) GoDownOnMark(carryOut bool) {
 	s.goesDownOnMark, s.carriesOutLastMark = true, carryOut
 }
 
-// OnMark runs fn as each mark arrives, before it is carried out.
+// OnMark runs fn as each request to mark as played or unplayed arrives, before it is carried out.
 func (s *Server) OnMark(fn func(ratingKey string)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -128,9 +151,18 @@ func (s *Server) mark(e *episode) {
 }
 
 func (s *Server) scrobble(w http.ResponseWriter, r *http.Request) {
+	s.receiveMark(w, r, &s.marks, s.mark)
+}
+
+// Each episode in a shared file is marked as unplayed on its own.
+func (s *Server) unscrobble(w http.ResponseWriter, r *http.Request) {
+	s.receiveMark(w, r, &s.unmarks, (*episode).unplay)
+}
+
+func (s *Server) receiveMark(w http.ResponseWriter, r *http.Request, received *[]string, carryOut func(*episode)) {
 	key := r.URL.Query().Get("key")
 	s.mu.Lock()
-	s.marks = append(s.marks, key)
+	*received = append(*received, key)
 	onMark := s.onMark
 	s.mu.Unlock()
 	if onMark != nil {
@@ -152,12 +184,12 @@ func (s *Server) scrobble(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 	case s.goesDownOnMark:
 		if s.carriesOutLastMark {
-			s.mark(e)
+			carryOut(e)
 		}
 		s.goesDownOnMark, s.down = false, true
 		panic(http.ErrAbortHandler)
 	default:
-		s.mark(e)
+		carryOut(e)
 	}
 }
 

@@ -55,6 +55,9 @@ type jellyfinUserData struct {
 
 func (d *jellyfinUserData) isPlayed() bool { return d != nil && d.Played != nil && *d.Played }
 
+// isUnplayed is false when the server gave no state.
+func (d *jellyfinUserData) isUnplayed() bool { return d != nil && d.Played != nil && !*d.Played }
+
 func (d *jellyfinUserData) playedAt() *time.Time {
 	if !d.isPlayed() {
 		return nil
