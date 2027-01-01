@@ -19,10 +19,10 @@ const (
 	MirrorRunApply MirrorRunKind = "apply"
 )
 
-// BackupRun is Backups being made, of every Media Source unless it names one.
+// BackupRun is Backups being made, of every Media Source and Tracker unless it names one.
 type BackupRun struct {
-	StartedAt     time.Time `json:"startedAt"`
-	MediaSourceID *int64    `json:"mediaSourceId,omitempty"`
+	StartedAt time.Time `json:"startedAt"`
+	BackupTarget
 }
 
 // RestoreRun is a Restore Plan being made or applied.

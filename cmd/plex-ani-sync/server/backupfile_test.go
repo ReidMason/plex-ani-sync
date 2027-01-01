@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ReidMason/plex-ani-sync/cmd/plex-ani-sync/server"
+	"github.com/ReidMason/plex-ani-sync/internal/adapters/http/anilisttest"
 	"github.com/ReidMason/plex-ani-sync/internal/adapters/http/jellyfinservertest"
 	"github.com/ReidMason/plex-ani-sync/internal/adapters/http/plexservertest"
 )
@@ -97,6 +98,19 @@ func TestADownloadedBackupUploadedToAFreshInstallIsTheSameBackup(t *testing.T) {
 			b.mustAddJellyfin(srv)
 			return p, b
 		},
+		"anilist": func(t *testing.T) (*app, *browser) {
+			p, b := authorisedForBackups(t, anilisttest.ListEntry{MediaID: 10, Status: "COMPLETED", Progress: 28, Details: &anilisttest.EntryDetails{
+				Score: 85, Private: true, Notes: "Cried at the end", CustomLists: []string{"Favourites"}, AdvancedScores: map[string]float64{"Story": 92.5}, StartedAt: anilisttest.FuzzyDate{Year: new(2024)},
+			}})
+			p.anilist.SetCustomLists("alice_anime", "Favourites")
+			return p, b
+		},
+		"anilist, incomplete": func(t *testing.T) (*app, *browser) {
+			p := startApp(t)
+			b := p.signedIn("sub-alice", "Alice")
+			linkedToList(p, b, privateAndPublic()...)
+			return p, b
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -106,7 +120,7 @@ func TestADownloadedBackupUploadedToAFreshInstallIsTheSameBackup(t *testing.T) {
 
 			resp, file := alice.downloadBackup(made.ID)
 
-			if got, want := resp.Header.Get("Content-Disposition"), fmt.Sprintf(`attachment; filename="plex-ani-sync-backup-%d-%s-2026-01-01.json.gz"`, made.ID, name); got != want {
+			if got, want := resp.Header.Get("Content-Disposition"), fmt.Sprintf(`attachment; filename="plex-ani-sync-backup-%d-%s-2026-01-01.json.gz"`, made.ID, made.Origin.Kind); got != want {
 				t.Errorf("content disposition %q, want %q", got, want)
 			}
 			if got := resp.Header.Get("Cache-Control"); got != "no-store" {
@@ -224,6 +238,65 @@ func TestAFileThatIsNotAnIntactBackupIsRefusedWithAReasonAndSavesNothing(t *test
 	}
 }
 
+func TestAFileOfAnAniListThatCannotBeTrueIsRefused(t *testing.T) {
+	t.Parallel()
+	p, b := authorisedForBackups(t,
+		anilisttest.ListEntry{MediaID: 10, Status: "CURRENT", Progress: 3, Episodes: new(12), Details: &anilisttest.EntryDetails{
+			ID: 77, Score: 85, Rewatches: 2, Priority: 4, AdvancedScores: map[string]float64{"Story": 92}, StartedAt: anilisttest.FuzzyDate{Year: new(2024), Month: new(3), Day: new(5)}, UpdatedAt: 1767323047,
+		}},
+		anilisttest.ListEntry{MediaID: 20, Status: "PLANNING", Details: &anilisttest.EntryDetails{ID: 78}},
+	)
+	made := b.mustBackUpAll().Backups[0]
+	document := unpacked(t, b.mustDownloadBackup(made.ID))
+	b.deleteBackup(made.ID)
+	identity := fmt.Sprintf(`"anilist:%d"`, p.anilist.UserID("alice_anime"))
+
+	for name, edit := range map[string][2]string{
+		"a server's contents too": {`"tracker":`, `"mediaSource":{"libraries":[]},"tracker":`},
+		"a server's kind":         {`"kind":"anilist"`, `"kind":"plex"`},
+		"no list":                 {`"tracker":`, `"other":`},
+		"no entries":              {`"entries":`, `"other":`},
+		"a server's identity":     {identity, `"plex:machine-1"`},
+		"no account ID":           {identity, `"anilist:"`},
+		"a name as account ID":    {identity, `"anilist:alice"`},
+		"no account name":         {`"address":"alice_anime"`, `"address":""`},
+		"no entry ID":             {`"entryId":77`, `"other":77`},
+		"repeated entry ID":       {`"entryId":78`, `"entryId":77`},
+		"no media ID":             {`"mediaId":10`, `"mediaId":0`},
+		"repeated media ID":       {`"mediaId":20`, `"mediaId":10`},
+		"huge media ID":           {`"mediaId":10`, `"mediaId":2147483648`},
+		"unknown status":          {`"status":"CURRENT"`, `"status":"WATCHED"`},
+		"no status":               {`"status":"CURRENT"`, `"other":""`},
+		"negative progress":       {`"progress":3`, `"progress":-3`},
+		"negative rewatches":      {`"rewatches":2`, `"rewatches":-2`},
+		"negative priority":       {`"priority":4`, `"priority":-4`},
+		"negative total":          {`"episodes":12`, `"episodes":-12`},
+		"score over 100":          {`"score":85`, `"score":100.5`},
+		"negative score":          {`"score":85`, `"score":-1`},
+		"advanced score over 100": {`"Story":92`, `"Story":920`},
+		"month 13":                {`"month":3`, `"month":13`},
+		"day 32":                  {`"day":5`, `"day":32`},
+		"year 0":                  {`"year":2024`, `"year":0`},
+		"updated after the file":  {`"updatedAt":"2026`, `"updatedAt":"2126`},
+		"privacy isn't a boolean": {`"private":false`, `"private":"no"`},
+		"script as incomplete":    {`"tracker":`, `"incomplete":"<script>","tracker":`},
+	} {
+		if !strings.Contains(document, edit[0]) {
+			t.Fatalf("%s isn't in %s", edit[0], document)
+		}
+		status, _, code := b.uploadBackup(packed(t, strings.Replace(document, edit[0], edit[1], 1)))
+		if status != http.StatusBadRequest || code != "backup_invalid" {
+			t.Errorf("%s: status %d %q, want 400 backup_invalid", name, status, code)
+		}
+	}
+	if listed := b.backups(); len(listed) != 0 {
+		t.Errorf("listed %+v, want nothing saved", listed)
+	}
+	if status, _, code := b.uploadBackup(packed(t, document)); status != http.StatusOK {
+		t.Errorf("the unaltered file: status %d %q", status, code)
+	}
+}
+
 func documentOf(episodes int) string {
 	var items strings.Builder
 	for i := range episodes {
@@ -267,14 +340,16 @@ func TestABackupOfABigServerCanBeUploadedButOneTooLargeToReadIsRefused(t *testin
 
 func TestADownloadedBackupHoldsNoCredentials(t *testing.T) {
 	t.Parallel()
-	p := startApp(t)
+	p := startApp(t, withAniListCredentials())
 	b, plex := animeSetup(t, p)
+	authorisedOnList(p, b, privateAndPublic()...)
 	addEpisodes(plex, "Frieren", 1, 1, 1, nil)
 	b.mustAdd(plex.URL)
 	jellyfin := newJellyfinWithAnime(t)
 	addJellyfinEpisodes(jellyfin, "Frieren", "77", 1, 1, nil)
 	b.mustAddJellyfin(jellyfin)
-	secrets := append(jellyfin.IssuedTokens(), "tok-a", jellyfinPassword)
+	secrets := append(jellyfin.IssuedTokens(), "tok-a", jellyfinPassword, anilisttest.ClientSecret)
+	secrets = append(secrets, p.anilist.IssuedTokens()...)
 	for _, s := range jellyfin.Sessions() {
 		secrets = append(secrets, s.DeviceID)
 	}
@@ -284,8 +359,8 @@ func TestADownloadedBackupHoldsNoCredentials(t *testing.T) {
 
 	made := b.mustBackUpAll().Backups
 
-	if len(made) != 2 {
-		t.Fatalf("made %+v, want 2", made)
+	if len(made) != 3 {
+		t.Fatalf("made %+v, want 3", made)
 	}
 	for _, m := range made {
 		contents := unpacked(t, b.mustDownloadBackup(m.ID))

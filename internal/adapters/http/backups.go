@@ -18,13 +18,15 @@ func (h *handlers) listBackups(w http.ResponseWriter, r *http.Request, s store.S
 }
 
 func (h *handlers) makeBackups(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
-	var body struct {
-		MediaSourceID *int64 `json:"mediaSourceId"`
-	}
+	var body syncing.BackupTarget
 	if !decodeJSON(w, r, &body, maxSmallBodyBytes, codeInvalidBody) {
 		return
 	}
-	made, err := h.Sync.MakeBackups(s.UserID, body.MediaSourceID)
+	if body.MediaSourceID != nil && body.Tracker != nil {
+		writeError(w, http.StatusBadRequest, codeInvalidBody)
+		return
+	}
+	made, err := h.Sync.MakeBackups(s.UserID, body)
 	switch {
 	case errors.Is(err, syncing.ErrSyncInProgress):
 		writeError(w, http.StatusConflict, codeSyncInProgress)

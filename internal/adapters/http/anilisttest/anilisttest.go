@@ -35,10 +35,14 @@ type ListEntry struct {
 	Status   string
 	Progress int
 	Episodes *int
+	// Details is nil for an Entry with nothing else saved on it.
+	Details *EntryDetails
 }
 
 type Host struct {
 	URL string
+
+	accounts map[string]*account
 
 	mu        sync.Mutex
 	media     map[int]Media
@@ -74,7 +78,7 @@ type Host struct {
 
 func New(t *testing.T) *Host {
 	t.Helper()
-	h := &Host{media: map[int]Media{}, lists: map[string][]ListEntry{}, private: map[string]bool{}, codes: map[string]string{}, tokens: map[string]string{}}
+	h := &Host{accounts: map[string]*account{}, media: map[int]Media{}, lists: map[string][]ListEntry{}, private: map[string]bool{}, codes: map[string]string{}, tokens: map[string]string{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /oauth/authorize", h.authorize)
 	mux.HandleFunc("POST /oauth/token", h.token)
@@ -390,6 +394,10 @@ func (h *Host) serve(w http.ResponseWriter, r *http.Request) {
 		} `json:"variables"`
 	}
 	_ = json.Unmarshal(raw, &body)
+	if strings.Contains(body.Query, "mediaListOptions") || strings.Contains(body.Query, "mediaId_not_in") {
+		h.serveDetailedList(w, r, raw)
+		return
+	}
 	if strings.Contains(body.Query, "Viewer") {
 		h.serveViewer(w, r)
 		return

@@ -22,7 +22,7 @@ const pages = [
   {
     path: "/backups",
     title: "Backups",
-    description: "Copies of what you've watched, kept in case a server loses it.",
+    description: "Copies of what you've watched and of your AniList list, kept in case either is lost.",
   },
   {
     path: "/mappings",

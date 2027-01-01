@@ -509,7 +509,7 @@ func (s *Store) ListFalsePlays(ctx context.Context, userID int64) ([]store.False
 func (s *Store) InsertBackup(ctx context.Context, b store.NewBackup) (int64, error) {
 	return s.q.InsertBackup(ctx, dbgen.InsertBackupParams{
 		UserID: b.UserID, MadeAt: ts(b.MadeAt), Trigger: b.Trigger, OriginKind: b.Origin.Kind, OriginAddress: b.Origin.Address, OriginIdentity: b.Origin.Identity,
-		Items: int32(b.Items), ContentsEncrypted: b.ContentsEncrypted,
+		Items: int32(b.Items), Incomplete: b.Incomplete, ContentsEncrypted: b.ContentsEncrypted,
 	})
 }
 
@@ -521,7 +521,7 @@ func (s *Store) ListBackups(ctx context.Context, userID int64) ([]store.Backup, 
 	out := make([]store.Backup, len(rows))
 	for i, r := range rows {
 		out[i] = store.Backup{
-			ID: r.ID, MadeAt: r.MadeAt.Time, Trigger: r.Trigger, Items: int(r.Items),
+			ID: r.ID, MadeAt: r.MadeAt.Time, Trigger: r.Trigger, Items: int(r.Items), Incomplete: r.Incomplete,
 			Origin: store.BackupOrigin{Kind: r.OriginKind, Address: r.OriginAddress, Identity: r.OriginIdentity},
 		}
 	}

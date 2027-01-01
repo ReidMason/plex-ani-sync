@@ -31,7 +31,14 @@ type backup struct {
 		Kind    string `json:"kind"`
 		Address string `json:"address"`
 	} `json:"origin"`
-	Items int `json:"items"`
+	Items            int    `json:"items"`
+	IncompleteReason string `json:"incompleteReason"`
+}
+
+type failedTracker struct {
+	Kind     string `json:"kind"`
+	Username string `json:"username"`
+	Reason   string `json:"reason"`
 }
 
 type failedBackup struct {
@@ -40,21 +47,28 @@ type failedBackup struct {
 }
 
 type madeBackups struct {
-	Backups     []backup       `json:"backups"`
-	Unavailable []failedBackup `json:"unavailableMediaSources"`
-	Error       string         `json:"error"`
+	Backups     []backup        `json:"backups"`
+	Unavailable []failedBackup  `json:"unavailableMediaSources"`
+	Trackers    []failedTracker `json:"failedTrackers"`
+	Error       string          `json:"error"`
 }
 
 type backupStatus struct {
 	Run *struct {
 		StartedAt     time.Time `json:"startedAt"`
 		MediaSourceID *int64    `json:"mediaSourceId"`
+		Tracker       *string   `json:"tracker"`
 	} `json:"run"`
-	Unavailable []failedBackup `json:"unavailableMediaSources"`
+	Unavailable []failedBackup  `json:"unavailableMediaSources"`
+	Trackers    []failedTracker `json:"failedTrackers"`
 }
 
+// backUp passes the time AniList requests are spaced by.
 func (b *browser) backUp(body map[string]any) (int, madeBackups) {
 	b.t.Helper()
+	answered := make(chan struct{})
+	defer close(answered)
+	go b.app.clock.RunUntil(answered)
 	status, raw := b.postJSON("/api/backups", body)
 	var out madeBackups
 	_ = json.Unmarshal(raw, &out)
@@ -64,7 +78,7 @@ func (b *browser) backUp(body map[string]any) (int, madeBackups) {
 func (b *browser) mustBackUpAll() madeBackups {
 	b.t.Helper()
 	status, made := b.backUp(map[string]any{})
-	if status != http.StatusOK || made.Backups == nil || made.Unavailable == nil {
+	if status != http.StatusOK || made.Backups == nil || made.Unavailable == nil || made.Trackers == nil {
 		b.t.Fatalf("backing up: status %d %+v", status, made)
 	}
 	return made
@@ -296,7 +310,7 @@ func TestABackupHoldsTheRealDatesOfFalsePlaysOrNoneWhenNotKnown(t *testing.T) {
 			playedAgain := p.clock.Now()
 			plex.PlayAt(plexItem(1), playedAgain)
 
-			b.mustBackUpAll()
+			b.backUp(map[string]any{"mediaSourceId": b.mediaSources()[0].ID})
 
 			want := map[string]string{plexItem(0): c.want, plexItem(1): playedAgain.Format(time.RFC3339), plexItem(2): ""}
 			if got := lastPlayed(t, p.onlyBackupContents(t)); !maps.Equal(got, want) {
