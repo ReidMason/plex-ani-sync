@@ -166,3 +166,20 @@ func TestNeededJellyfinMessagesWithoutAnItemOrPlayedStateAreMalformed(t *testing
 		}
 	}
 }
+
+func TestTheTemplateShownToUsersIsTheOneTheRecordingsWereMadeWith(t *testing.T) {
+	t.Parallel()
+	readme, err := os.ReadFile("testdata/jellyfin_webhooks/README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	shown, err := os.ReadFile("../../../web/src/components/jellyfinWebhookTemplate.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, _ := strings.Cut(string(readme), "```handlebars\n")
+	template, _, _ := strings.Cut(rest, "\n```")
+	if template == "" || !strings.Contains(string(shown), "`"+template+"`") {
+		t.Errorf("the web app's template isn't %s", template)
+	}
+}
