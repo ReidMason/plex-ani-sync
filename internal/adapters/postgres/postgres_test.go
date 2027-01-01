@@ -512,13 +512,13 @@ func TestOnlyExpiredBackupsWithNewerOnesOfTheSameOriginAreDeleted(t *testing.T) 
 		rows    []row
 		deleted []string
 	}{
-		"only daily ones and those made before a restore": {
+		"only daily ones and those made before a restore or a mirror": {
 			rows: []row{
 				{name: "new", trigger: "daily"},
-				{name: "daily", daysOld: 31, trigger: "daily"}, {name: "restore", daysOld: 31, trigger: "before_restore"},
+				{name: "daily", daysOld: 31, trigger: "daily"}, {name: "restore", daysOld: 31, trigger: "before_restore"}, {name: "mirror", daysOld: 31, trigger: "before_mirror"},
 				{name: "manual", daysOld: 31, trigger: "manual"}, {name: "uploaded", daysOld: 31, trigger: "uploaded"},
 			},
-			deleted: []string{"daily", "restore"},
+			deleted: []string{"daily", "mirror", "restore"},
 		},
 		"only after 30 days": {
 			rows:    []row{{name: "new", trigger: "daily"}, {name: "30 days", daysOld: 30, trigger: "daily"}, {name: "older", daysOld: 30.01, trigger: "daily"}},
@@ -530,6 +530,10 @@ func TestOnlyExpiredBackupsWithNewerOnesOfTheSameOriginAreDeleted(t *testing.T) 
 		},
 		"not the newest when made before a restore": {
 			rows:    []row{{name: "newest", daysOld: 400, trigger: "before_restore"}, {name: "older", daysOld: 401, trigger: "daily"}},
+			deleted: []string{"older"},
+		},
+		"not the newest when made before a mirror": {
+			rows:    []row{{name: "newest", daysOld: 400, trigger: "before_mirror"}, {name: "older", daysOld: 401, trigger: "before_mirror"}},
 			deleted: []string{"older"},
 		},
 		"once a newer one was made by hand": {

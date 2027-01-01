@@ -47,7 +47,7 @@ WHERE user_id = $1 AND kind = $2 AND username = $3;
 -- Keeps the newest and the newest whole one of each origin. An upload never counts as either, as it can be another person's,
 -- and nor does one dated in the future, as the clock was wrong when it was made. An empty one only replaces others that are.
 DELETE FROM backups b
-WHERE b.trigger IN ('daily', 'before_restore')
+WHERE b.trigger IN ('daily', 'before_restore', 'before_mirror')
     AND b.made_at < @made_before
     AND EXISTS (
         SELECT 1 FROM backups newer
