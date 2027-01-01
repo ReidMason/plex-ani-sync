@@ -1,0 +1,372 @@
+package mirror
+
+import (
+	"slices"
+	"time"
+
+	"github.com/ReidMason/plex-ani-sync/internal/media"
+)
+
+const (
+	reasonUnwatchesSeveral    = "It holds several episodes, and Mirror can't copy unwatching those yet"
+	reasonSharedFileUnwatched = "It shares a file with an episode that was marked unwatched"
+	reasonUnwatchedUnread     = "It was marked unwatched on a server where it can't be read now"
+
+	reasonNewlyUnwatched  = "It was watched when last read, and isn't now"
+	reasonStillWaiting    = "It is still waiting from an earlier run"
+	reasonCopyWatched     = "Another copy on the server is still watched"
+	reasonPlayedSince     = "It was played since it was last seen watched"
+	reasonWatchedNowhere  = "No other server has it watched"
+	reasonAddedAgain      = "Its added date changed"
+	reasonNoAddedDate     = "The server gave no added date"
+	reasonNotSeenWatching = "Nothing was remembered about it"
+)
+
+// Remembered is what an earlier run saw of an item.
+type Remembered struct {
+	Watched bool
+	// AddedAt is nil when the server gave none.
+	AddedAt *time.Time
+	// SeenWatchedAt is when it was last seen Watched. It is nil for an unplayed item, unless its unwatch is waiting.
+	SeenWatchedAt *time.Time
+	// Waiting has the Episodes of an item whose unwatch is waiting.
+	Waiting []WaitingEpisode
+}
+
+// WaitingEpisode is kept with a waiting unwatch, so that its Episode is still known while the server is Unavailable.
+type WaitingEpisode struct {
+	ShowTitle   string            `json:"showTitle"`
+	TVDBID      int64             `json:"tvdbId"`
+	Season      int               `json:"season"`
+	Number      int               `json:"number"`
+	Unnumbered  bool              `json:"unnumbered,omitempty"`
+	Title       string            `json:"title"`
+	ExternalIDs media.ExternalIDs `json:"externalIds"`
+	Files       []string          `json:"files,omitempty"`
+}
+
+// WaitingOn makes an Unavailable Source of what is remembered about a server, so that no Episode with an unwatch waiting there is marked as played.
+func WaitingOn(server MediaSource, remembered map[string]Remembered) Source {
+	out := Source{MediaSource: server, Remembered: remembered, Unavailable: true}
+	for id, r := range remembered {
+		for _, w := range r.Waiting {
+			held := media.Copy{ItemID: id, Files: w.Files, ExternalIDs: w.ExternalIDs, AddedAt: r.AddedAt}
+			e := media.Episode{Copies: []media.Copy{held}, Number: w.Number, Unnumbered: w.Unnumbered, Title: w.Title}
+			out.Shows = append(out.Shows, Show{Title: w.ShowTitle, TVDBID: w.TVDBID, Seasons: []media.Season{{Number: w.Season, Episodes: []media.Episode{e}}}})
+		}
+	}
+	return out
+}
+
+type UnwatchOutcome string
+
+const (
+	UnwatchWaiting   UnwatchOutcome = "waiting"
+	UnwatchCancelled UnwatchOutcome = "cancelled"
+	// UnwatchFinished means no other server has the Episode Watched.
+	UnwatchFinished UnwatchOutcome = "finished"
+	// UnwatchNotCounted means the Episode is still Watched in another copy on the server.
+	UnwatchNotCounted UnwatchOutcome = "not_counted"
+)
+
+// Unwatch is an item that was seen Watched and no longer is.
+type Unwatch struct {
+	ReportedEpisode
+	ItemID  string
+	Outcome UnwatchOutcome
+	Reason  string
+	// IsNew means no earlier run noticed it.
+	IsNew         bool
+	SeenWatchedAt time.Time
+	Episodes      []WaitingEpisode
+}
+
+// NewStart is an unplayed item that can't be told to be unwatched, as what was remembered isn't about it.
+type NewStart struct {
+	ReportedEpisode
+	Reason string
+}
+
+// unwatching is what the unwatches of a Show mean for its items.
+type unwatching struct {
+	unwatches []Unwatch
+	toUnwatch map[*item]bool
+	// held has every item with an Episode that an unwatch is waiting for, none of which may be marked as played.
+	held map[*item]bool
+	// skippedUnwatches has why an item that an unwatch involves is left alone.
+	skippedUnwatches map[*item]string
+	holding          map[*heldEpisode]*item
+}
+
+// unwatched is an item that was seen Watched and no longer is, with what each Episode it holds is matched with on every server.
+type unwatched struct {
+	*item
+	isNew  bool
+	seenAt time.Time
+	linked map[*heldEpisode][]*heldEpisode
+}
+
+func (p *pooledShow) settleUnwatches(pool []Source) {
+	found := p.findUnwatched(pool)
+	if len(found) == 0 {
+		return
+	}
+	p.toUnwatch, p.held, p.skippedUnwatches, p.holding = map[*item]bool{}, map[*item]bool{}, map[*item]string{}, map[*heldEpisode]*item{}
+	for _, i := range p.items {
+		for _, e := range i.holds {
+			p.holding[e] = i
+		}
+	}
+	var waiting []unwatched
+	for _, u := range found {
+		u.linked = map[*heldEpisode][]*heldEpisode{}
+		for _, e := range u.holds {
+			u.linked[e] = p.linkedTo(e)
+		}
+		outcome, reason := p.settle(pool, u)
+		if outcome == UnwatchWaiting {
+			waiting = append(waiting, u)
+		}
+		p.unwatches = append(p.unwatches, p.unwatchOf(pool, u, outcome, reason))
+	}
+	p.propose(pool, waiting)
+	p.hold(pool, waiting)
+	for i := range p.skippedUnwatches {
+		delete(p.toUnwatch, i)
+	}
+}
+
+func (p *pooledShow) findUnwatched(pool []Source) []unwatched {
+	var found []unwatched
+	for _, i := range p.items {
+		r, isKnown := pool[i.source].Remembered[i.id]
+		if i.played || !isKnown || r.SeenWatchedAt == nil {
+			continue
+		}
+		if !isSameAddedDate(i.addedAt, r.AddedAt) {
+			p.reportNewStart(pool, i, whyNewStart(i))
+			continue
+		}
+		found = append(found, unwatched{item: i, isNew: r.Watched, seenAt: *r.SeenWatchedAt})
+	}
+	return found
+}
+
+func isSameAddedDate(a, b *time.Time) bool {
+	return a != nil && b != nil && dateKey(*a) == dateKey(*b)
+}
+
+func whyNewStart(i *item) string {
+	if i.addedAt == nil {
+		return reasonNoAddedDate
+	}
+	return reasonAddedAgain
+}
+
+// linkedTo has every Episode that certainly is the same as e, also through others.
+func (p *pooledShow) linkedTo(e *heldEpisode) []*heldEpisode {
+	seen := map[*heldEpisode]bool{e: true}
+	var linked []*heldEpisode
+	for next := []*heldEpisode{e}; len(next) > 0; next = next[1:] {
+		for _, c := range p.matcher.candidates(next[0]) {
+			if !seen[c] && p.matcher.isMatch(next[0], c) {
+				seen[c] = true
+				linked, next = append(linked, c), append(next, c)
+			}
+		}
+	}
+	return linked
+}
+
+func (p *pooledShow) settle(pool []Source, u unwatched) (UnwatchOutcome, string) {
+	switch {
+	case p.isWatchedInAnotherCopy(u):
+		return UnwatchNotCounted, reasonCopyWatched
+	case p.isPlayedSince(pool, u):
+		return UnwatchCancelled, reasonPlayedSince
+	case p.isWatchedNowhereElse(pool, u):
+		return UnwatchFinished, reasonWatchedNowhere
+	case pool[u.source].Unavailable:
+		return UnwatchWaiting, reasonUnwatchedUnread
+	case u.isNew:
+		return UnwatchWaiting, reasonNewlyUnwatched
+	}
+	return UnwatchWaiting, reasonStillWaiting
+}
+
+func (p *pooledShow) isWatchedInAnotherCopy(u unwatched) bool {
+	return !slices.ContainsFunc(u.holds, func(e *heldEpisode) bool {
+		return !slices.ContainsFunc(u.linked[e], func(c *heldEpisode) bool { return c.played && c.source == u.source })
+	})
+}
+
+// isPlayedSince compares whole seconds, as that is all Plex gives.
+func (p *pooledShow) isPlayedSince(pool []Source, u unwatched) bool {
+	since := u.seenAt.Truncate(time.Second)
+	return u.anyLinked(func(c *heldEpisode) bool {
+		if !c.played {
+			return false
+		}
+		if c.lastPlayedAt == nil {
+			return p.wasMarkedByUser(pool, p.holding[c])
+		}
+		return !c.lastPlayedAt.Before(since)
+	})
+}
+
+// wasMarkedByUser is for a play without a date, which may be from since the unwatched item was last seen Watched.
+func (p *pooledShow) wasMarkedByUser(pool []Source, i *item) bool {
+	r, isKnown := pool[i.source].Remembered[i.id]
+	return isKnown && !r.Watched && !i.mirrored && isSameAddedDate(i.addedAt, r.AddedAt)
+}
+
+func (p *pooledShow) isWatchedNowhereElse(pool []Source, u unwatched) bool {
+	isDoubtful := slices.ContainsFunc(u.holds, func(e *heldEpisode) bool { return p.matcher.judge(e).doubt != "" })
+	return !isDoubtful && !isAnyWatchedOnUnavailable(pool) && !u.anyLinked(func(c *heldEpisode) bool { return c.played })
+}
+
+func isAnyWatchedOnUnavailable(pool []Source) bool {
+	return slices.ContainsFunc(pool, func(s Source) bool {
+		if !s.Unavailable {
+			return false
+		}
+		for _, r := range s.Remembered {
+			if r.Watched {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+func (u unwatched) anyLinked(matches func(*heldEpisode) bool) bool {
+	return slices.ContainsFunc(u.holds, func(e *heldEpisode) bool { return slices.ContainsFunc(u.linked[e], matches) })
+}
+
+func (p *pooledShow) propose(pool []Source, waiting []unwatched) {
+	for _, u := range waiting {
+		if pool[u.source].Unavailable {
+			continue
+		}
+		for _, e := range u.holds {
+			isCertain := p.areAllOneEpisode(append([]*heldEpisode{e}, u.linked[e]...))
+			for _, c := range u.linked[e] {
+				if target := p.holding[c]; c.played && c.source != u.source {
+					p.proposeUnwatching(target, u, isCertain)
+				}
+			}
+			if doubt := p.matcher.judge(e).doubt; doubt != "" && p.skippedUnwatches[u.item] == "" {
+				p.skippedUnwatches[u.item] = doubt
+			}
+		}
+	}
+}
+
+func (p *pooledShow) proposeUnwatching(target *item, u unwatched, isCertain bool) {
+	switch {
+	case len(target.holds) > 1:
+		p.skippedUnwatches[target] = reasonUnwatchesSeveral
+	case len(u.holds) > 1:
+		p.skippedUnwatches[u.item] = reasonUnwatchesSeveral
+	case !isCertain:
+		p.skippedUnwatches[target] = reasonLinkedToAnother
+	default:
+		p.toUnwatch[target] = true
+	}
+}
+
+func (p *pooledShow) areAllOneEpisode(episodes []*heldEpisode) bool {
+	for i, a := range episodes {
+		if slices.ContainsFunc(episodes[i+1:], func(b *heldEpisode) bool { return isDisagreement(p.matcher.compare(a, b)) }) {
+			return false
+		}
+	}
+	return true
+}
+
+// hold keeps the plays from being mirrored, as they are about to be cleared.
+func (p *pooledShow) hold(pool []Source, waiting []unwatched) {
+	isReadable := map[*item]bool{}
+	var episodes []*heldEpisode
+	for _, u := range waiting {
+		for _, e := range u.holds {
+			for _, c := range append([]*heldEpisode{e}, u.linked[e]...) {
+				i := p.holding[c]
+				episodes = append(episodes, c)
+				p.held[i] = true
+				isReadable[i] = isReadable[i] || !pool[u.source].Unavailable
+			}
+		}
+	}
+	for i := range p.held {
+		wouldBePlayed := !p.isUpToDate(i) && !slices.ContainsFunc(i.holds, func(e *heldEpisode) bool { return !p.matcher.judge(e).isWatched })
+		switch {
+		case !wouldBePlayed || pool[i.source].Unavailable || p.skippedUnwatches[i] != "":
+		case !isReadable[i]:
+			p.skippedUnwatches[i] = reasonUnwatchedUnread
+		case len(i.holds) > 1:
+			p.skippedUnwatches[i] = reasonUnwatchesSeveral
+		}
+	}
+	for _, e := range episodes {
+		e.watched = false
+	}
+}
+
+func (p *pooledShow) unwatchesOn(source int) []EpisodeChange {
+	var out []EpisodeChange
+	for _, i := range p.items {
+		if i.source == source && p.toUnwatch[i] {
+			out = p.withChange(out, i)
+		}
+	}
+	for n := range out {
+		out[n].MarkAs = MarkAsUnwatched
+	}
+	return out
+}
+
+func (p *pooledShow) withSkippedUnwatches(pool []Source, source int, skipped []Skipped) []Skipped {
+	for _, i := range p.items {
+		if reason := p.skippedUnwatches[i]; reason != "" && i.source == source {
+			var isNew bool
+			if skipped, isNew = withSkipped(skipped, i.ref(), reason); isNew {
+				p.reportSkipped(pool, i, reason)
+			}
+		}
+	}
+	return skipped
+}
+
+func (p *pooledShow) unwatchOf(pool []Source, u unwatched, outcome UnwatchOutcome, reason string) Unwatch {
+	out := Unwatch{ReportedEpisode: p.reported(pool, u.item, u.ref()), ItemID: u.id, Outcome: outcome, Reason: reason, IsNew: u.isNew, SeenWatchedAt: u.seenAt}
+	for _, e := range u.holds {
+		w := WaitingEpisode{ShowTitle: p.title, TVDBID: p.tvdbID, Season: e.at.season, Number: e.at.number, Unnumbered: e.unnumbered, Title: e.title, ExternalIDs: e.ids}
+		for _, f := range e.files {
+			w.Files = append(w.Files, f.path)
+		}
+		out.Episodes = append(out.Episodes, w)
+	}
+	return out
+}
+
+// unwatchesWithoutTVDBID keeps them waiting, as the ID can be found later.
+func unwatchesWithoutTVDBID(pool []Source, source int, s Show) []Unwatch {
+	p := newPooledShow(s.TVDBID)
+	p.add(source, s)
+	var out []Unwatch
+	for _, u := range p.findUnwatched(pool) {
+		out = append(out, p.unwatchOf(pool, u, UnwatchWaiting, s.NoTVDBIDReason))
+	}
+	return out
+}
+
+func (p *pooledShow) reportNewStart(pool []Source, i *item, reason string) {
+	p.report.NewStarts = append(p.report.NewStarts, NewStart{ReportedEpisode: p.reported(pool, i, i.ref()), Reason: reason})
+}
+
+func (p *pooledShow) reportNothingRemembered(pool []Source, i *item) {
+	if _, isKnown := pool[i.source].Remembered[i.id]; !isKnown {
+		p.reportNewStart(pool, i, reasonNotSeenWatching)
+	}
+}

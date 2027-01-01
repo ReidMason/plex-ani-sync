@@ -46,6 +46,7 @@ type Report struct {
 	Matched      []MatchedEpisode
 	Skipped      []SkippedEpisode
 	SkippedShows []SkippedShow
+	NewStarts    []NewStart
 }
 
 // ReportedEpisode is on the Media Source it would be marked on, which a Restore leaves out.
@@ -82,6 +83,7 @@ type SkippedShow struct {
 func (r *Report) add(other Report) {
 	r.Matched = append(r.Matched, other.Matched...)
 	r.Skipped = append(r.Skipped, other.Skipped...)
+	r.NewStarts = append(r.NewStarts, other.NewStarts...)
 }
 
 func (p *pooledShow) reportMatched(pool []Source, i *item) {
