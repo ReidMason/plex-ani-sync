@@ -39,9 +39,20 @@ type AuditRecord struct {
 	AniListID      int64
 	BeforeStatus   *string
 	BeforeProgress *int
-	AfterStatus    string
-	AfterProgress  int
-	Outcome        string
+	// AfterStatus and AfterProgress are nil when the Entry was deleted.
+	AfterStatus   *string
+	AfterProgress *int
+	Outcome       string
+	// DetailsEncrypted is what a Restore changed, sealed as it can hold private notes. It is nil for a Sync.
+	DetailsEncrypted []byte
+}
+
+// AuditResult replaces what a record said before its change was attempted.
+type AuditResult struct {
+	AfterStatus      *string
+	AfterProgress    *int
+	Outcome          string
+	DetailsEncrypted []byte
 }
 
 type Mapping struct {
@@ -272,7 +283,8 @@ type Store interface {
 	UpsertAniListMedia(ctx context.Context, fetchedAt time.Time, media []AniListMedia) error
 	DeleteAniListMedia(ctx context.Context) error
 
-	InsertAuditRecord(ctx context.Context, r AuditRecord) error
+	InsertAuditRecord(ctx context.Context, r AuditRecord) (id int64, err error)
+	FinishAuditRecord(ctx context.Context, id int64, result AuditResult) error
 	ListAuditRecords(ctx context.Context, userID int64) ([]AuditRecord, error)
 
 	CountMappings(ctx context.Context) (int64, error)

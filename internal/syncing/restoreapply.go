@@ -25,9 +25,11 @@ type RestoreApproval struct {
 	PlanMadeAt time.Time `json:"planMadeAt"`
 	Additions  []string  `json:"additions"`
 	Removals   []string  `json:"removals"`
+	// Entries are the AniList IDs of the anime whose changes to approve, in a plan for AniList.
+	Entries []int `json:"entries"`
 }
 
-// RestoreApplied counts Episodes, and has the plan as it is afterwards. Failed ones are still in it. Backup is the one made just before.
+// RestoreApplied counts Episodes, or Entries on AniList, and has the plan as it is afterwards. Failed ones are still in it. Backup is the one made just before.
 type RestoreApplied struct {
 	Plan      RestorePlan `json:"plan"`
 	Backup    Backup      `json:"backup"`
@@ -46,6 +48,9 @@ type approvedAddition struct {
 // ErrInvalidItems, ErrRemovalsNotSupported, ErrNoPlan, ErrChangesNotInPlan, ErrRestoreTargetMissing, ErrRestoreAccountChanged, a
 // RestoreTargetUnavailableError, or ErrSyncInProgress while another run is active, and then writes nothing.
 func (sy *syncer) ApplyRestorePlan(userID int64, approval RestoreApproval) (RestoreApplied, error) {
+	if len(approval.Entries) > 0 {
+		return sy.applyAniListRestorePlan(userID, approval)
+	}
 	switch {
 	case len(approval.Removals) > 0:
 		return RestoreApplied{}, ErrRemovalsNotSupported

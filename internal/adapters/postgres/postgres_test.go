@@ -183,10 +183,10 @@ func TestAuditRecordsKeepAbsentBeforeState(t *testing.T) {
 	uid := newUser(t, s)
 	at := time.Now().UTC().Truncate(time.Microsecond)
 	for _, r := range []store.AuditRecord{
-		{UserID: uid, CreatedAt: at, Trigger: "manual", AniListID: 1, AfterStatus: "CURRENT", AfterProgress: 3, Outcome: "succeeded"},
-		{UserID: uid, CreatedAt: at, Trigger: "manual", AniListID: 2, BeforeStatus: ptr("PLANNING"), BeforeProgress: ptr(0), AfterStatus: "CURRENT", AfterProgress: 1, Outcome: "failed"},
+		{UserID: uid, CreatedAt: at, Trigger: "manual", AniListID: 1, AfterStatus: ptr("CURRENT"), AfterProgress: ptr(3), Outcome: "succeeded"},
+		{UserID: uid, CreatedAt: at, Trigger: "manual", AniListID: 2, BeforeStatus: ptr("PLANNING"), BeforeProgress: ptr(0), AfterStatus: ptr("CURRENT"), AfterProgress: ptr(1), Outcome: "failed"},
 	} {
-		if err := s.InsertAuditRecord(ctx, r); err != nil {
+		if _, err := s.InsertAuditRecord(ctx, r); err != nil {
 			t.Fatal(err)
 		}
 	}

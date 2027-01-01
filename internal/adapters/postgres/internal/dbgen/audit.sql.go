@@ -11,25 +11,52 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const insertAuditRecord = `-- name: InsertAuditRecord :exec
-INSERT INTO audit_records (user_id, created_at, trigger, anilist_id, before_status, before_progress, after_status, after_progress, outcome)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+const finishAuditRecord = `-- name: FinishAuditRecord :exec
+UPDATE audit_records
+SET after_status = $2, after_progress = $3, outcome = $4, details_encrypted = $5
+WHERE id = $1
+`
+
+type FinishAuditRecordParams struct {
+	ID               int64
+	AfterStatus      pgtype.Text
+	AfterProgress    pgtype.Int4
+	Outcome          string
+	DetailsEncrypted []byte
+}
+
+func (q *Queries) FinishAuditRecord(ctx context.Context, arg FinishAuditRecordParams) error {
+	_, err := q.db.Exec(ctx, finishAuditRecord,
+		arg.ID,
+		arg.AfterStatus,
+		arg.AfterProgress,
+		arg.Outcome,
+		arg.DetailsEncrypted,
+	)
+	return err
+}
+
+const insertAuditRecord = `-- name: InsertAuditRecord :one
+INSERT INTO audit_records (user_id, created_at, trigger, anilist_id, before_status, before_progress, after_status, after_progress, outcome, details_encrypted)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+RETURNING id
 `
 
 type InsertAuditRecordParams struct {
-	UserID         int64
-	CreatedAt      pgtype.Timestamptz
-	Trigger        string
-	AnilistID      int64
-	BeforeStatus   pgtype.Text
-	BeforeProgress pgtype.Int4
-	AfterStatus    string
-	AfterProgress  int32
-	Outcome        string
+	UserID           int64
+	CreatedAt        pgtype.Timestamptz
+	Trigger          string
+	AnilistID        int64
+	BeforeStatus     pgtype.Text
+	BeforeProgress   pgtype.Int4
+	AfterStatus      pgtype.Text
+	AfterProgress    pgtype.Int4
+	Outcome          string
+	DetailsEncrypted []byte
 }
 
-func (q *Queries) InsertAuditRecord(ctx context.Context, arg InsertAuditRecordParams) error {
-	_, err := q.db.Exec(ctx, insertAuditRecord,
+func (q *Queries) InsertAuditRecord(ctx context.Context, arg InsertAuditRecordParams) (int64, error) {
+	row := q.db.QueryRow(ctx, insertAuditRecord,
 		arg.UserID,
 		arg.CreatedAt,
 		arg.Trigger,
@@ -39,27 +66,31 @@ func (q *Queries) InsertAuditRecord(ctx context.Context, arg InsertAuditRecordPa
 		arg.AfterStatus,
 		arg.AfterProgress,
 		arg.Outcome,
+		arg.DetailsEncrypted,
 	)
-	return err
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const listAuditRecords = `-- name: ListAuditRecords :many
-SELECT id, created_at, trigger, anilist_id, before_status, before_progress, after_status, after_progress, outcome
+SELECT id, created_at, trigger, anilist_id, before_status, before_progress, after_status, after_progress, outcome, details_encrypted
 FROM audit_records
 WHERE user_id = $1
 ORDER BY id DESC
 `
 
 type ListAuditRecordsRow struct {
-	ID             int64
-	CreatedAt      pgtype.Timestamptz
-	Trigger        string
-	AnilistID      int64
-	BeforeStatus   pgtype.Text
-	BeforeProgress pgtype.Int4
-	AfterStatus    string
-	AfterProgress  int32
-	Outcome        string
+	ID               int64
+	CreatedAt        pgtype.Timestamptz
+	Trigger          string
+	AnilistID        int64
+	BeforeStatus     pgtype.Text
+	BeforeProgress   pgtype.Int4
+	AfterStatus      pgtype.Text
+	AfterProgress    pgtype.Int4
+	Outcome          string
+	DetailsEncrypted []byte
 }
 
 func (q *Queries) ListAuditRecords(ctx context.Context, userID int64) ([]ListAuditRecordsRow, error) {
@@ -81,6 +112,7 @@ func (q *Queries) ListAuditRecords(ctx context.Context, userID int64) ([]ListAud
 			&i.AfterStatus,
 			&i.AfterProgress,
 			&i.Outcome,
+			&i.DetailsEncrypted,
 		); err != nil {
 			return nil, err
 		}

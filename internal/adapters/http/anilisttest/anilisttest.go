@@ -66,6 +66,8 @@ type Host struct {
 	throttleSeconds int
 	writeSizes      []int
 	writeTokens     []string
+	writeQueries    []string
+	changes         entryChanges
 
 	approver     string
 	deny         bool
@@ -376,7 +378,7 @@ func (h *Host) save(account string, entry ListEntry) {
 	list := h.lists[account]
 	for i := range list {
 		if list[i].MediaID == entry.MediaID {
-			entry.Episodes = list[i].Episodes
+			entry.Episodes, entry.Details = list[i].Episodes, list[i].Details
 			list[i] = entry
 			return
 		}
@@ -398,6 +400,10 @@ func (h *Host) serve(w http.ResponseWriter, r *http.Request) {
 		h.serveDetailedList(w, r, raw)
 		return
 	}
+	if strings.Contains(body.Query, "mediaId_in") {
+		h.serveSomeEntries(w, r, raw)
+		return
+	}
 	if strings.Contains(body.Query, "Viewer") {
 		h.serveViewer(w, r)
 		return
@@ -407,6 +413,13 @@ func (h *Host) serve(w http.ResponseWriter, r *http.Request) {
 			Variables map[string]json.RawMessage `json:"variables"`
 		}
 		_ = json.Unmarshal(raw, &all)
+		if strings.Contains(body.Query, "change0:") {
+			h.serveEntryChanges(w, r, body.Query, all.Variables)
+			return
+		}
+		h.mu.Lock()
+		h.writeQueries = append(h.writeQueries, body.Query)
+		h.mu.Unlock()
 		h.serveWrite(w, r, all.Variables)
 		return
 	}

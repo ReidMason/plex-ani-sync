@@ -35,9 +35,10 @@ type FuzzyDate struct {
 }
 
 type account struct {
-	id          int
-	scoreFormat string
-	customLists []string
+	id             int
+	scoreFormat    string
+	customLists    []string
+	advancedScores []string
 }
 
 func (h *Host) accountLocked(username string) *account {
@@ -151,7 +152,7 @@ func (h *Host) serveDetailedList(w http.ResponseWriter, r *http.Request, raw []b
 	to := min(from+v.PerChunk, len(visible))
 	data := map[string]any{"MediaListCollection": map[string]any{
 		"hasNextChunk": to < len(visible),
-		"user":         map[string]any{"id": a.id, "name": v.Name, "mediaListOptions": map[string]any{"scoreFormat": a.scoreFormat, "animeList": map[string]any{"customLists": a.customLists}}},
+		"user":         map[string]any{"id": a.id, "name": v.Name, "mediaListOptions": map[string]any{"scoreFormat": a.scoreFormat, "animeList": map[string]any{"customLists": a.customLists, "advancedScoring": a.advancedScores}}},
 		"lists":        h.groupsLocked(v.Name, visible[from:to], viewer == v.Name),
 	}}
 	if strings.Contains(string(raw), "Viewer") {

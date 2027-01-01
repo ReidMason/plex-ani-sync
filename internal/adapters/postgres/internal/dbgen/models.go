@@ -29,16 +29,17 @@ type AppSetting struct {
 }
 
 type AuditRecord struct {
-	ID             int64
-	UserID         int64
-	CreatedAt      pgtype.Timestamptz
-	Trigger        string
-	AnilistID      int64
-	BeforeStatus   pgtype.Text
-	BeforeProgress pgtype.Int4
-	AfterStatus    string
-	AfterProgress  int32
-	Outcome        string
+	ID               int64
+	UserID           int64
+	CreatedAt        pgtype.Timestamptz
+	Trigger          string
+	AnilistID        int64
+	BeforeStatus     pgtype.Text
+	BeforeProgress   pgtype.Int4
+	AfterStatus      pgtype.Text
+	AfterProgress    pgtype.Int4
+	Outcome          string
+	DetailsEncrypted []byte
 }
 
 type Backup struct {

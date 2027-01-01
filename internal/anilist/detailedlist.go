@@ -19,7 +19,7 @@ const (
 
 	// POINT_100 is the finest score format, so a score in any other converts to it without loss.
 	detailedEntryFields = ` fragment entry on MediaList { id mediaId status score(format: POINT_100) progress repeat priority private hiddenFromStatusLists notes customLists advancedScores startedAt { year month day } completedAt { year month day } createdAt updatedAt media { episodes title { romaji english } } }`
-	detailedListFields  = ` MediaListCollection(userName: $name, type: ANIME, chunk: $chunk, perChunk: $perChunk) { hasNextChunk user { id name mediaListOptions { scoreFormat animeList { customLists } } } lists { name isCustomList entries { ...entry } } } }` + detailedEntryFields
+	detailedListFields  = ` MediaListCollection(userName: $name, type: ANIME, chunk: $chunk, perChunk: $perChunk) { hasNextChunk user { id name mediaListOptions { scoreFormat animeList { customLists advancedScoring } } } lists { name isCustomList entries { ...entry } } } }` + detailedEntryFields
 
 	publicDetailedListQuery = `query ($name: String, $chunk: Int, $perChunk: Int) {` + detailedListFields
 	ownDetailedListQuery    = `query ($name: String, $chunk: Int, $perChunk: Int) { Viewer { id }` + detailedListFields
@@ -42,7 +42,9 @@ type DetailedList struct {
 	ScoreFormat string
 	// CustomLists are the names of the account's custom lists, in its own order.
 	CustomLists []string
-	Entries     []DetailedEntry
+	// AdvancedScores are the names of the account's advanced scores, in the order they are written in.
+	AdvancedScores []string
+	Entries        []DetailedEntry
 }
 
 // DetailedEntry is everything AniList keeps on one item of a list.
@@ -97,7 +99,10 @@ func (c *Client) DetailedList(ctx context.Context, token, username string) (Deta
 		}
 		if chunk == 1 {
 			options := collection.User.MediaListOptions
-			out = DetailedList{UserID: collection.User.ID, Username: collection.User.Name, ScoreFormat: options.ScoreFormat, CustomLists: options.AnimeList.CustomLists}
+			out = DetailedList{
+				UserID: collection.User.ID, Username: collection.User.Name, ScoreFormat: options.ScoreFormat,
+				CustomLists: options.AnimeList.CustomLists, AdvancedScores: options.AnimeList.AdvancedScoring,
+			}
 		}
 		more = *collection.HasNextChunk
 	}
@@ -122,7 +127,8 @@ type rawCollection struct {
 		MediaListOptions struct {
 			ScoreFormat string `json:"scoreFormat"`
 			AnimeList   struct {
-				CustomLists []string `json:"customLists"`
+				CustomLists     []string `json:"customLists"`
+				AdvancedScoring []string `json:"advancedScoring"`
 			} `json:"animeList"`
 		} `json:"mediaListOptions"`
 	} `json:"user"`

@@ -18,8 +18,8 @@ import (
 var (
 	// ErrBackupUnreadable means its contents are damaged, or were encrypted with another key.
 	ErrBackupUnreadable = errors.New("backup could not be read")
-	// ErrBackupNotRestorable means it isn't of a Media Source.
-	ErrBackupNotRestorable = errors.New("backup can't be restored to a media source")
+	// ErrBackupNotRestorable means it is of nothing that can be restored.
+	ErrBackupNotRestorable = errors.New("backup can't be restored")
 	// ErrRestoreTargetMissing means none of the User's Media Sources is the server, and on Jellyfin the user, the Backup was made of.
 	ErrRestoreTargetMissing = errors.New("the server the backup was made of is not a media source")
 )
@@ -58,6 +58,7 @@ type mediaSourceRestoreJSON struct {
 type restorePlanContent struct {
 	Backup      restoredBackupJSON      `json:"backup"`
 	MediaSource *mediaSourceRestoreJSON `json:"mediaSource,omitempty"`
+	AniList     *aniListRestoreJSON     `json:"anilist,omitempty"`
 }
 
 // storedRestorePlan also says what the target was, as another server or account can be behind it by the time the plan is applied.
@@ -67,7 +68,7 @@ type storedRestorePlan struct {
 	TargetAccountID string `json:"targetAccountId,omitempty"`
 }
 
-// RestorePlan has the changes that would bring a Media Source back to a Backup, which may have been deleted since.
+// RestorePlan has the changes that would bring a Media Source or Tracker back to a Backup, which may have been deleted since.
 type RestorePlan struct {
 	restorePlanContent
 	MadeAt time.Time `json:"madeAt"`
@@ -101,9 +102,9 @@ func (sy *syncer) RestoreRun(userID int64) *RestoreRun {
 	return sy.coordinator.reported(userID).restore
 }
 
-// MakeRestorePlan replaces the User's Restore Plan with one made from a fresh read of the server the Backup was made of. It returns store.ErrNotFound
-// when the Backup is not the user's, ErrBackupUnreadable, ErrBackupNotRestorable, ErrRestoreTargetMissing, a RestoreTargetUnavailableError, or
-// ErrSyncInProgress while another run is active, and then keeps the earlier plan.
+// MakeRestorePlan replaces the User's Restore Plan with one made from a fresh read of the server the Backup was made of, or of the AniList account linked now. It returns store.ErrNotFound
+// when the Backup is not the user's, ErrBackupUnreadable, ErrBackupNotRestorable, ErrRestoreTargetMissing, a RestoreTargetUnavailableError,
+// ErrAniListNotLinked, trackers.ErrNotAuthorised, a RestoreTrackerUnavailableError, or ErrSyncInProgress while another run is active, and then keeps the earlier plan.
 func (sy *syncer) MakeRestorePlan(userID, backupID int64) (RestorePlan, error) {
 	release, ok := sy.coordinator.exclusive(userID, reportedRun{restore: &RestoreRun{Kind: RestoreRunPlan, StartedAt: sy.now()}})
 	if !ok {
@@ -115,6 +116,9 @@ func (sy *syncer) MakeRestorePlan(userID, backupID int64) (RestorePlan, error) {
 	saved, err := sy.openBackup(ctx, userID, backupID)
 	if err != nil {
 		return RestorePlan{}, err
+	}
+	if saved.Tracker != nil {
+		return sy.makeAniListRestorePlan(ctx, userID, backupID, saved)
 	}
 	if saved.MediaSource == nil {
 		return RestorePlan{}, ErrBackupNotRestorable
