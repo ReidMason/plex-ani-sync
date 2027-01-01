@@ -29,7 +29,9 @@ func (q *Queries) DeleteBackup(ctx context.Context, arg DeleteBackupParams) (int
 }
 
 const getBackupContents = `-- name: GetBackupContents :one
-SELECT contents_encrypted FROM backups WHERE id = $1 AND user_id = $2
+SELECT made_at, origin_kind, contents_encrypted
+FROM backups
+WHERE id = $1 AND user_id = $2
 `
 
 type GetBackupContentsParams struct {
@@ -37,11 +39,17 @@ type GetBackupContentsParams struct {
 	UserID int64
 }
 
-func (q *Queries) GetBackupContents(ctx context.Context, arg GetBackupContentsParams) ([]byte, error) {
+type GetBackupContentsRow struct {
+	MadeAt            pgtype.Timestamptz
+	OriginKind        string
+	ContentsEncrypted []byte
+}
+
+func (q *Queries) GetBackupContents(ctx context.Context, arg GetBackupContentsParams) (GetBackupContentsRow, error) {
 	row := q.db.QueryRow(ctx, getBackupContents, arg.ID, arg.UserID)
-	var contents_encrypted []byte
-	err := row.Scan(&contents_encrypted)
-	return contents_encrypted, err
+	var i GetBackupContentsRow
+	err := row.Scan(&i.MadeAt, &i.OriginKind, &i.ContentsEncrypted)
+	return i, err
 }
 
 const insertBackup = `-- name: InsertBackup :one

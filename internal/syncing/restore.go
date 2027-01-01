@@ -134,11 +134,11 @@ func (sy *syncer) MakeRestorePlan(userID, backupID int64) (RestorePlan, error) {
 }
 
 func (sy *syncer) openBackup(ctx context.Context, userID, backupID int64) (backup.Document, error) {
-	sealed, err := sy.db.BackupContents(ctx, backupID, userID)
+	saved, err := sy.db.BackupContents(ctx, backupID, userID)
 	if err != nil {
 		return backup.Document{}, err
 	}
-	contents, err := sy.box.Open(sealed)
+	contents, err := sy.box.Open(saved.Encrypted)
 	if err != nil {
 		return backup.Document{}, fmt.Errorf("%w: %w", ErrBackupUnreadable, err)
 	}

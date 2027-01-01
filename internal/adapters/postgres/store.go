@@ -528,8 +528,9 @@ func (s *Store) ListBackups(ctx context.Context, userID int64) ([]store.Backup, 
 	return out, nil
 }
 
-func (s *Store) BackupContents(ctx context.Context, id, userID int64) ([]byte, error) {
-	return found(s.q.GetBackupContents(ctx, dbgen.GetBackupContentsParams{ID: id, UserID: userID}))
+func (s *Store) BackupContents(ctx context.Context, id, userID int64) (store.BackupContents, error) {
+	r, err := s.q.GetBackupContents(ctx, dbgen.GetBackupContentsParams{ID: id, UserID: userID})
+	return found(store.BackupContents{MadeAt: r.MadeAt.Time, OriginKind: r.OriginKind, Encrypted: r.ContentsEncrypted}, err)
 }
 
 func (s *Store) SaveRestorePlan(ctx context.Context, userID int64, p store.RestorePlan) error {

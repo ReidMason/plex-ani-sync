@@ -95,7 +95,7 @@ func (b *browser) deleteBackup(id int64) int {
 	return resp.StatusCode
 }
 
-// backupContents decrypts everything in the database that holds a compressed document, as nothing in the API gives it yet.
+// backupContents decrypts every compressed document in the database, so it also finds any that no Backup in the list refers to.
 func (p *app) backupContents(t *testing.T) []string {
 	t.Helper()
 	box, err := secretbox.New(p.key)
@@ -626,5 +626,51 @@ func TestLeavingThePageDoesNotStopABackup(t *testing.T) {
 			t.Fatal("no backup was made")
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestABackupLeavesOutImpossibleValuesAServerGives(t *testing.T) {
+	t.Parallel()
+	p := startApp(t)
+	b, srv := animeSetup(t, p)
+	srv.AddEpisode("2", plexservertest.Episode{Show: "Frieren", Season: -1, Number: 4, Title: "Lost", ViewCount: -1, ViewOffset: -5})
+	srv.AddEpisode("2", plexservertest.Episode{Show: "Frieren", Season: 1, Number: -1, Title: "Recap", ViewCount: 1, LastViewedAt: 7258118400})
+	b.mustAdd(srv.URL)
+
+	b.mustBackUpAll()
+
+	var doc struct {
+		MediaSource struct {
+			Libraries []struct {
+				Shows []struct{ Items []map[string]any }
+			}
+		}
+	}
+	if err := json.Unmarshal([]byte(p.onlyBackupContents(t)), &doc); err != nil {
+		t.Fatal(err)
+	}
+	want := []map[string]any{
+		{"itemId": plexItem(0), "season": 0.0, "title": "Lost", "files": []any{"/media/" + plexItem(0) + ".mkv"}, "watched": false, "playCount": 0.0, "resumePositionMs": 0.0},
+		{"itemId": plexItem(1), "season": 1.0, "title": "Recap", "files": []any{"/media/" + plexItem(1) + ".mkv"}, "watched": true, "playCount": 1.0, "resumePositionMs": 0.0},
+	}
+	if got := doc.MediaSource.Libraries[0].Shows[0].Items; !reflect.DeepEqual(got, want) {
+		t.Errorf("items %v, want %v", got, want)
+	}
+}
+
+func TestABackupThatCouldNotBeReadBackIsReportedRatherThanSaved(t *testing.T) {
+	t.Parallel()
+	p := startApp(t)
+	b, srv := animeSetup(t, p)
+	addEpisodes(srv, "Frieren", 1, 1, 1, titled("Magic\x00"))
+	b.mustAdd(srv.URL)
+
+	made := b.mustBackUpAll()
+
+	if len(made.Backups) != 0 || len(made.Unavailable) != 1 || made.Unavailable[0].Reason != "Its answer could not be read" {
+		t.Errorf("made %+v, want it reported", made)
+	}
+	if got := len(p.backupContents(t)); got != 0 {
+		t.Errorf("%d documents stored, want none", got)
 	}
 }

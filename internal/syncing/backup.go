@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"time"
@@ -156,6 +157,9 @@ func (sy *syncer) backUpSource(ctx context.Context, userID int64, source store.M
 		return nil, unavailableCause, err
 	}
 	row, err := sy.saveBackup(ctx, userID, document, trigger)
+	if errors.Is(err, backup.ErrInvalid) || errors.Is(err, backup.ErrTooLarge) {
+		return nil, err, nil
+	}
 	if err != nil {
 		return nil, nil, err
 	}
@@ -243,6 +247,13 @@ func (sy *syncer) saveBackup(ctx context.Context, userID int64, document backup.
 	if err != nil {
 		return Backup{}, err
 	}
+	if _, err := backup.Decode(contents); err != nil {
+		return Backup{}, fmt.Errorf("reading the backup back: %w", err)
+	}
+	return sy.storeBackup(ctx, userID, document, contents, trigger)
+}
+
+func (sy *syncer) storeBackup(ctx context.Context, userID int64, document backup.Document, contents []byte, trigger backupTrigger) (Backup, error) {
 	sealed, err := sy.box.Seal(contents)
 	if err != nil {
 		return Backup{}, err
@@ -261,6 +272,8 @@ func whyNotBackedUp(u unavailableSource) string {
 		return "Its sign-in no longer works"
 	case errors.Is(u.cause, errNothingToBackUp):
 		return "It has no episodes to back up"
+	case errors.Is(u.cause, backup.ErrTooLarge):
+		return "It has more episodes than a backup can hold"
 	case errors.Is(u.cause, media.ErrNoAccess):
 		return "It refused access to its libraries"
 	case errors.Is(u.cause, media.ErrUnreachable):
