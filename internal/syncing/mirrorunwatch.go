@@ -22,8 +22,8 @@ type backedUpServer struct {
 	items  restore.Items
 }
 
-// unwatchMirrored leaves the outcome of each change in its copies.
-func (w *serverWrites) unwatchMirrored(ctx context.Context, read sourceRead, remembered rememberedServer, changes []*mirrorChange) {
+// unwatchMirrored leaves the outcome of each change in its copies. playsCount says whether a play on this server cancels an unwatch.
+func (w *serverWrites) unwatchMirrored(ctx context.Context, read sourceRead, remembered rememberedServer, changes []*mirrorChange, playsCount func() bool) {
 	failure := w.whyNotTried(ctx)
 	if failure == "" {
 		failure = w.stopUnlessAllowed(ctx)
@@ -39,10 +39,10 @@ func (w *serverWrites) unwatchMirrored(ctx context.Context, read sourceRead, rem
 		failAll(copiesOf(changes), failure)
 		return
 	}
-	showOf := showsByItem(read)
+	showOf, keepsLaterPlays := showsByItem(read), playsCount()
 	var episodes [][]*copyToMark
 	for _, c := range changes {
-		if played := server.playedAsRead(showOf, c.copies); len(played) > 0 {
+		if played := server.playedAsRead(showOf, c.copies, keepsLaterPlays); len(played) > 0 {
 			episodes = append(episodes, played)
 		}
 	}
@@ -102,8 +102,9 @@ func showsByItem(read sourceRead) map[string]restore.ShowChanges {
 	return out
 }
 
-// playedAsRead returns the copies the Backup has as they were read, and settles the others. Copies are of one Episode, so a doubt about any is about all.
-func (s backedUpServer) playedAsRead(showOf map[string]restore.ShowChanges, copies []*copyToMark) []*copyToMark {
+// playedAsRead returns the copies the Backup has as they were read, or with any later play unless those are kept, and settles the others. Copies are of one
+// Episode, so a doubt about any is about all.
+func (s backedUpServer) playedAsRead(showOf map[string]restore.ShowChanges, copies []*copyToMark, keepsLaterPlays bool) []*copyToMark {
 	var played []*copyToMark
 	for _, c := range copies {
 		ids := backup.ExternalIDs(c.ExternalIDs)
@@ -117,7 +118,7 @@ func (s backedUpServer) playedAsRead(showOf map[string]restore.ShowChanges, copi
 			return nil
 		case !now.Watched:
 			c.outcome = copyNotNeeded
-		case !isSameDate(now.ShownPlayedAt, c.ShownPlayedAt):
+		case keepsLaterPlays && !isSameDate(now.ShownPlayedAt, c.ShownPlayedAt):
 			leavePlayed(copies)
 			return nil
 		default:

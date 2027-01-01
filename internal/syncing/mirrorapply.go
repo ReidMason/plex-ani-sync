@@ -108,7 +108,9 @@ func (sy *syncer) applyMirror(ctx context.Context, userID int64, work mirrorWork
 				writes.writeAll(ctx, copiesOf(toWatch))
 			}
 			if len(toUnwatch) > 0 {
-				writes.unwatchMirrored(ctx, read, work.memory.servers[i], toUnwatch)
+				writes.unwatchMirrored(ctx, read, work.memory.servers[i], toUnwatch, func() bool {
+					return read.direction.CanCopyFrom() || sy.canCopyFromNow(ctx, userID, server)
+				})
 				sy.logUnwatched(ctx, userID, read.source.ID, toUnwatch)
 			}
 		})
@@ -147,12 +149,25 @@ func whyNotCopiedTo(sourceID int64, server selection) string {
 
 // whyNoLongerCopiedTo checks again while the server is being changed, as that can take minutes too.
 func (sy *syncer) whyNoLongerCopiedTo(ctx context.Context, userID, sourceID int64, server selection) string {
-	current, err := sy.mirrorPool(ctx, userID)
+	now, err := sy.setUpNow(ctx, userID, server)
 	if err != nil {
 		sy.log(ctx).Error("could not check the mirror direction", "user_id", userID, "media_source_id", sourceID, "error", err)
 		return failureNotChecked
 	}
-	var now selection
+	return whyNotCopiedTo(sourceID, now)
+}
+
+// canCopyFromNow is true when it can't be told, as that keeps what was played.
+func (sy *syncer) canCopyFromNow(ctx context.Context, userID int64, server selection) bool {
+	now, err := sy.setUpNow(ctx, userID, server)
+	return err != nil || now.direction.CanCopyFrom()
+}
+
+func (sy *syncer) setUpNow(ctx context.Context, userID int64, server selection) (now selection, err error) {
+	current, err := sy.mirrorPool(ctx, userID)
+	if err != nil {
+		return selection{}, err
+	}
 	for _, s := range current {
 		switch {
 		case !server.isReachedBy(s.source.ID):
@@ -162,7 +177,7 @@ func (sy *syncer) whyNoLongerCopiedTo(ctx context.Context, userID, sourceID int6
 			now.combine(s)
 		}
 	}
-	return whyNotCopiedTo(sourceID, now)
+	return now, nil
 }
 
 func splitByKind(changes []*mirrorChange) (toWatch, toUnwatch []*mirrorChange) {
