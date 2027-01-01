@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
 import {
+  type MediaSource,
   type MirrorChange,
   type MirrorEpisode,
   type MirrorPlan,
@@ -15,7 +16,7 @@ import {
   useMirrorRun,
 } from "@/api";
 import { AppLink } from "@/components/AppLink";
-import { MediaSourceKind } from "@/components/MediaSourceKind";
+import { MediaSourceKind, kindNames } from "@/components/MediaSourceKind";
 import { Time } from "@/components/Time";
 import { UnavailableWarning } from "@/components/UnavailableWarning";
 import { countOf } from "@/format";
@@ -30,6 +31,8 @@ import {
   Card,
   CardContent,
   Checkbox,
+  Chip,
+  ChipGroup,
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
@@ -158,13 +161,12 @@ function Server({ show, server, rejections }: { show: ShowChanges; server: Serve
 
 interface ShowsToChangeProps {
   shows: ShowChanges[];
-  matches: (title: string) => boolean;
   busy: boolean;
   marking: boolean;
   onApprove: (changes: MirrorChange[]) => void;
 }
 
-function ShowsToChange({ shows: all, matches, busy, marking, onApprove }: ShowsToChangeProps) {
+function ShowsToChange({ shows, busy, marking, onApprove }: ShowsToChangeProps) {
   const [rejected, setAllRejected] = useState<Set<string>>(new Set());
   const rejections: Rejections = {
     rejected,
@@ -172,7 +174,6 @@ function ShowsToChange({ shows: all, matches, busy, marking, onApprove }: ShowsT
     disabled: busy,
   };
   const [markingShow, setMarkingShow] = useState<number | null>(null);
-  const shows = all.filter((show) => matches(show.title));
   const servers = shows.flatMap((show) => show.mediaSources);
   const tickedOn = (on: ServerChanges[]) =>
     on.flatMap((server) => server.episodes.filter((e) => !rejected.has(changeId(server, e))).map((episode) => ({ server, episode })));
@@ -181,7 +182,7 @@ function ShowsToChange({ shows: all, matches, busy, marking, onApprove }: ShowsT
     setMarkingShow(show);
     onApprove(ticked.map(({ server, episode }) => ({ mediaSourceId: server.id, itemIds: episode.itemIds })));
   };
-  if (shows.length === 0) return <Text tone="muted">No shows to change match your search.</Text>;
+  if (shows.length === 0) return <Text tone="muted">No shows to change match your search or filter.</Text>;
   return (
     <section className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -301,6 +302,34 @@ function PlanNotices({ plan }: { plan: MirrorPlan }) {
   );
 }
 
+const serverName = (server: MediaSource, among: MediaSource[]) =>
+  among.some((s) => s.id !== server.id && s.kind === server.kind) ? `${kindNames[server.kind]} (${server.url})` : kindNames[server.kind];
+
+interface ServerFilterProps {
+  servers: MediaSource[];
+  chosen: MediaSource | null;
+  onChoose: (server: MediaSource | null) => void;
+}
+
+function ServerFilter({ servers, chosen, onChoose }: ServerFilterProps) {
+  if (servers.length < 2 && !chosen) return null;
+  return (
+    <ChipGroup
+      type="single"
+      aria-label="Server to change"
+      value={chosen ? String(chosen.id) : "all"}
+      onValueChange={(value) => onChoose(servers.find((s) => String(s.id) === value) ?? null)}
+    >
+      <Chip value="all">All</Chip>
+      {servers.map((server) => (
+        <Chip key={server.id} value={String(server.id)}>
+          {serverName(server, servers)}
+        </Chip>
+      ))}
+    </ChipGroup>
+  );
+}
+
 interface PlanProps {
   plan: MirrorPlan;
   outdated: boolean;
@@ -311,16 +340,28 @@ interface PlanProps {
 
 function Plan({ plan, outdated, ...approval }: PlanProps) {
   const [query, setQuery] = useState("");
+  const [chosen, setChosen] = useState<MediaSource | null>(null);
   const searched = query.trim().toLowerCase();
   const matches = (title: string) => title.toLowerCase().includes(searched);
+  const isShown = (server: MediaSource) => !chosen || server.id === chosen.id;
+  // The chosen server stays listed once nothing is left to change on it, so the others don't reappear ready to approve.
+  const changeable = [...plan.shows.flatMap((show) => show.mediaSources), ...plan.skipped.map((s) => s.mediaSource), ...(chosen ? [chosen] : [])];
+  const servers = [...new Map(changeable.map((s) => [s.id, s])).values()].sort((a, b) => a.id - b.id);
+  const shows = plan.shows
+    .filter((show) => matches(show.title))
+    .map((show) => ({ ...show, mediaSources: show.mediaSources.filter(isShown) }))
+    .filter((show) => show.mediaSources.length > 0);
   return (
     <SwapFade swapKey={plan.madeAt} className="flex flex-col gap-6">
       {!outdated && <PlanNotices plan={plan} />}
       {(plan.shows.length > 0 || plan.skipped.length > 0) && (
-        <SearchInput aria-label="Search shows" placeholder="Search shows" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <div className="flex flex-col gap-3">
+          <SearchInput aria-label="Search shows" placeholder="Search shows" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <ServerFilter servers={servers} chosen={chosen} onChoose={setChosen} />
+        </div>
       )}
-      {plan.shows.length > 0 && <ShowsToChange key={plan.madeAt} shows={plan.shows} matches={matches} {...approval} />}
-      <Skipped skipped={plan.skipped.filter((s) => matches(s.title))} searching={searched !== ""} />
+      {plan.shows.length > 0 && <ShowsToChange key={plan.madeAt} shows={shows} {...approval} />}
+      <Skipped skipped={plan.skipped.filter((s) => matches(s.title) && isShown(s.mediaSource))} searching={searched !== ""} />
     </SwapFade>
   );
 }

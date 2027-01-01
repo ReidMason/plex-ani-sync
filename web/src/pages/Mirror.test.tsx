@@ -371,8 +371,65 @@ describe("Mirror page", () => {
     await user.type(await screen.findByRole("searchbox", { name: "Search shows" }), "eighty");
 
     expect(await screen.findByText("The IMDB IDs disagree")).toBeVisible();
-    expect(screen.getByText("No shows to change match your search.")).toBeVisible();
+    expect(screen.getByText("No shows to change match your search or filter.")).toBeVisible();
     expect(screen.queryByText("Baki")).not.toBeInTheDocument();
+  });
+
+  it("limits what is listed, selected and marked to the chosen server", async () => {
+    const skipped = [
+      { title: "Baki", mediaSource: plex, reason: "On Plex", episodes: [episode(1, 1, "Synchronicity")] },
+      { title: "Berserk", mediaSource: jellyfin, reason: "On Jellyfin", episodes: [episode(1, 1, "The Black Swordsman")] },
+    ];
+    const { api, user } = await openMirror({ "GET /api/mirror/plan": { ...plan, skipped }, "POST /api/mirror/plan/apply": applied });
+
+    await user.click(await screen.findByRole("button", { name: "Jellyfin" }));
+
+    expect(screen.queryByRole("heading", { name: "Bleach" })).not.toBeInTheDocument();
+    expect((await serversOf("Frieren")).getAllByRole("button", { name: /http/ })).toHaveLength(1);
+    expect(screen.queryByText(/Plex will show these episodes/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Skipped (1)" }));
+    expect(await screen.findByText("Berserk")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Mark 2 episodes as played" }));
+
+    await waitFor(async () => expect((await sentTo(api)).map((c: { mediaSourceId: number }) => c.mediaSourceId)).toEqual([2, 2]));
+  });
+
+  it("shows every server again, with what was unticked still unticked", async () => {
+    const { user } = await openMirror();
+    await user.click(await screen.findByRole("button", { name: "Jellyfin" }));
+    await user.click(screen.getByRole("checkbox", { name: "Select all" }));
+
+    await user.click(screen.getByRole("button", { name: "All" }));
+
+    expect(screen.getByRole("heading", { name: "Bleach" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Mark 2 episodes as played" })).toBeEnabled();
+  });
+
+  it("stays on the chosen server once nothing is left to change there", async () => {
+    const onlyPlexLeft = { ...plan, shows: plan.shows.map((show) => ({ ...show, mediaSources: show.mediaSources.filter((s) => s.id === plex.id) })) };
+    const { user } = await openMirror({ "POST /api/mirror/plan/apply": { ...applied, plan: onlyPlexLeft, written: 2 } });
+    await user.click(await screen.findByRole("button", { name: "Jellyfin" }));
+
+    await user.click(screen.getByRole("button", { name: "Mark 2 episodes as played" }));
+
+    expect(await screen.findByText("No shows to change match your search or filter.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Jellyfin" })).toBeVisible();
+  });
+
+  it("tells servers of the same kind apart by address", async () => {
+    const second = { ...jellyfin, id: 3, url: "http://other.local:8096" };
+    const shows = [{ tvdbId: 77, title: "Frieren", mediaSources: [jellyfin, second].map((s) => ({ ...s, episodes: [episode(1, 2, "Magic")] })) }];
+    await openMirror({ "GET /api/mirror/plan": { ...plan, shows } });
+
+    const filter = within(await screen.findByRole("group", { name: "Server to change" }));
+    expect(filter.getByRole("button", { name: "Jellyfin (http://other.local:8096)" })).toBeVisible();
+  });
+
+  it("has no server filter when only one server would change", async () => {
+    await openMirror({ "GET /api/mirror/plan": bothOnJellyfin });
+    await screen.findByRole("heading", { name: "Frieren" });
+
+    expect(screen.queryByRole("group", { name: "Server to change" })).not.toBeInTheDocument();
   });
 
   it("marks a single show from its own button", async () => {
