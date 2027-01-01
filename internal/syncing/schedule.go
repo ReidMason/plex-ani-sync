@@ -88,6 +88,9 @@ type schedule struct {
 	db          store.Store
 	logger      *slog.Logger
 	now         func() time.Time
+	backupLimit time.Duration
+	// backingUp holds a value for each User whose daily Backup is being made.
+	backingUp chan struct{}
 }
 
 var ErrInvalidSchedule = errors.New("invalid schedule")
@@ -132,36 +135,47 @@ func (sc *schedule) PutSchedule(ctx context.Context, userID int64, enabled bool,
 	return ScheduleView{Enabled: enabled, Mode: m, Timezone: sc.scheduler.loc.String(), NextRun: sc.nextScheduledRun(enabled)}, nil
 }
 
-func (sc *schedule) runDueSyncs(ctx context.Context) {
-	rows, err := sc.db.ListEnabledSchedules(ctx)
+// isToday is false for a time after today, which a clock that was wrong can have left behind.
+func (sc *schedule) isToday(at *time.Time) bool {
+	return at != nil && !at.Before(sc.midnight(0)) && at.Before(sc.midnight(1))
+}
+
+func (sc *schedule) runDailyWork(ctx context.Context) {
+	sc.deleteExpiredBackups(ctx)
+	users, err := sc.db.ListUsersWithDailyWork(ctx)
 	if err != nil {
-		sc.logger.Error("list scheduled syncs failed", "error", err)
+		sc.logger.Error("list users with daily work failed", "error", err)
 		return
 	}
-	for _, row := range rows {
-		sc.scheduler.check(row.UserID, func() { sc.runDueSync(ctx, row.UserID) })
+	for _, userID := range users {
+		sc.scheduler.check(userID, func() { sc.runDailyWorkOf(ctx, userID) })
 	}
 }
 
-// runDueSync reads the schedule itself, as an earlier run may have succeeded since the check that called it began.
-func (sc *schedule) runDueSync(ctx context.Context, userID int64) {
-	if ctx.Err() != nil {
+func (sc *schedule) runDailyWorkOf(ctx context.Context, userID int64) {
+	limit := dailyBackupLimitWithoutSync
+	if _, due := sc.dueSync(ctx, userID); due {
+		limit = sc.backupLimit
+	}
+	if mayWrite := sc.backUpIfDue(ctx, userID, limit); !mayWrite || ctx.Err() != nil {
 		return
 	}
-	row, err := sc.db.EnabledSchedule(ctx, userID)
-	if errors.Is(err, store.ErrNotFound) {
-		return
-	}
-	if err != nil {
-		sc.logger.Error("read scheduled sync failed", "user_id", userID, "error", err)
-		return
-	}
-	midnight := sc.midnight(0)
-	enabledBefore := row.EnabledAt != nil && row.EnabledAt.Before(midnight)
-	ranSince := row.LastSucceededAt != nil && !row.LastSucceededAt.Before(midnight)
-	if enabledBefore && !ranSince {
+	// Read again, as the User may have changed it during the Backup.
+	if row, due := sc.dueSync(ctx, userID); due {
 		sc.runScheduled(ctx, userID, row.Username, syncMode(row.Mode))
 	}
+}
+
+func (sc *schedule) dueSync(ctx context.Context, userID int64) (row store.EnabledSchedule, due bool) {
+	row, err := sc.db.EnabledSchedule(ctx, userID)
+	if err != nil {
+		if !errors.Is(err, store.ErrNotFound) && ctx.Err() == nil {
+			sc.logger.Error("read scheduled sync failed", "user_id", userID, "error", err)
+		}
+		return row, false
+	}
+	enabledBefore := row.EnabledAt != nil && row.EnabledAt.Before(sc.midnight(0))
+	return row, enabledBefore && !sc.isToday(row.LastSucceededAt)
 }
 
 func (sc *schedule) runScheduled(ctx context.Context, userID int64, username string, mode syncMode) {

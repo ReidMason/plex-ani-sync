@@ -39,6 +39,8 @@ type Options struct {
 	ShowsTTL time.Duration
 	// AniListListTTL defaults to 5 minutes.
 	AniListListTTL time.Duration
+	// DailyBackupLimit is how long a daily Backup may hold up that day's Scheduled Sync while it waits for its turn, and again while it is made. It defaults to 10 minutes.
+	DailyBackupLimit time.Duration
 }
 
 // Service runs the sync use cases and the background work behind them.
@@ -65,6 +67,7 @@ func New(ctx context.Context, o Options) (*Service, error) {
 	o.AniListPollInterval = cmp.Or(o.AniListPollInterval, time.Second)
 	o.ShowsTTL = cmp.Or(o.ShowsTTL, defaultShowsTTL)
 	o.AniListListTTL = cmp.Or(o.AniListListTTL, defaultAniListListTTL)
+	o.DailyBackupLimit = cmp.Or(o.DailyBackupLimit, defaultDailyBackupLimit)
 	custom := o.CustomMappings
 	if custom == nil {
 		var err error
@@ -102,13 +105,13 @@ func New(ctx context.Context, o Options) (*Service, error) {
 	coordinator := newRunCoordinator()
 	activity := newActivityPublisher(o.Clock.Now)
 	runCtx, stopRuns := context.WithCancel(ctx)
-	sy := &syncer{mediaSources: o.MediaSources, trackers: o.Trackers, aniListMetadata: metadata, aniListClient: o.AniListClient, lists: lists, shows: shows, showsVersions: &showsVersions{bySource: map[int64]int{}}, store: shared, datasets: datasets, coordinator: coordinator, activity: activity, runCtx: runCtx, db: o.Store, box: o.Box, failedBackups: newFailedBackups(), logger: o.Logger, now: o.Clock.Now}
-	sc := &schedule{sync: sy, trackers: o.Trackers, scheduler: newScheduler(o.ScheduleLocation), coordinator: coordinator, activity: activity, lists: lists, db: o.Store, logger: o.Logger, now: o.Clock.Now}
+	sy := &syncer{mediaSources: o.MediaSources, trackers: o.Trackers, aniListMetadata: metadata, aniListClient: o.AniListClient, lists: lists, shows: shows, showsVersions: &showsVersions{bySource: map[int64]int{}}, store: shared, datasets: datasets, coordinator: coordinator, activity: activity, runCtx: runCtx, db: o.Store, box: o.Box, logger: o.Logger, now: o.Clock.Now}
+	sc := &schedule{sync: sy, trackers: o.Trackers, scheduler: newScheduler(o.ScheduleLocation), coordinator: coordinator, activity: activity, lists: lists, db: o.Store, logger: o.Logger, now: o.Clock.Now, backupLimit: o.DailyBackupLimit, backingUp: make(chan struct{}, dailyBackupsAtOnce)}
 
 	stops.add(sc.scheduler.runs.Wait)
-	stops.add(o.Clock.Every(scheduleCheckInterval, func() { sc.runDueSyncs(runCtx) }))
+	stops.add(o.Clock.Every(scheduleCheckInterval, func() { sc.runDailyWork(runCtx) }))
 	stops.add(stopRuns)
-	sc.runDueSyncs(runCtx)
+	sc.runDailyWork(runCtx)
 	return &Service{syncer: sy, schedule: sc, stop: stops.runReversed}, nil
 }
 

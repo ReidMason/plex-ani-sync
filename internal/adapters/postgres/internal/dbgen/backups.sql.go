@@ -28,6 +28,56 @@ func (q *Queries) DeleteBackup(ctx context.Context, arg DeleteBackupParams) (int
 	return result.RowsAffected(), nil
 }
 
+const deleteExpiredBackups = `-- name: DeleteExpiredBackups :many
+DELETE FROM backups b
+WHERE b.trigger IN ('daily', 'before_restore')
+    AND b.made_at < $1
+    AND EXISTS (
+        SELECT 1 FROM backups newer
+        WHERE newer.user_id = b.user_id
+            AND newer.origin_kind = b.origin_kind
+            AND newer.origin_identity = b.origin_identity
+            AND newer.origin_account_id = b.origin_account_id
+            AND newer.trigger <> 'uploaded'
+            AND newer.made_at <= $2
+            AND (newer.made_at, newer.id) > (b.made_at, b.id)
+            AND (newer.incomplete = '' OR b.incomplete <> '')
+    )
+RETURNING b.id, b.user_id
+`
+
+type DeleteExpiredBackupsParams struct {
+	MadeBefore pgtype.Timestamptz
+	Now        pgtype.Timestamptz
+}
+
+type DeleteExpiredBackupsRow struct {
+	ID     int64
+	UserID int64
+}
+
+// Keeps the newest and the newest whole one of each origin. An upload never counts as either, as it can be another person's,
+// and nor does one dated in the future, as the clock was wrong when it was made.
+func (q *Queries) DeleteExpiredBackups(ctx context.Context, arg DeleteExpiredBackupsParams) ([]DeleteExpiredBackupsRow, error) {
+	rows, err := q.db.Query(ctx, deleteExpiredBackups, arg.MadeBefore, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DeleteExpiredBackupsRow
+	for rows.Next() {
+		var i DeleteExpiredBackupsRow
+		if err := rows.Scan(&i.ID, &i.UserID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getBackupContents = `-- name: GetBackupContents :one
 SELECT made_at, origin_kind, contents_encrypted
 FROM backups
@@ -52,9 +102,42 @@ func (q *Queries) GetBackupContents(ctx context.Context, arg GetBackupContentsPa
 	return i, err
 }
 
+const getDailyBackups = `-- name: GetDailyBackups :one
+SELECT daily_backups FROM users WHERE id = $1
+`
+
+func (q *Queries) GetDailyBackups(ctx context.Context, id int64) (bool, error) {
+	row := q.db.QueryRow(ctx, getDailyBackups, id)
+	var daily_backups bool
+	err := row.Scan(&daily_backups)
+	return daily_backups, err
+}
+
+const getTrackerBackupAttempts = `-- name: GetTrackerBackupAttempts :one
+SELECT backed_up_at, backup_failure, backup_failed_at FROM trackers WHERE user_id = $1 AND kind = $2
+`
+
+type GetTrackerBackupAttemptsParams struct {
+	UserID int64
+	Kind   string
+}
+
+type GetTrackerBackupAttemptsRow struct {
+	BackedUpAt     pgtype.Timestamptz
+	BackupFailure  string
+	BackupFailedAt pgtype.Timestamptz
+}
+
+func (q *Queries) GetTrackerBackupAttempts(ctx context.Context, arg GetTrackerBackupAttemptsParams) (GetTrackerBackupAttemptsRow, error) {
+	row := q.db.QueryRow(ctx, getTrackerBackupAttempts, arg.UserID, arg.Kind)
+	var i GetTrackerBackupAttemptsRow
+	err := row.Scan(&i.BackedUpAt, &i.BackupFailure, &i.BackupFailedAt)
+	return i, err
+}
+
 const insertBackup = `-- name: InsertBackup :one
-INSERT INTO backups (user_id, made_at, trigger, origin_kind, origin_address, origin_identity, items, incomplete, contents_encrypted)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+INSERT INTO backups (user_id, made_at, trigger, origin_kind, origin_address, origin_identity, origin_account_id, items, incomplete, contents_encrypted)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 RETURNING id
 `
 
@@ -65,6 +148,7 @@ type InsertBackupParams struct {
 	OriginKind        string
 	OriginAddress     string
 	OriginIdentity    string
+	OriginAccountID   string
 	Items             int32
 	Incomplete        string
 	ContentsEncrypted []byte
@@ -78,6 +162,7 @@ func (q *Queries) InsertBackup(ctx context.Context, arg InsertBackupParams) (int
 		arg.OriginKind,
 		arg.OriginAddress,
 		arg.OriginIdentity,
+		arg.OriginAccountID,
 		arg.Items,
 		arg.Incomplete,
 		arg.ContentsEncrypted,
@@ -132,4 +217,129 @@ func (q *Queries) ListBackups(ctx context.Context, userID int64) ([]ListBackupsR
 		return nil, err
 	}
 	return items, nil
+}
+
+const listMediaSourceBackupAttempts = `-- name: ListMediaSourceBackupAttempts :many
+SELECT id, backed_up_at, backup_failure, backup_failed_at FROM media_sources WHERE user_id = $1
+`
+
+type ListMediaSourceBackupAttemptsRow struct {
+	ID             int64
+	BackedUpAt     pgtype.Timestamptz
+	BackupFailure  string
+	BackupFailedAt pgtype.Timestamptz
+}
+
+func (q *Queries) ListMediaSourceBackupAttempts(ctx context.Context, userID int64) ([]ListMediaSourceBackupAttemptsRow, error) {
+	rows, err := q.db.Query(ctx, listMediaSourceBackupAttempts, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMediaSourceBackupAttemptsRow
+	for rows.Next() {
+		var i ListMediaSourceBackupAttemptsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.BackedUpAt,
+			&i.BackupFailure,
+			&i.BackupFailedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const recordMediaSourceBackedUp = `-- name: RecordMediaSourceBackedUp :exec
+UPDATE media_sources SET backed_up_at = $2, backup_failure = '', backup_failed_at = NULL WHERE id = $1
+`
+
+type RecordMediaSourceBackedUpParams struct {
+	ID         int64
+	BackedUpAt pgtype.Timestamptz
+}
+
+func (q *Queries) RecordMediaSourceBackedUp(ctx context.Context, arg RecordMediaSourceBackedUpParams) error {
+	_, err := q.db.Exec(ctx, recordMediaSourceBackedUp, arg.ID, arg.BackedUpAt)
+	return err
+}
+
+const recordMediaSourceBackupFailed = `-- name: RecordMediaSourceBackupFailed :exec
+UPDATE media_sources SET backup_failure = $2, backup_failed_at = $3 WHERE id = $1
+`
+
+type RecordMediaSourceBackupFailedParams struct {
+	ID             int64
+	BackupFailure  string
+	BackupFailedAt pgtype.Timestamptz
+}
+
+func (q *Queries) RecordMediaSourceBackupFailed(ctx context.Context, arg RecordMediaSourceBackupFailedParams) error {
+	_, err := q.db.Exec(ctx, recordMediaSourceBackupFailed, arg.ID, arg.BackupFailure, arg.BackupFailedAt)
+	return err
+}
+
+const recordTrackerBackedUp = `-- name: RecordTrackerBackedUp :exec
+UPDATE trackers SET backed_up_at = $4, backup_failure = '', backup_failed_at = NULL
+WHERE user_id = $1 AND kind = $2 AND username = $3
+`
+
+type RecordTrackerBackedUpParams struct {
+	UserID     int64
+	Kind       string
+	Username   string
+	BackedUpAt pgtype.Timestamptz
+}
+
+func (q *Queries) RecordTrackerBackedUp(ctx context.Context, arg RecordTrackerBackedUpParams) error {
+	_, err := q.db.Exec(ctx, recordTrackerBackedUp,
+		arg.UserID,
+		arg.Kind,
+		arg.Username,
+		arg.BackedUpAt,
+	)
+	return err
+}
+
+const recordTrackerBackupFailed = `-- name: RecordTrackerBackupFailed :exec
+UPDATE trackers SET backup_failure = $4, backup_failed_at = $5
+WHERE user_id = $1 AND kind = $2 AND username = $3
+`
+
+type RecordTrackerBackupFailedParams struct {
+	UserID         int64
+	Kind           string
+	Username       string
+	BackupFailure  string
+	BackupFailedAt pgtype.Timestamptz
+}
+
+func (q *Queries) RecordTrackerBackupFailed(ctx context.Context, arg RecordTrackerBackupFailedParams) error {
+	_, err := q.db.Exec(ctx, recordTrackerBackupFailed,
+		arg.UserID,
+		arg.Kind,
+		arg.Username,
+		arg.BackupFailure,
+		arg.BackupFailedAt,
+	)
+	return err
+}
+
+const setDailyBackups = `-- name: SetDailyBackups :exec
+UPDATE users SET daily_backups = $2 WHERE id = $1
+`
+
+type SetDailyBackupsParams struct {
+	ID           int64
+	DailyBackups bool
+}
+
+func (q *Queries) SetDailyBackups(ctx context.Context, arg SetDailyBackupsParams) error {
+	_, err := q.db.Exec(ctx, setDailyBackups, arg.ID, arg.DailyBackups)
+	return err
 }

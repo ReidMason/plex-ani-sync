@@ -136,6 +136,10 @@ _Avoid_: History, log line
 A copy of one Media Source's watched state, or of one Tracker's list, as it was at one moment. A Media Source's covers every Library on it, not only Anime or Mirrored ones; a Tracker's covers everything saved on each Entry. It never holds this project's own settings, Mappings or records, nor any credentials.
 _Avoid_: Snapshot, export, archive
 
+**Daily Backup**:
+A Backup the project makes of each Media Source and Tracker that has none from that day yet, after midnight and before the Scheduled Sync. On for every User until they switch it off. It is deleted after 30 days, unless it is the newest of its Media Source or Tracker, or the newest that isn't incomplete.
+_Avoid_: Scheduled backup, auto backup
+
 **Restore**:
 Bringing a Media Source or Tracker back towards a Backup by writing chosen changes from a Restore Plan.
 _Avoid_: Import, rollback, revert

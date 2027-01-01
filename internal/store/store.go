@@ -211,6 +211,8 @@ type BackupOrigin struct {
 	Address string
 	// Identity is the server's own ID, whatever its address. On Jellyfin it has the user's ID too, and for a Tracker it is the account's ID.
 	Identity string
+	// AccountID is the Plex Account's own ID, which Identity lacks. It is empty for other kinds and when it wasn't known.
+	AccountID string
 }
 
 type NewBackup struct {
@@ -236,11 +238,22 @@ type Backup struct {
 	Incomplete string
 }
 
+type DeletedBackup struct{ ID, UserID int64 }
+
 // BackupContents is the document of a saved Backup, and what its file is named after.
 type BackupContents struct {
 	MadeAt     time.Time
 	OriginKind string
 	Encrypted  []byte
+}
+
+// BackupAttempts says how backing up one Media Source or Tracker went.
+type BackupAttempts struct {
+	// LastMadeAt is nil when none was made.
+	LastMadeAt *time.Time
+	// Failure is a code for why the last attempt failed, or empty when it didn't.
+	Failure  string
+	FailedAt *time.Time
 }
 
 type TrackerStatus struct {
@@ -305,7 +318,8 @@ type Store interface {
 
 	Schedule(ctx context.Context, userID int64) (Schedule, error)
 	UpsertSchedule(ctx context.Context, userID int64, enabled bool, mode string, now time.Time) error
-	ListEnabledSchedules(ctx context.Context) ([]EnabledSchedule, error)
+	// ListUsersWithDailyWork returns the IDs of Users with daily Backups or the Scheduled Sync switched on.
+	ListUsersWithDailyWork(ctx context.Context) ([]int64, error)
 	// EnabledSchedule returns ErrNotFound when the User's schedule is off or they have no Tracker.
 	EnabledSchedule(ctx context.Context, userID int64) (EnabledSchedule, error)
 	MarkScheduleSucceeded(ctx context.Context, userID int64, at time.Time) error
@@ -332,6 +346,22 @@ type Store interface {
 	ListBackups(ctx context.Context, userID int64) ([]Backup, error)
 	BackupContents(ctx context.Context, id, userID int64) (BackupContents, error)
 	DeleteBackup(ctx context.Context, id, userID int64) (deleted bool, err error)
+
+	// DeleteExpiredBackups deletes daily Backups and those made before a Restore, of any User, that are older than madeBefore.
+	// It keeps the newest and the newest whole one of each origin.
+	DeleteExpiredBackups(ctx context.Context, madeBefore, now time.Time) ([]DeletedBackup, error)
+
+	DailyBackups(ctx context.Context, userID int64) (enabled bool, err error)
+	SetDailyBackups(ctx context.Context, userID int64, enabled bool) error
+	// MediaSourceBackupAttempts is keyed by Media Source ID.
+	MediaSourceBackupAttempts(ctx context.Context, userID int64) (map[int64]BackupAttempts, error)
+	RecordMediaSourceBackedUp(ctx context.Context, mediaSourceID int64, at time.Time) error
+	RecordMediaSourceBackupFailed(ctx context.Context, mediaSourceID int64, failure string, at time.Time) error
+	// TrackerBackupAttempts are forgotten once the Tracker is linked to another username.
+	TrackerBackupAttempts(ctx context.Context, userID int64, kind string) (BackupAttempts, error)
+	// RecordTrackerBackedUp changes nothing once the Tracker has another username, and nor does RecordTrackerBackupFailed.
+	RecordTrackerBackedUp(ctx context.Context, userID int64, kind, username string, at time.Time) error
+	RecordTrackerBackupFailed(ctx context.Context, userID int64, kind, username, failure string, at time.Time) error
 
 	// SaveRestorePlan replaces the user's earlier plan.
 	SaveRestorePlan(ctx context.Context, userID int64, p RestorePlan) error
