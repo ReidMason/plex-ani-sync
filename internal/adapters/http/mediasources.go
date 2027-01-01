@@ -31,14 +31,14 @@ func (h *handlers) removeMediaSource(w http.ResponseWriter, r *http.Request, s s
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h *handlers) setIncludedInMirror(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
+func (h *handlers) setMirrorDirection(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
 	var in struct {
-		Included *bool `json:"included"`
+		Direction store.MirrorDirection `json:"direction"`
 	}
 	if !decodeJSON(w, r, &in, maxSmallBodyBytes, codeInvalidBody) {
 		return
 	}
-	if in.Included == nil {
+	if !in.Direction.IsKnown() {
 		writeError(w, http.StatusBadRequest, codeInvalidBody)
 		return
 	}
@@ -47,7 +47,7 @@ func (h *handlers) setIncludedInMirror(w http.ResponseWriter, r *http.Request, s
 		writeError(w, http.StatusNotFound, codeNotFound)
 		return
 	}
-	updated, err := h.MediaSources.SetIncludedInMirror(r.Context(), s.UserID, id, *in.Included)
+	updated, err := h.MediaSources.SetMirrorDirection(r.Context(), s.UserID, id, in.Direction)
 	if err != nil {
 		internalError(w, h.Logger, err)
 		return

@@ -13,11 +13,10 @@ import (
 )
 
 type mediaSource struct {
-	ID               int64  `json:"id"`
-	URL              string `json:"url"`
-	Kind             string `json:"kind"`
-	NeedsSignIn      bool   `json:"needsSignIn"`
-	IncludedInMirror bool   `json:"includedInMirror"`
+	ID          int64  `json:"id"`
+	URL         string `json:"url"`
+	Kind        string `json:"kind"`
+	NeedsSignIn bool   `json:"needsSignIn"`
 }
 
 type mediaError struct {

@@ -66,7 +66,7 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("GET /api/media-sources/{id}/libraries", h.authenticated(h.listLibraries))
 	mux.HandleFunc("PUT /api/media-sources/{id}/anime-libraries", h.authenticated(h.selectAnimeLibraries))
 	mux.HandleFunc("PUT /api/media-sources/{id}/mirror-libraries", h.authenticated(h.selectMirrorLibraries))
-	mux.HandleFunc("PUT /api/media-sources/{id}/mirror", h.authenticated(h.setIncludedInMirror))
+	mux.HandleFunc("PUT /api/media-sources/{id}/mirror", h.authenticated(h.setMirrorDirection))
 	mux.HandleFunc("DELETE /api/media-sources/{id}", h.authenticated(h.removeMediaSource))
 	mux.HandleFunc("GET /api/plex/servers", h.authenticated(h.listDiscoveredServers))
 

@@ -29,7 +29,7 @@ func TestKeepingTheLastMirrorRunLeavesEarlierPlansAndRecordsAlone(t *testing.T) 
 	if _, err := s.InsertMirrorRecord(ctx, record); err != nil {
 		t.Fatal(err)
 	}
-	migrations := migrationsOf(t)
+	migrations, _ := migrationsOf(t)
 
 	if _, err := migrations.DownTo(ctx, 39); err != nil {
 		t.Fatal(err)
@@ -50,7 +50,7 @@ func TestKeepingTheLastMirrorRunLeavesEarlierPlansAndRecordsAlone(t *testing.T) 
 }
 
 // migrationsOf is for the database newStore made last.
-func migrationsOf(t *testing.T) *goose.Provider {
+func migrationsOf(t *testing.T) (*goose.Provider, *sql.DB) {
 	t.Helper()
 	u, err := url.Parse(adminURL)
 	if err != nil {
@@ -66,5 +66,5 @@ func migrationsOf(t *testing.T) *goose.Provider {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return provider
+	return provider, db
 }

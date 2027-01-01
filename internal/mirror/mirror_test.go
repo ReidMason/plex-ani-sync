@@ -56,8 +56,8 @@ func pool(servers ...[]media.Season) []mirror.Source {
 	out := make([]mirror.Source, len(servers))
 	for i, seasons := range servers {
 		out[i] = mirror.Source{
-			MediaSource: mirror.MediaSource{ID: int64(i + 1)},
-			Shows:       []mirror.Show{{Title: "Frieren", TVDBID: 77, Seasons: seasons}},
+			MediaSource: mirror.MediaSource{ID: int64(i + 1)}, CanCopyFrom: true, CanCopyTo: true,
+			Shows: []mirror.Show{{Title: "Frieren", TVDBID: 77, Seasons: seasons}},
 		}
 	}
 	return out

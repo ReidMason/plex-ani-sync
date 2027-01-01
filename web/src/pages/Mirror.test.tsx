@@ -6,7 +6,7 @@ import { renderApp } from "@/test/renderApp";
 
 const plex = { id: 1, url: "http://plex.local:32400", kind: "plex" };
 const jellyfin = { id: 2, url: "http://jellyfin.local:8096", kind: "jellyfin" };
-const listed = (source: object, includedInMirror = true, needsSignIn = false) => ({ ...source, includedInMirror, needsSignIn });
+const listed = (source: object, mirrorDirection = "both_ways", needsSignIn = false) => ({ ...source, mirrorDirection, needsSignIn });
 
 const episode = (season: number, number: number | null, title: string, lastNumber: number | null = null) => ({
   season,
@@ -137,29 +137,58 @@ describe("Mirror page", () => {
 
     await user.click(screen.getByRole("button", { name: "Make a new plan" }));
 
-    expect(await screen.findByText(/Every included server already agrees/)).toBeVisible();
+    expect(await screen.findByText(/Every server is already up to date/)).toBeVisible();
     expect(screen.queryByRole("heading", { name: "Frieren" })).not.toBeInTheDocument();
   });
 
   it.each([
-    ["none", [listed(plex, false), listed(jellyfin, false)]],
-    ["one", [listed(plex), listed(jellyfin, false)]],
-  ])("says why a plan can't be made with %s of the servers included, and keeps showing the last one", async (_, sources) => {
-    await openMirror({ "GET /api/media-sources": sources });
+    ["off", "off", "Mirror needs a server to copy from and a different one to copy to."],
+    ["both_ways", "off", "Mirror needs a different server to copy to."],
+    ["copy_from", "copy_from", "Mirror needs a different server to copy to."],
+    ["copy_to", "off", "Mirror needs a server to copy from."],
+    ["copy_to", "copy_to", "Mirror needs a server to copy from."],
+  ])("says what is missing when the servers are %s and %s, and keeps showing the last plan", async (first, second, missing) => {
+    await openMirror({ "GET /api/media-sources": [listed(plex, first), listed(jellyfin, second)] });
 
-    const reason = await screen.findByText(/at least two media sources/);
+    const reason = await screen.findByText(/^Mirror needs/);
+    expect(reason).toHaveTextContent(missing);
     expect(within(reason).getByRole("link", { name: /media sources/i })).toHaveAttribute("href", "/media-sources");
     expect(await screen.findByRole("button", { name: "Make a new plan" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Mirror now" })).toBeDisabled();
     expect(screen.getByRole("heading", { name: "Frieren" })).toBeVisible();
   });
 
-  it("says when two included media sources are the same server", async () => {
+  it.each([
+    ["copy_from", "copy_to"],
+    ["copy_to", "both_ways"],
+    ["both_ways", "copy_from"],
+  ])("can start when the servers are %s and %s", async (first, second) => {
+    await openMirror({ "GET /api/media-sources": [listed(plex, first), listed(jellyfin, second)] });
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Mirror now" })).toBeEnabled());
+    expect(await screen.findByRole("button", { name: "Make a new plan" })).toBeEnabled();
+    expect(screen.queryByText(/^Mirror needs/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["mirror_all_off", /Mirror is off for every media source/],
+    ["mirror_nothing_to_copy_from", /There is no server to copy from/],
+    ["mirror_nothing_to_copy_to", /There is no different server to copy to/],
+  ])("explains %s from the server", async (error, text) => {
+    const { user } = await openMirror({ "POST /api/mirror/plan": { status: 409, body: { error } } });
+
+    await user.click(await screen.findByRole("button", { name: "Make a new plan" }));
+
+    expect(await screen.findByText(text)).toBeVisible();
+  });
+
+  it("says when two media sources in Mirror are the same server", async () => {
     await openMirror({ "GET /api/mirror/plan": { ...plan, sameServers: [{ ...plex, id: 3, url: "http://plex.example.com", sameAs: plex }] } });
 
     expect(await screen.findByText(/^http:\/\/plex\.example\.com is the same server and account as http:\/\/plex\.local:32400/)).toHaveTextContent("count as one");
   });
 
-  it("says why there is no plan when every included media source is the same server", async () => {
+  it("says why there is no plan when every media source in Mirror is the same server", async () => {
     const { user } = await openMirror({ "GET /api/mirror/plan": noPlan, "POST /api/mirror/plan": { status: 409, body: { error: "mirror_same_server" } } });
 
     await user.click(await screen.findByRole("button", { name: "Make a plan" }));
@@ -173,7 +202,7 @@ describe("Mirror page", () => {
       { ...jellyfin, id: 4, url: "http://cabin:8096", needsSignIn: true },
     ];
     await openMirror({
-      "GET /api/media-sources": [listed(plex), listed(jellyfin), listed(unavailableMediaSources[0]), listed(unavailableMediaSources[1], true, true)],
+      "GET /api/media-sources": [listed(plex), listed(jellyfin), listed(unavailableMediaSources[0]), listed(unavailableMediaSources[1], "both_ways", true)],
       "GET /api/mirror/plan": { ...agreed, unavailableMediaSources },
     });
 
@@ -181,16 +210,16 @@ describe("Mirror page", () => {
     expect(expired).toHaveTextContent("http://cabin:8096");
     expect(expired).not.toHaveTextContent("http://attic:32400");
     expect(expired.closest("[role]")).toHaveTextContent("Could not read http://attic:32400.");
-    expect(screen.getByText(/The servers that could be read already agree/)).toBeVisible();
+    expect(screen.getByText(/The servers that could be read are already up to date/)).toBeVisible();
   });
 
-  it("explains when too few servers could be read and keeps the last plan", async () => {
+  it("explains when the servers needed could not be read and keeps the last plan", async () => {
     const { user } = await openMirror({
       "POST /api/mirror/plan": { status: 502, body: { error: "too_few_reachable", unavailableMediaSources: [{ ...jellyfin, needsSignIn: false }] } },
     });
     await user.click(await screen.findByRole("button", { name: "Make a new plan" }));
 
-    expect(await screen.findByText(/Fewer than two included servers could be read/)).toBeVisible();
+    expect(await screen.findByText(/servers Mirror needs to copy from or to could not be read/)).toBeVisible();
     expect(screen.getByText(/Could not read http:\/\/jellyfin\.local:8096/)).toBeVisible();
     expect(screen.getByRole("heading", { name: "Frieren" })).toBeVisible();
   });
@@ -204,7 +233,7 @@ describe("Mirror page", () => {
 
     await user.click(screen.getByRole("button", { name: "Make a new plan" }));
 
-    expect(await screen.findByText(/Fewer than two included servers could be read/)).toBeVisible();
+    expect(await screen.findByText(/servers Mirror needs to copy from or to could not be read/)).toBeVisible();
     expect(screen.queryByText(/No libraries are mirrored on/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Nothing to mark as played/)).not.toBeInTheDocument();
   });
@@ -281,7 +310,7 @@ describe("Mirror page", () => {
     const { user } = await openMirror({ "GET /api/mirror/plan": { ...agreed, skipped } });
 
     expect(await screen.findByText(/^Made/)).toHaveTextContent("0 episodes to mark as played, 1 show and 2 episodes skipped");
-    expect(screen.queryByText(/Every included server already agrees/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Every server is already up to date/)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Skipped/ }));
 
     const row = (await screen.findByText("The IDs disagree")).closest("li")!;
@@ -289,11 +318,11 @@ describe("Mirror page", () => {
     expect(within(row).getAllByRole("listitem").map((e) => e.textContent)).toEqual(["Season 1, episode 3: Killing Magic", "Special 1: Mini Anime"]);
   });
 
-  it("says when an included server has no mirrored libraries to compare", async () => {
+  it("says when a server in Mirror has no mirrored libraries to compare", async () => {
     await openMirror({ "GET /api/mirror/plan": { ...agreed, mediaSourcesWithoutLibraries: [jellyfin] } });
 
     expect(await screen.findByText(/No libraries are mirrored on http:\/\/jellyfin\.local:8096/)).toBeVisible();
-    await waitFor(() => expect(screen.queryByText(/Every included server already agrees/)).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText(/Every server is already up to date/)).not.toBeInTheDocument());
   });
 
   const bothOnJellyfin = {
@@ -450,7 +479,7 @@ describe("Mirror page", () => {
       await mirrorNow(user);
 
       expect(await screen.findByText(/^Tried/)).toHaveTextContent("nothing was marked");
-      expect(screen.getAllByText(/Fewer than two included servers could be read/)).toHaveLength(1);
+      expect(screen.getAllByText(/servers Mirror needs to copy from or to could not be read/)).toHaveLength(1);
       expect(screen.getAllByText(/Could not read http:\/\/jellyfin\.local:8096/)).toHaveLength(1);
       expect(screen.getByRole("heading", { name: "Frieren" })).toBeVisible();
     });
@@ -474,11 +503,5 @@ describe("Mirror page", () => {
       expect(screen.getByText(/^Last ran/)).toHaveTextContent("1 episode marked as played");
     });
 
-    it("can't start with fewer than two servers included", async () => {
-      await openMirror({ "GET /api/media-sources": [listed(plex), listed(jellyfin, false)] });
-
-      expect(await screen.findByText(/at least two media sources/)).toBeVisible();
-      expect(screen.getByRole("button", { name: "Mirror now" })).toBeDisabled();
-    });
   });
 });

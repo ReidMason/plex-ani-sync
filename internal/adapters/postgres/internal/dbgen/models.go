@@ -82,15 +82,15 @@ type MappingOrigin struct {
 }
 
 type MediaSource struct {
-	ID               int64
-	UserID           int64
-	Url              string
-	CreatedAt        pgtype.Timestamptz
-	Kind             string
-	IncludedInMirror bool
-	BackedUpAt       pgtype.Timestamptz
-	BackupFailure    string
-	BackupFailedAt   pgtype.Timestamptz
+	ID              int64
+	UserID          int64
+	Url             string
+	CreatedAt       pgtype.Timestamptz
+	Kind            string
+	BackedUpAt      pgtype.Timestamptz
+	BackupFailure   string
+	BackupFailedAt  pgtype.Timestamptz
+	MirrorDirection string
 }
 
 type MirrorLibrary struct {

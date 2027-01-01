@@ -64,9 +64,9 @@ func TestFalseDatesMadeInTheSameSecondOnServersThatReuseItemIDsAreKeptApart(t *t
 			for _, src := range b.mediaSources() {
 				included[src.URL] = src.ID
 			}
-			b.setIncludedInMirror(included[second.URL], false)
+			b.setMirrorDirection(included[second.URL], mirrorOff)
 			b.mustMirror().assertCounts(t, 1, 0, 0)
-			b.setIncludedInMirror(included[second.URL], true)
+			b.setMirrorDirection(included[second.URL], bothWays)
 			b.mustMirror().assertCounts(t, 1, 0, 0)
 			b.removeServer(jellyfin.URL)
 

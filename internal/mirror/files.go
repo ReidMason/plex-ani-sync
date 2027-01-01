@@ -359,7 +359,7 @@ func (m matcher) judgeListing(e *heldEpisode, l listing) verdict {
 		}
 	}
 	// Each Episode only has to agree with one of those in the file.
-	isLinked := func(h *heldEpisode) bool { return h.played || !m.isLinkedToAnother(e, h) }
+	isLinked := func(h *heldEpisode) bool { return h.counts || !m.isLinkedToAnother(e, h) }
 	if out.doubt == "" && !slices.ContainsFunc(l.holders, isLinked) {
 		out.doubt = reasonLinkedToAnother
 	}
