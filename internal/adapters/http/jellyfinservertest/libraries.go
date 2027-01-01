@@ -27,6 +27,9 @@ type Episode struct {
 	Virtual             bool
 	Title               string
 	PlayedBy, StartedBy map[string]time.Time
+	// ProviderIDs are by Jellyfin's provider names, such as "Tvdb".
+	ProviderIDs map[string]string
+	playCounts  map[string]int
 }
 
 // AddLibrary adds a library of the given Jellyfin collection type, such as "tvshows" or "movies". An empty type is left out, as for mixed content.
@@ -149,6 +152,10 @@ func (s *Server) userViews(w http.ResponseWriter, r *http.Request, _ string) {
 
 func (s *Server) items(w http.ResponseWriter, r *http.Request, username string) {
 	q := r.URL.Query()
+	if q.Has("ids") {
+		s.itemsByID(w, q.Get("ids"), username)
+		return
+	}
 	l := s.library(q.Get("parentId"))
 	switch {
 	case l == nil:
@@ -178,6 +185,29 @@ func (s *Server) items(w http.ResponseWriter, r *http.Request, username string) 
 	writeItems(w, append([]map[string]any{}, items[start:min(start+limit, len(items))]...), total, start)
 }
 
+func (s *Server) itemsByID(w http.ResponseWriter, id, username string) {
+	found := []map[string]any{}
+	for _, l := range s.libraries {
+		for _, item := range l.episodeItems(username, false) {
+			if item["Id"] == id {
+				found = append(found, item)
+			}
+		}
+	}
+	writeItems(w, found, len(found), 0)
+}
+
+func (l *library) itemID(index int) string { return l.key + "-episode-" + strconv.Itoa(index) }
+
+func (e *Episode) userData(username string) map[string]any {
+	playedAt, played := e.PlayedBy[username]
+	data := map[string]any{"Played": played, "PlayCount": e.playCount(username)}
+	if at := cmp.Or(playedAt, e.StartedBy[username]); !at.IsZero() {
+		data["LastPlayedDate"] = at.UTC().Format("2006-01-02T15:04:05.0000000Z")
+	}
+	return data
+}
+
 func (l *library) seriesItems() []map[string]any {
 	var items []map[string]any
 	seen := map[string]bool{}
@@ -201,14 +231,13 @@ func (l *library) episodeItems(username string, withoutVirtual bool) []map[strin
 		if e.Virtual && withoutVirtual {
 			continue
 		}
-		playedAt, played := e.PlayedBy[username]
-		userData := map[string]any{"Played": played}
-		if at := cmp.Or(playedAt, e.StartedBy[username]); !at.IsZero() {
-			userData["LastPlayedDate"] = at.UTC().Format("2006-01-02T15:04:05.0000000Z")
-		}
 		item := map[string]any{
-			"Id": l.key + "-episode-" + strconv.Itoa(i), "Name": e.Title, "Type": "Episode", "UserData": userData,
+			"Id": l.itemID(i), "Name": e.Title, "Type": "Episode", "UserData": e.userData(username),
 			"SeriesId": "series-" + e.Show, "SeriesName": e.Show, "LocationType": "FileSystem",
+			"ProviderIds": maps.Clone(e.ProviderIDs),
+		}
+		if e.ProviderIDs == nil {
+			item["ProviderIds"] = map[string]string{}
 		}
 		if e.Virtual {
 			item["LocationType"] = "Virtual"

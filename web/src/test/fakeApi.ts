@@ -13,11 +13,13 @@ const fakeMediaSource = {
   url: "http://plex.local:32400",
   kind: "plex",
   needsSignIn: false,
+  includedInMirror: false,
 };
 
 const defaultRoutes: FakeRoutes = {
   "GET /api/me": fakeMe(),
   "GET /api/media-sources": [fakeMediaSource],
+  "GET /api/mirror/run": null,
 };
 
 export interface FakeApi {

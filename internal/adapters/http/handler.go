@@ -65,6 +65,8 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("POST /api/media-sources/jellyfin/{id}/quick-connect/poll", h.authenticated(withSourceID(h.pollJellyfinQuickConnectAgain)))
 	mux.HandleFunc("GET /api/media-sources/{id}/libraries", h.authenticated(h.listLibraries))
 	mux.HandleFunc("PUT /api/media-sources/{id}/anime-libraries", h.authenticated(h.selectAnimeLibraries))
+	mux.HandleFunc("PUT /api/media-sources/{id}/mirror-libraries", h.authenticated(h.selectMirrorLibraries))
+	mux.HandleFunc("PUT /api/media-sources/{id}/mirror", h.authenticated(h.setIncludedInMirror))
 	mux.HandleFunc("DELETE /api/media-sources/{id}", h.authenticated(h.removeMediaSource))
 	mux.HandleFunc("GET /api/plex/servers", h.authenticated(h.listDiscoveredServers))
 
@@ -84,6 +86,12 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("DELETE /api/sync/plan", h.authenticated(h.clearSyncPlan))
 	mux.HandleFunc("POST /api/sync", h.authenticated(h.syncNow))
 	mux.HandleFunc("GET /api/sync/plan", h.authenticated(h.storedPlan))
+
+	mux.HandleFunc("GET /api/mirror/plan", h.authenticated(h.storedMirrorPlan))
+	mux.HandleFunc("POST /api/mirror/plan", h.authenticated(h.makeMirrorPlan))
+	mux.HandleFunc("POST /api/mirror/plan/apply", h.authenticated(h.applyMirrorPlan))
+	mux.HandleFunc("GET /api/mirror/run", h.authenticated(h.mirrorRun))
+	mux.HandleFunc("GET /api/mirror/records", h.authenticated(h.listMirrorRecords))
 
 	mux.HandleFunc("GET /api/schedule", h.authenticated(h.getSchedule))
 	mux.HandleFunc("PUT /api/schedule", h.authenticated(h.putSchedule))

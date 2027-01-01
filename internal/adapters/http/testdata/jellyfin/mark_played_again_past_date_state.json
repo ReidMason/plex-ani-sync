@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/Items",
+    "query": {
+      "userId": "00000000000000000000000000000002",
+      "ids": "00000000000000000000000000000103",
+      "fields": "ProviderIds",
+      "enableUserData": "true"
+    }
+  },
+  "status": 200,
+  "contentType": "application/json; charset=utf-8",
+  "body": {
+    "Items": [
+      {
+        "Name": "Killing Magic",
+        "ServerId": "00000000000000000000000000000001",
+        "Id": "00000000000000000000000000000103",
+        "ProductionYear": 2023,
+        "IndexNumber": 3,
+        "ParentIndexNumber": 1,
+        "ProviderIds": {
+          "Imdb": "tt29277815",
+          "Tmdb": "4698538",
+          "Tvdb": "9993738"
+        },
+        "IsFolder": false,
+        "Type": "Episode",
+        "UserData": {
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 2,
+          "IsFavorite": false,
+          "LastPlayedDate": "2020-05-06T07:08:09.1234567Z",
+          "Played": true,
+          "ItemId": "00000000000000000000000000000103"
+        },
+        "SeriesName": "Frieren: Beyond Journey's End",
+        "SeriesId": "00000000000000000000000000000008",
+        "SeasonId": "0000000000000000000000000000000d",
+        "SeasonName": "Season 1",
+        "LocationType": "FileSystem"
+      }
+    ],
+    "TotalRecordCount": 1,
+    "StartIndex": 0
+  }
+}

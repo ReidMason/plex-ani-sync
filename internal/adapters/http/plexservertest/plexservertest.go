@@ -1,6 +1,7 @@
 package plexservertest
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -8,6 +9,7 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"time"
 )
 
 type Server struct {
@@ -26,16 +28,40 @@ type Server struct {
 	libraries []library
 	episodes  map[string][]episode
 	guids     map[string]map[string][]string
+
+	machineIdentifier                  func(host string) string
+	now                                func() time.Time
+	marks                              []string
+	onMark                             func(ratingKey string)
+	failingMarks                       []string
+	goesDownOnMark, carriesOutLastMark bool
+	marksWholeFiles                    bool
 }
 
 type episode struct {
+	RatingKey            string `json:"ratingKey"`
 	GrandparentRatingKey string `json:"grandparentRatingKey"`
 	GrandparentTitle     string `json:"grandparentTitle"`
 	ParentIndex          int    `json:"parentIndex"`
-	Index                int    `json:"index"`
+	Index                *int   `json:"index,omitempty"`
 	Title                string `json:"title"`
 	ViewCount            int    `json:"viewCount,omitempty"`
 	LastViewedAt         int64  `json:"lastViewedAt,omitempty"`
+	PlexGUID             string `json:"guid"`
+	Guid                 []guid `json:"Guid,omitempty"`
+	Media                []file `json:"Media"`
+}
+
+type guid struct {
+	ID string `json:"id"`
+}
+
+type file struct {
+	Part []part `json:"Part"`
+}
+
+type part struct {
+	File string `json:"file"`
 }
 
 // Episode describes one episode in a show library. A zero ViewCount means unwatched and omits the field, as Plex does.
@@ -46,6 +72,12 @@ type Episode struct {
 	Title        string
 	ViewCount    int
 	LastViewedAt int64
+	// WithoutNumber leaves the number out. No recording shows Plex doing so.
+	WithoutNumber bool
+	// GUIDs are external IDs, such as "tvdb://123".
+	GUIDs []string
+	// File defaults to one of its own. Episodes with the same one share it, but stay separate items.
+	File string
 }
 
 func (s *Server) RemoveLibrary(key string) {
@@ -112,10 +144,19 @@ func (s *Server) Shutdown() { s.close() }
 func (s *Server) AddEpisode(libraryKey string, e Episode) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.episodes[libraryKey] = append(s.episodes[libraryKey], episode{
-		GrandparentRatingKey: "show-" + e.Show, GrandparentTitle: e.Show, ParentIndex: e.Season,
-		Index: e.Number, Title: e.Title, ViewCount: e.ViewCount, LastViewedAt: e.LastViewedAt,
-	})
+	key := libraryKey + "-episode-" + strconv.Itoa(len(s.episodes[libraryKey]))
+	out := episode{
+		RatingKey: key, GrandparentRatingKey: "show-" + e.Show, GrandparentTitle: e.Show, ParentIndex: e.Season,
+		Title: e.Title, ViewCount: e.ViewCount, LastViewedAt: e.LastViewedAt, PlexGUID: "plex://episode/" + key,
+		Media: []file{{Part: []part{{File: cmp.Or(e.File, "/media/"+key+".mkv")}}}},
+	}
+	if !e.WithoutNumber {
+		out.Index = &e.Number
+	}
+	for _, id := range e.GUIDs {
+		out.Guid = append(out.Guid, guid{ID: id})
+	}
+	s.episodes[libraryKey] = append(s.episodes[libraryKey], out)
 }
 
 func (s *Server) SetShowGUIDs(libraryKey, show string, guids ...string) {
@@ -163,6 +204,11 @@ func (s *Server) allLeaves(w http.ResponseWriter, r *http.Request) {
 	failing := s.failing[key]
 	all := append([]episode{}, s.episodes[key]...)
 	s.mu.Unlock()
+	if r.URL.Query().Get("includeGuids") != "1" {
+		for i := range all {
+			all[i].Guid = nil
+		}
+	}
 	switch {
 	case forbidden:
 		http.Error(w, "forbidden", http.StatusForbidden)
@@ -206,16 +252,40 @@ func (s *Server) AddLibrary(key, kind, title string) {
 // New starts a fake Plex server. Tokens are rejected with 401 until allowed.
 func New(t *testing.T) *Server {
 	t.Helper()
-	s := &Server{failing: map[string]bool{}, allowed: map[string]bool{}, forbidden: map[string]bool{}, episodes: map[string][]episode{}, guids: map[string]map[string][]string{}}
+	s := &Server{now: time.Now, failing: map[string]bool{}, allowed: map[string]bool{}, forbidden: map[string]bool{}, episodes: map[string][]episode{}, guids: map[string]map[string][]string{}}
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /identity", s.identity)
 	mux.HandleFunc("GET /library/sections", s.sections)
 	mux.HandleFunc("GET /library/sections/{key}/allLeaves", s.allLeaves)
 	mux.HandleFunc("GET /library/sections/{key}/all", s.shows)
+	mux.HandleFunc("GET /library/metadata/{key}", s.metadata)
+	mux.HandleFunc("GET /:/scrobble", s.scrobble)
 	srv := httptest.NewServer(s.misbehave(mux))
 	t.Cleanup(srv.Close)
 	s.close = srv.Close
 	s.URL = srv.URL
+	s.machineIdentifier = func(string) string { return "machine-" + srv.Listener.Addr().String() }
 	return s
+}
+
+// SetMachineIdentifier changes the server's ID for each address it is reached at, which is otherwise the same for all. An empty one is left out.
+func (s *Server) SetMachineIdentifier(of func(host string) string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.machineIdentifier = of
+}
+
+// Plex answers this without a token.
+func (s *Server) identity(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	id := s.machineIdentifier(r.Host)
+	s.mu.Unlock()
+	container := map[string]any{"size": 0, "claimed": true, "version": "1.43.5"}
+	if id != "" {
+		container["machineIdentifier"] = id
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"MediaContainer": container})
 }
 
 func NewNotPlex(t *testing.T) string {

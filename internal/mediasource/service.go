@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strings"
+	"time"
 
 	"github.com/ReidMason/plex-ani-sync/internal/jellyfin"
 	"github.com/ReidMason/plex-ani-sync/internal/media"
@@ -42,7 +44,7 @@ type connector interface {
 
 type Options struct {
 	PlexAccount *plexaccount.Service
-	PlexReader  media.Source
+	PlexServers PlexServers
 	Jellyfin    jellyfin.Client
 	Box         *secretbox.Box
 	Store       store.Store
@@ -62,7 +64,7 @@ func New(o Options) *Service {
 		plexAccount: o.PlexAccount,
 		jellyfin:    jellyfinServers,
 		connectors: map[Kind]connector{
-			KindPlex:     plexConnector{account: o.PlexAccount, reader: o.PlexReader},
+			KindPlex:     plexConnector{account: o.PlexAccount, servers: o.PlexServers},
 			KindJellyfin: jellyfinServers,
 		},
 		db: o.Store,
@@ -70,14 +72,15 @@ func New(o Options) *Service {
 }
 
 type MediaSource struct {
-	ID          int64  `json:"id"`
-	URL         string `json:"url"`
-	Kind        Kind   `json:"kind"`
-	NeedsSignIn bool   `json:"needsSignIn"`
+	ID               int64  `json:"id"`
+	URL              string `json:"url"`
+	Kind             Kind   `json:"kind"`
+	NeedsSignIn      bool   `json:"needsSignIn"`
+	IncludedInMirror bool   `json:"includedInMirror"`
 }
 
 func mediaSourceOf(row store.MediaSource) MediaSource {
-	return MediaSource{ID: row.ID, URL: row.URL, Kind: Kind(row.Kind)}
+	return MediaSource{ID: row.ID, URL: row.URL, Kind: Kind(row.Kind), IncludedInMirror: row.IncludedInMirror}
 }
 
 func (s *Service) List(ctx context.Context, userID int64) ([]MediaSource, error) {
@@ -96,6 +99,11 @@ func (s *Service) List(ctx context.Context, userID int64) ([]MediaSource, error)
 		out = append(out, src)
 	}
 	return out, nil
+}
+
+// SetIncludedInMirror reports false when the Media Source is not the user's.
+func (s *Service) SetIncludedInMirror(ctx context.Context, userID, sourceID int64, included bool) (updated bool, err error) {
+	return s.db.SetIncludedInMirror(ctx, sourceID, userID, included)
 }
 
 // Remove also signs out of a server whose sign-in belongs to the Media Source, but doesn't depend on that working.
@@ -119,11 +127,12 @@ type Library struct {
 	Key      string `json:"key"`
 	Title    string `json:"title"`
 	Selected bool   `json:"selected"`
-	// Missing marks a selected Library the server no longer offers, whose Shows aren't read.
+	Mirrored bool   `json:"mirrored"`
+	// Missing marks a selected or mirrored Library the server no longer offers, whose Shows aren't read.
 	Missing bool `json:"missing"`
 }
 
-// ListLibraries includes selected Libraries the server no longer offers. It returns store.ErrNotFound when the Media Source is not the user's.
+// ListLibraries includes selected and mirrored Libraries the server no longer offers. It returns store.ErrNotFound when the Media Source is not the user's.
 func (s *Service) ListLibraries(ctx context.Context, userID, sourceID int64) ([]Library, error) {
 	src, libs, err := s.loadLibraries(ctx, userID, sourceID)
 	if err != nil {
@@ -133,33 +142,59 @@ func (s *Service) ListLibraries(ctx context.Context, userID, sourceID int64) ([]
 	if err != nil {
 		return nil, err
 	}
+	mirrored, err := s.db.ListMirrorLibraries(ctx, src.ID)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]Library, 0, len(libs))
 	for _, l := range libs {
-		chosen := slices.ContainsFunc(selected, func(s store.SelectedLibrary) bool { return s.Key == l.Key })
-		out = append(out, Library{Key: l.Key, Title: l.Title, Selected: chosen})
+		out = append(out, Library{Key: l.Key, Title: l.Title})
 	}
-	for _, s := range selected {
-		if !slices.ContainsFunc(libs, func(l media.Library) bool { return l.Key == s.Key }) {
-			out = append(out, Library{Key: s.Key, Title: s.Title, Selected: true, Missing: true})
+	at := func(chosen store.SelectedLibrary) *Library {
+		i := slices.IndexFunc(out, func(l Library) bool { return l.Key == chosen.Key })
+		if i < 0 {
+			i = len(out)
+			out = append(out, Library{Key: chosen.Key, Title: chosen.Title, Missing: true})
 		}
+		return &out[i]
+	}
+	for _, l := range selected {
+		at(l).Selected = true
+	}
+	for _, l := range mirrored {
+		at(l).Mirrored = true
 	}
 	return out, nil
 }
 
 // SelectAnimeLibraries returns store.ErrNotFound when the Media Source is not the user's and ErrUnknownLibrary for a key the server lacks, unless it was already selected.
 func (s *Service) SelectAnimeLibraries(ctx context.Context, userID, sourceID int64, keys []string) error {
+	return s.replaceLibraries(ctx, userID, sourceID, keys, store.Store.ListSelectedLibraries, store.Store.ClearAnimeLibraries, store.Store.AddAnimeLibraries)
+}
+
+// SelectMirrorLibraries fails like SelectAnimeLibraries.
+func (s *Service) SelectMirrorLibraries(ctx context.Context, userID, sourceID int64, keys []string) error {
+	return s.replaceLibraries(ctx, userID, sourceID, keys, store.Store.ListMirrorLibraries, store.Store.ClearMirrorLibraries, store.Store.AddMirrorLibraries)
+}
+
+func (s *Service) replaceLibraries(
+	ctx context.Context, userID, sourceID int64, keys []string,
+	list func(store.Store, context.Context, int64) ([]store.SelectedLibrary, error),
+	clearAll func(store.Store, context.Context, int64) error,
+	add func(store.Store, context.Context, int64, []store.SelectedLibrary) error,
+) error {
 	src, libs, err := s.loadLibraries(ctx, userID, sourceID)
 	if err != nil {
 		return err
 	}
 	return s.db.InTx(ctx, func(tx store.Store) error {
-		selected, err := tx.ListSelectedLibraries(ctx, src.ID)
+		previous, err := list(tx, ctx, src.ID)
 		if err != nil {
 			return err
 		}
 		titles := map[string]string{}
-		for _, s := range selected {
-			titles[s.Key] = s.Title
+		for _, l := range previous {
+			titles[l.Key] = l.Title
 		}
 		for _, l := range libs {
 			titles[l.Key] = l.Title
@@ -172,10 +207,10 @@ func (s *Service) SelectAnimeLibraries(ctx context.Context, userID, sourceID int
 			}
 			chosen = append(chosen, store.SelectedLibrary{Key: key, Title: title})
 		}
-		if err := tx.ClearAnimeLibraries(ctx, src.ID); err != nil {
+		if err := clearAll(tx, ctx, src.ID); err != nil {
 			return err
 		}
-		return tx.AddAnimeLibraries(ctx, src.ID, chosen)
+		return add(tx, ctx, src.ID, chosen)
 	})
 }
 
@@ -192,14 +227,25 @@ func (s *Service) loadLibraries(ctx context.Context, userID, sourceID int64) (st
 	return src, libs, err
 }
 
-// OpenSource reads one Media Source with the credentials it was opened with. A read returns a SignInError when the server's answer already shows that only signing in again will help.
+// OpenSource reads and marks items on one Media Source with the credentials it was opened with. Any call returns a SignInError when the server's answer already shows that only signing in again will help.
 type OpenSource interface {
 	// SignInID changes when the User signs in to this Media Source again, possibly as someone else. It is empty for kinds that don't sign in per source.
 	SignInID() string
+	// Identity names the server and the account signed in to it, whichever address it is reached at. Two Media Sources with the same one share their watched state.
+	Identity(ctx context.Context) (string, error)
 	// Libraries returns only libraries that hold shows.
 	Libraries(ctx context.Context) ([]media.Library, error)
 	// Shows includes specials.
 	Shows(ctx context.Context, libraryKey string) ([]media.Show, error)
+	// PlayState can also return media.ErrItemGone.
+	PlayState(ctx context.Context, itemID string) (media.PlayState, error)
+	// MarkPlayed returns the play date the server then shows, which can differ from playedAt, and repeating it can raise the play count.
+	// It can also return media.ErrItemGone, or media.ErrUnconfirmed when the item may have been marked.
+	MarkPlayed(ctx context.Context, itemID string, playedAt *time.Time) (*time.Time, error)
+}
+
+func identityOf(kind Kind, parts ...string) string {
+	return strings.Join(append([]string{string(kind)}, parts...), ":")
 }
 
 // Open returns an UnknownKindError for a kind it can't read and a SignInError when the User has no usable sign-in for the Media Source. It doesn't contact the server.

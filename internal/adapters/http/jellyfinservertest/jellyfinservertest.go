@@ -19,6 +19,7 @@ import (
 type Server struct {
 	URL string
 
+	id              string
 	mu              sync.Mutex
 	version         string
 	setupUnfinished bool
@@ -35,6 +36,10 @@ type Server struct {
 	quickConnects   map[string]*quickConnect
 	keepsSessions   bool
 	held            *heldResponses
+	failingMarks    map[string]bool
+	refusedMarks    []string
+
+	goesDownOnMark, carriesOutLastMark bool
 }
 
 type heldResponses struct {
@@ -83,6 +88,7 @@ func start(t *testing.T, subPath string, serve func(http.Handler) *httptest.Serv
 	mux.HandleFunc("GET /Users/Me", s.currentUser)
 	mux.HandleFunc("GET /UserViews", s.asUser(s.userViews))
 	mux.HandleFunc("GET /Items", s.asUser(s.items))
+	mux.HandleFunc("POST "+markPath+"{item}", s.asUser(s.markPlayed))
 	mux.HandleFunc("GET /QuickConnect/Enabled", s.quickConnectEnabled)
 	mux.HandleFunc("POST /QuickConnect/Initiate", s.startQuickConnect)
 	mux.HandleFunc("GET /QuickConnect/Connect", s.pollQuickConnect)
@@ -90,6 +96,7 @@ func start(t *testing.T, subPath string, serve func(http.Handler) *httptest.Serv
 	srv := serve(s.record(http.StripPrefix(subPath, mux)))
 	t.Cleanup(srv.Close)
 	s.URL = srv.URL + subPath
+	s.id = "server-" + srv.Listener.Addr().String()
 	return s
 }
 
@@ -258,10 +265,10 @@ func (s *Server) publicInfo(w http.ResponseWriter, _ *http.Request) {
 	version, setupUnfinished := s.version, s.setupUnfinished
 	s.mu.Unlock()
 	if setupUnfinished {
-		writeJSON(w, map[string]any{"serverName": "Test Server", "version": version, "productName": "Jellyfin Server", "id": "server-1", "startupWizardCompleted": false})
+		writeJSON(w, map[string]any{"serverName": "Test Server", "version": version, "productName": "Jellyfin Server", "id": s.id, "startupWizardCompleted": false})
 		return
 	}
-	writeJSON(w, map[string]any{"ServerName": "Test Server", "Version": version, "ProductName": "Jellyfin Server", "Id": "server-1", "StartupWizardCompleted": true})
+	writeJSON(w, map[string]any{"ServerName": "Test Server", "Version": version, "ProductName": "Jellyfin Server", "Id": s.id, "StartupWizardCompleted": true})
 }
 
 var authorizationField = regexp.MustCompile(`(\w+)="([^"]*)"`)
@@ -292,7 +299,7 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusUnauthorized)
 		return
 	}
-	writeSignIn(w, s.issueToken(auth["DeviceId"], u.id), u.id, in.Username)
+	s.writeSignIn(w, s.issueToken(auth["DeviceId"], u.id), u.id, in.Username)
 }
 
 // The caller holds the lock.
@@ -308,8 +315,8 @@ func (s *Server) issueToken(deviceID, userID string) string {
 	return token
 }
 
-func writeSignIn(w http.ResponseWriter, token, userID, userName string) {
-	writeJSON(w, map[string]any{"AccessToken": token, "ServerId": "server-1", "User": map[string]any{"Id": userID, "Name": userName}})
+func (s *Server) writeSignIn(w http.ResponseWriter, token, userID, userName string) {
+	writeJSON(w, map[string]any{"AccessToken": token, "ServerId": s.id, "User": map[string]any{"Id": userID, "Name": userName}})
 }
 
 func (s *Server) currentUser(w http.ResponseWriter, r *http.Request) {
@@ -394,7 +401,7 @@ func (s *Server) signInWithQuickConnect(w http.ResponseWriter, r *http.Request) 
 		refuse(w, http.StatusNotFound)
 		return
 	}
-	writeSignIn(w, q.token, q.userID, q.userName)
+	s.writeSignIn(w, q.token, q.userID, q.userName)
 }
 
 func (s *Server) signOut(w http.ResponseWriter, r *http.Request) {

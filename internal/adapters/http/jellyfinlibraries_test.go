@@ -25,7 +25,7 @@ const recordedLibrary = "00000000000000000000000000000007"
 
 var recordedSignIn = jellyfin.SignIn{Token: "tok", UserID: "00000000000000000000000000000002", DeviceID: "device-1"}
 
-func (r jellyfinRecording) matches(path string, query url.Values) bool {
+func (r recording) matches(path string, query url.Values) bool {
 	if path != r.Request.Path {
 		return false
 	}
@@ -39,7 +39,7 @@ func (r jellyfinRecording) matches(path string, query url.Values) bool {
 
 func replayJellyfinReads(t *testing.T, names ...string) string {
 	t.Helper()
-	recordings := make([]jellyfinRecording, len(names))
+	recordings := make([]recording, len(names))
 	for i, name := range names {
 		recordings[i] = jellyfinRecordingOf(t, name)
 	}
@@ -85,12 +85,12 @@ func TestJellyfinShowsMatchTheRecordedLibrary(t *testing.T) {
 		Title:       "Frieren: Beyond Journey's End",
 		ExternalIDs: media.ExternalIDs{TVDB: "424536", TMDB: "209867", IMDB: "tt22248376"},
 		Seasons: []media.Season{
-			{Number: 0, Episodes: []media.Episode{{Number: 1, Title: "OO Magic Episode 1: The Magic of Saying What You Are Thinking"}}},
+			{Number: 0, Episodes: []media.Episode{{Copies: []media.Copy{{ItemID: "00000000000000000000000000000009", ExternalIDs: media.ExternalIDs{TVDB: "10117637", TMDB: "4807632"}}}, Number: 1, Title: "OO Magic Episode 1: The Magic of Saying What You Are Thinking"}}},
 			{Number: 1, Episodes: []media.Episode{
-				{Number: 1, Title: "The Journey's End", Watched: true, LastWatchedAt: &playedAt},
-				{Number: 2, Title: "It Didn't Have to Be Magic..."},
-				{Number: 5, Title: twoInOne},
-				{Number: 6, Title: twoInOne},
+				{Copies: []media.Copy{{ItemID: "0000000000000000000000000000000c", ExternalIDs: media.ExternalIDs{TVDB: "9350138", TMDB: "3946240", IMDB: "tt23861604"}, Watched: true, LastWatchedAt: &playedAt}}, Number: 1, Title: "The Journey's End", Watched: true, LastWatchedAt: &playedAt},
+				{Copies: []media.Copy{{ItemID: "0000000000000000000000000000000e", ExternalIDs: media.ExternalIDs{TVDB: "9993737", TMDB: "4698536", IMDB: "tt29277814"}}}, Number: 2, Title: "It Didn't Have to Be Magic..."},
+				{Copies: []media.Copy{{ItemID: "0000000000000000000000000000000f", ExternalIDs: media.ExternalIDs{TVDB: "9993740", TMDB: "4698540", IMDB: "tt29277818"}}}, Number: 5, Title: twoInOne},
+				{Copies: []media.Copy{{ItemID: "0000000000000000000000000000000f"}}, Number: 6, Title: twoInOne},
 			}},
 		},
 	}}
@@ -106,8 +106,8 @@ func TestJellyfinCopiesOfAShowThatAreNotListedStillGetTheirIDs(t *testing.T) {
 
 	ids := media.ExternalIDs{TVDB: "424536"}
 	want := []media.Show{
-		{Title: "Frieren", ExternalIDs: ids, Seasons: []media.Season{{Number: 1, Episodes: []media.Episode{{Number: 1, Title: "Frieren S01E01"}}}}},
-		{Title: "Frieren", ExternalIDs: ids, Seasons: []media.Season{{Number: 2, Episodes: []media.Episode{{Number: 1, Title: "Frieren S02E01"}}}}},
+		{Title: "Frieren", ExternalIDs: ids, Seasons: []media.Season{{Number: 1, Episodes: []media.Episode{{Copies: []media.Copy{{ItemID: "00000000000000000000000000000031"}}, Number: 1, Title: "Frieren S01E01"}}}}},
+		{Title: "Frieren", ExternalIDs: ids, Seasons: []media.Season{{Number: 2, Episodes: []media.Episode{{Copies: []media.Copy{{ItemID: "00000000000000000000000000000032"}}, Number: 1, Title: "Frieren S02E01"}}}}},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, %v, want %+v", got, err, want)
@@ -225,6 +225,9 @@ func numbersOf(episodes []media.Episode) string {
 	out := make([]string, len(episodes))
 	for i, e := range episodes {
 		out[i] = strconv.Itoa(e.Number)
+		if e.Unnumbered {
+			out[i] = "?"
+		}
 	}
 	return strings.Join(out, " ")
 }
@@ -241,9 +244,9 @@ func TestJellyfinCountsEachEpisodeAFileHoldsOnce(t *testing.T) {
 		"ending at a year":        {[]jellyfinItem{jellyfinEpisode(5, jellyfinItem{"IndexNumberEnd": 1999})}, "5"},
 		"ending at the limit":     {[]jellyfinItem{jellyfinEpisode(5, jellyfinItem{"IndexNumberEnd": 9223372036854775807})}, "5"},
 		"overlapping files":       {[]jellyfinItem{jellyfinEpisode(5, jellyfinItem{"IndexNumberEnd": 7}), jellyfinEpisode(6, nil), jellyfinEpisode(8, nil)}, "5 6 7 8"},
-		"without a season":        {[]jellyfinItem{jellyfinEpisode(5, jellyfinItem{"ParentIndexNumber": nil}), jellyfinEpisode(6, nil)}, "6"},
-		"without a number":        {[]jellyfinItem{jellyfinEpisode(5, jellyfinItem{"IndexNumber": nil}), jellyfinEpisode(6, nil)}, "6"},
-		"with a negative number":  {[]jellyfinItem{jellyfinEpisode(5, jellyfinItem{"IndexNumber": -5, "IndexNumberEnd": 5}), jellyfinEpisode(6, nil)}, "6"},
+		"without a number":        {[]jellyfinItem{jellyfinEpisode(5, jellyfinItem{"IndexNumber": nil}), jellyfinEpisode(6, nil)}, "? 6"},
+		"with a negative number":  {[]jellyfinItem{jellyfinEpisode(5, jellyfinItem{"IndexNumber": -5, "IndexNumberEnd": 5}), jellyfinEpisode(6, nil)}, "? 6"},
+		"several without numbers": {[]jellyfinItem{jellyfinEpisode(5, jellyfinItem{"IndexNumber": nil}), jellyfinEpisode(6, jellyfinItem{"IndexNumber": nil})}, "? ?"},
 		"without a show":          {[]jellyfinItem{jellyfinEpisode(5, jellyfinItem{"SeriesId": nil}), jellyfinEpisode(6, nil)}, "6"},
 		"virtual despite asking":  {[]jellyfinItem{jellyfinEpisode(5, jellyfinItem{"LocationType": "Virtual"}), jellyfinEpisode(6, nil)}, "6"},
 		"only ignored ones":       {[]jellyfinItem{jellyfinEpisode(5, jellyfinItem{"LocationType": "Virtual"})}, ""},
@@ -256,6 +259,31 @@ func TestJellyfinCountsEachEpisodeAFileHoldsOnce(t *testing.T) {
 				t.Errorf("got %q, %v, want %q", numbersOf(got), err, c.want)
 			}
 		})
+	}
+}
+
+func TestAJellyfinEpisodeWithoutASeasonIsASpecialWithoutANumber(t *testing.T) {
+	t.Parallel()
+	item := jellyfinEpisode(5, jellyfinItem{"ParentIndexNumber": nil, "Name": "x", "ProviderIds": jellyfinItem{"Tvdb": "50"}})
+	url := jellyfinWithEpisodes(t, func(int, int) string { return jellyfinItems(1, item) })
+
+	got, err := httpadapter.NewJellyfinServer("1.2.3").Shows(context.Background(), url, recordedSignIn, "1")
+
+	copies := []media.Copy{{ItemID: "episode-5", ExternalIDs: media.ExternalIDs{TVDB: "50"}}}
+	want := []media.Show{{Title: "One Piece", Seasons: []media.Season{{Number: 0, Episodes: []media.Episode{{Copies: copies, Unnumbered: true, Title: "x"}}}}}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, %v, want %+v", got, err, want)
+	}
+}
+
+func TestAnUnnumberedEpisodeOfAShowJellyfinDoesNotKnowDoesNotHideTheOthers(t *testing.T) {
+	t.Parallel()
+	items := []jellyfinItem{jellyfinEpisode(1, nil), jellyfinEpisode(2, jellyfinItem{"SeriesId": "series-2", "IndexNumber": nil})}
+
+	got, err := jellyfinEpisodesRead(t, jellyfinWithEpisodes(t, func(int, int) string { return jellyfinItems(len(items), items...) }))
+
+	if err != nil || numbersOf(got) != "1" {
+		t.Errorf("got %q, %v, want only the known show", numbersOf(got), err)
 	}
 }
 
@@ -291,13 +319,13 @@ func jellyfinPages(total int) func(start, limit int) string {
 func TestJellyfinReadsEveryPageOfALargeLibrary(t *testing.T) {
 	t.Parallel()
 	for name, answer := range map[string]func(start, limit int) string{
-		"in pages":            jellyfinPages(450),
-		"with paging ignored": func(int, int) string { return jellyfinItems(450, jellyfinEpisodes(1, 450)...) },
+		"in pages":            jellyfinPages(2250),
+		"with paging ignored": func(int, int) string { return jellyfinItems(2250, jellyfinEpisodes(1, 2250)...) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			got, err := jellyfinEpisodesRead(t, jellyfinWithEpisodes(t, answer))
-			if err != nil || len(got) != 450 {
+			if err != nil || len(got) != 2250 {
 				t.Errorf("got %d episodes, %v", len(got), err)
 			}
 		})
@@ -307,8 +335,8 @@ func TestJellyfinReadsEveryPageOfALargeLibrary(t *testing.T) {
 func TestJellyfinStartsAgainWhenALibraryChangesWhileItIsRead(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct{ before, after int }{
-		"episodes added":   {before: 390, after: 410},
-		"episodes removed": {before: 450, after: 401},
+		"episodes added":   {before: 1990, after: 2010},
+		"episodes removed": {before: 2250, after: 2001},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -330,13 +358,13 @@ func TestJellyfinReportsAnIncompleteHistoryAsUnreadable(t *testing.T) {
 	t.Parallel()
 	var total atomic.Int64
 	for name, answer := range map[string]func(start, limit int) string{
-		"a short first page": func(int, int) string { return jellyfinItems(450, jellyfinEpisodes(1, 150)...) },
+		"a short first page": func(int, int) string { return jellyfinItems(2250, jellyfinEpisodes(1, 750)...) },
 		"a short last page": func(start, limit int) string {
-			return jellyfinItems(450, jellyfinEpisodes(start+1, min(start+limit, 449))...)
+			return jellyfinItems(2250, jellyfinEpisodes(start+1, min(start+limit, 2249))...)
 		},
-		"the same page repeated": func(int, int) string { return jellyfinItems(400, jellyfinEpisodes(1, 200)...) },
+		"the same page repeated": func(int, int) string { return jellyfinItems(2000, jellyfinEpisodes(1, 1000)...) },
 		"a total that never settles": func(start, limit int) string {
-			return jellyfinPages(1000+int(total.Add(1)))(start, limit)
+			return jellyfinPages(5000+int(total.Add(1)))(start, limit)
 		},
 		"an absurd total": func(start, limit int) string {
 			return jellyfinItems(9223372036854775807, jellyfinEpisodes(start+1, start+limit)...)
@@ -355,6 +383,44 @@ func TestJellyfinReportsAnIncompleteHistoryAsUnreadable(t *testing.T) {
 			got, err := jellyfinEpisodesRead(t, jellyfinWithEpisodes(t, answer))
 			if !errors.Is(err, jellyfin.ErrNotJellyfin) {
 				t.Errorf("got %d episodes, %v", len(got), err)
+			}
+		})
+	}
+}
+
+func TestALibraryPageThatTakesLongerThanOtherRequestsMayIsStillRead(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("includeItemTypes") == "Episode" {
+			time.Sleep(5500 * time.Millisecond)
+		}
+		_, _ = w.Write([]byte(`{"Items":[],"TotalRecordCount":0}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	if _, err := httpadapter.NewJellyfinServer("1.2.3").Shows(context.Background(), srv.URL, recordedSignIn, "1"); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestAnUnreachableServerSaysWhyWithoutItsQueryOrToken(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct{ url, reason string }{
+		"proxy without its server": {jellyfinAnswering(t, 502, ""), "GET /UserViews: returned 502"},
+		"nothing listening":        {plexservertest.NewUnreachable(t), "connection refused"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := httpadapter.NewJellyfinServer("1.2.3").Libraries(context.Background(), c.url, recordedSignIn)
+
+			if err == nil || !strings.Contains(err.Error(), c.reason) {
+				t.Fatalf("got %v, want the reason %q", err, c.reason)
+			}
+			for _, private := range []string{recordedSignIn.Token, recordedSignIn.UserID, "includeHidden"} {
+				if strings.Contains(err.Error(), private) {
+					t.Errorf("%v contains %q", err, private)
+				}
 			}
 		})
 	}

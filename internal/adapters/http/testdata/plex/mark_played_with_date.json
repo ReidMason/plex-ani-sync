@@ -1,0 +1,14 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/:/scrobble",
+    "query": {
+      "key": "1001",
+      "identifier": "com.plexapp.plugins.library",
+      "lastViewedAt": "1577836800"
+    }
+  },
+  "status": 200,
+  "contentType": "text/html",
+  "body": null
+}

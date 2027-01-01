@@ -72,8 +72,6 @@ func combineEpisodes(a, b []media.Episode) []media.Episode {
 func combineEpisode(a, b media.Episode) media.Episode {
 	a.Title = cmp.Or(a.Title, b.Title)
 	a.Watched = a.Watched || b.Watched
-	if a.LastWatchedAt == nil || (b.LastWatchedAt != nil && b.LastWatchedAt.After(*a.LastWatchedAt)) {
-		a.LastWatchedAt = b.LastWatchedAt
-	}
+	a.LastWatchedAt = media.Later(a.LastWatchedAt, b.LastWatchedAt)
 	return a
 }

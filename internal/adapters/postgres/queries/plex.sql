@@ -17,19 +17,22 @@ SELECT token_encrypted FROM plex_accounts WHERE user_id = $1;
 -- name: InsertMediaSource :one
 INSERT INTO media_sources (user_id, url, kind) VALUES ($1, $2, $3)
 ON CONFLICT (user_id, url) DO NOTHING
-RETURNING id, url, kind;
+RETURNING id, url, kind, included_in_mirror;
 
 -- name: ListMediaSources :many
-SELECT id, url, kind FROM media_sources WHERE user_id = $1 ORDER BY id;
+SELECT id, url, kind, included_in_mirror FROM media_sources WHERE user_id = $1 ORDER BY id;
+
+-- name: SetIncludedInMirror :execrows
+UPDATE media_sources SET included_in_mirror = $3 WHERE id = $1 AND user_id = $2;
 
 -- name: DeleteMediaSource :execrows
 DELETE FROM media_sources WHERE id = $1 AND user_id = $2;
 
 -- name: GetMediaSource :one
-SELECT id, url, kind FROM media_sources WHERE id = $1 AND user_id = $2;
+SELECT id, url, kind, included_in_mirror FROM media_sources WHERE id = $1 AND user_id = $2;
 
 -- name: LockMediaSource :one
-SELECT id, url, kind FROM media_sources WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE;
+SELECT id, url, kind, included_in_mirror FROM media_sources WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE;
 
 -- name: ListSelectedLibraries :many
 SELECT library_key, title FROM anime_libraries WHERE media_source_id = $1 ORDER BY title, library_key;
@@ -47,3 +50,20 @@ FROM anime_libraries al
 JOIN media_sources ms ON ms.id = al.media_source_id
 WHERE ms.user_id = $1
 ORDER BY ms.id, al.library_key;
+
+-- name: ListMirrorLibraries :many
+SELECT library_key, title FROM mirror_libraries WHERE media_source_id = $1 ORDER BY title, library_key;
+
+-- name: ClearMirrorLibraries :exec
+DELETE FROM mirror_libraries WHERE media_source_id = $1;
+
+-- name: AddMirrorLibraries :exec
+INSERT INTO mirror_libraries (media_source_id, library_key, title)
+SELECT sqlc.arg(media_source_id), unnest(sqlc.arg(library_keys)::text[]), unnest(sqlc.arg(titles)::text[]);
+
+-- name: ListMirrorLibraryKeysForUser :many
+SELECT ml.media_source_id, ml.library_key
+FROM mirror_libraries ml
+JOIN media_sources ms ON ms.id = ml.media_source_id
+WHERE ms.user_id = $1
+ORDER BY ml.media_source_id, ml.library_key;

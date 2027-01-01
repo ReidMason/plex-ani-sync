@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -222,6 +223,11 @@ type openJellyfin struct {
 // Every sign-in has its own device ID.
 func (o openJellyfin) SignInID() string { return o.signIn.DeviceID }
 
+func (o openJellyfin) Identity(ctx context.Context) (string, error) {
+	id, err := o.connector.client.ServerID(ctx, o.source.URL)
+	return identityOf(KindJellyfin, id, o.signIn.UserID), err
+}
+
 func (o openJellyfin) Libraries(ctx context.Context) ([]media.Library, error) {
 	libraries, err := o.connector.client.Libraries(ctx, o.source.URL, o.signIn)
 	return libraries, o.recordAndConvertError(ctx, err)
@@ -230,6 +236,16 @@ func (o openJellyfin) Libraries(ctx context.Context) ([]media.Library, error) {
 func (o openJellyfin) Shows(ctx context.Context, libraryKey string) ([]media.Show, error) {
 	shows, err := o.connector.client.Shows(ctx, o.source.URL, o.signIn, libraryKey)
 	return shows, o.recordAndConvertError(ctx, err)
+}
+
+func (o openJellyfin) PlayState(ctx context.Context, itemID string) (media.PlayState, error) {
+	state, err := o.connector.client.PlayState(ctx, o.source.URL, o.signIn, itemID)
+	return state, o.recordAndConvertError(ctx, err)
+}
+
+func (o openJellyfin) MarkPlayed(ctx context.Context, itemID string, playedAt *time.Time) (*time.Time, error) {
+	shownAt, err := o.connector.client.MarkPlayed(ctx, o.source.URL, o.signIn, itemID, playedAt)
+	return shownAt, o.recordAndConvertError(ctx, err)
 }
 
 // A read that failed for another reason doesn't show whether the sign-in was accepted.

@@ -24,6 +24,13 @@ func found[T any](v T, err error) (T, error) {
 
 func ts(t time.Time) pgtype.Timestamptz { return pgtype.Timestamptz{Time: t, Valid: true} }
 
+func tsOrNull(t *time.Time) pgtype.Timestamptz {
+	if t == nil {
+		return pgtype.Timestamptz{}
+	}
+	return ts(*t)
+}
+
 func timePtr(v pgtype.Timestamptz) *time.Time {
 	if !v.Valid {
 		return nil
@@ -252,9 +259,13 @@ func (s *Store) PlexAccountToken(ctx context.Context, userID int64) ([]byte, err
 	return found(s.q.GetPlexAccount(ctx, userID))
 }
 
+func mediaSourceOf(r dbgen.GetMediaSourceRow) store.MediaSource {
+	return store.MediaSource{ID: r.ID, URL: r.Url, Kind: r.Kind, IncludedInMirror: r.IncludedInMirror}
+}
+
 func (s *Store) InsertMediaSource(ctx context.Context, userID int64, url, kind string) (store.MediaSource, error) {
 	r, err := s.q.InsertMediaSource(ctx, dbgen.InsertMediaSourceParams{UserID: userID, Url: url, Kind: kind})
-	return found(store.MediaSource{ID: r.ID, URL: r.Url, Kind: r.Kind}, err)
+	return found(mediaSourceOf(dbgen.GetMediaSourceRow(r)), err)
 }
 
 func (s *Store) ListMediaSources(ctx context.Context, userID int64) ([]store.MediaSource, error) {
@@ -264,9 +275,14 @@ func (s *Store) ListMediaSources(ctx context.Context, userID int64) ([]store.Med
 	}
 	out := make([]store.MediaSource, len(rows))
 	for i, r := range rows {
-		out[i] = store.MediaSource{ID: r.ID, URL: r.Url, Kind: r.Kind}
+		out[i] = mediaSourceOf(dbgen.GetMediaSourceRow(r))
 	}
 	return out, nil
+}
+
+func (s *Store) SetIncludedInMirror(ctx context.Context, id, userID int64, included bool) (bool, error) {
+	n, err := s.q.SetIncludedInMirror(ctx, dbgen.SetIncludedInMirrorParams{ID: id, UserID: userID, IncludedInMirror: included})
+	return n > 0, err
 }
 
 func (s *Store) DeleteMediaSource(ctx context.Context, id, userID int64) (bool, error) {
@@ -276,12 +292,12 @@ func (s *Store) DeleteMediaSource(ctx context.Context, id, userID int64) (bool, 
 
 func (s *Store) MediaSource(ctx context.Context, id, userID int64) (store.MediaSource, error) {
 	r, err := s.q.GetMediaSource(ctx, dbgen.GetMediaSourceParams{ID: id, UserID: userID})
-	return found(store.MediaSource{ID: r.ID, URL: r.Url, Kind: r.Kind}, err)
+	return found(mediaSourceOf(dbgen.GetMediaSourceRow(r)), err)
 }
 
 func (s *Store) LockMediaSource(ctx context.Context, id, userID int64) (store.MediaSource, error) {
 	r, err := s.q.LockMediaSource(ctx, dbgen.LockMediaSourceParams{ID: id, UserID: userID})
-	return found(store.MediaSource{ID: r.ID, URL: r.Url, Kind: r.Kind}, err)
+	return found(mediaSourceOf(dbgen.GetMediaSourceRow(r)), err)
 }
 
 func (s *Store) SaveJellyfinSignIn(ctx context.Context, mediaSourceID int64, n store.JellyfinSignIn) error {
@@ -299,16 +315,23 @@ func (s *Store) SetJellyfinSignInRejected(ctx context.Context, mediaSourceID int
 	return s.q.SetJellyfinSignInRejected(ctx, dbgen.SetJellyfinSignInRejectedParams{MediaSourceID: mediaSourceID, DeviceID: deviceID, Rejected: rejected})
 }
 
-func (s *Store) ListSelectedLibraries(ctx context.Context, mediaSourceID int64) ([]store.SelectedLibrary, error) {
-	rows, err := s.q.ListSelectedLibraries(ctx, mediaSourceID)
-	if err != nil {
-		return nil, err
-	}
+type libraryRow = struct {
+	LibraryKey string
+	Title      string
+}
+
+func selectedLibraries[R ~libraryRow](rows []R) []store.SelectedLibrary {
 	out := make([]store.SelectedLibrary, len(rows))
 	for i, r := range rows {
-		out[i] = store.SelectedLibrary{Key: r.LibraryKey, Title: r.Title}
+		row := libraryRow(r)
+		out[i] = store.SelectedLibrary{Key: row.LibraryKey, Title: row.Title}
 	}
-	return out, nil
+	return out
+}
+
+func (s *Store) ListSelectedLibraries(ctx context.Context, mediaSourceID int64) ([]store.SelectedLibrary, error) {
+	rows, err := s.q.ListSelectedLibraries(ctx, mediaSourceID)
+	return selectedLibraries(rows), err
 }
 
 func (s *Store) ClearAnimeLibraries(ctx context.Context, mediaSourceID int64) error {
@@ -334,6 +357,36 @@ func (s *Store) ListAnimeLibrariesForUser(ctx context.Context, userID int64) ([]
 		out[i] = store.AnimeLibrary{MediaSourceID: r.MediaSourceID, URL: r.Url, Kind: r.Kind, LibraryKey: r.LibraryKey}
 	}
 	return out, nil
+}
+
+func (s *Store) ListMirrorLibraries(ctx context.Context, mediaSourceID int64) ([]store.SelectedLibrary, error) {
+	rows, err := s.q.ListMirrorLibraries(ctx, mediaSourceID)
+	return selectedLibraries(rows), err
+}
+
+func (s *Store) ClearMirrorLibraries(ctx context.Context, mediaSourceID int64) error {
+	return s.q.ClearMirrorLibraries(ctx, mediaSourceID)
+}
+
+func (s *Store) AddMirrorLibraries(ctx context.Context, mediaSourceID int64, libraries []store.SelectedLibrary) error {
+	params := dbgen.AddMirrorLibrariesParams{MediaSourceID: mediaSourceID}
+	for _, l := range libraries {
+		params.LibraryKeys = append(params.LibraryKeys, l.Key)
+		params.Titles = append(params.Titles, l.Title)
+	}
+	return s.q.AddMirrorLibraries(ctx, params)
+}
+
+func (s *Store) MirrorLibraryKeys(ctx context.Context, userID int64) (map[int64][]string, error) {
+	rows, err := s.q.ListMirrorLibraryKeysForUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	keys := map[int64][]string{}
+	for _, r := range rows {
+		keys[r.MediaSourceID] = append(keys[r.MediaSourceID], r.LibraryKey)
+	}
+	return keys, nil
 }
 
 func (s *Store) Schedule(ctx context.Context, userID int64) (store.Schedule, error) {
@@ -390,6 +443,67 @@ func (s *Store) RecordManualApply(ctx context.Context, a store.ManualApply) erro
 
 func (s *Store) DeleteSyncPlan(ctx context.Context, userID int64) error {
 	return s.q.DeleteSyncPlan(ctx, userID)
+}
+
+func (s *Store) SaveMirrorPlan(ctx context.Context, userID int64, p store.MirrorPlan) error {
+	return s.q.UpsertMirrorPlan(ctx, dbgen.UpsertMirrorPlanParams{UserID: userID, Plan: p.Plan, MadeAt: ts(p.MadeAt)})
+}
+
+func (s *Store) MirrorPlan(ctx context.Context, userID int64) (store.MirrorPlan, error) {
+	r, err := s.q.GetMirrorPlan(ctx, userID)
+	return found(store.MirrorPlan{Plan: r.Plan, MadeAt: r.MadeAt.Time}, err)
+}
+
+func (s *Store) InsertMirrorRecord(ctx context.Context, r store.MirrorRecord) (int64, error) {
+	e := r.Episode
+	return s.q.InsertMirrorRecord(ctx, dbgen.InsertMirrorRecordParams{
+		UserID: r.UserID, AttemptedAt: ts(r.AttemptedAt), MediaSourceUrl: r.MediaSourceURL, MediaSourceKind: r.MediaSourceKind, ItemID: r.ItemID,
+		ShowTvdbID: e.ShowTVDBID, ShowTitle: r.ShowTitle, Season: int32(e.Season), EpisodeNumber: int4(e.Number), LastEpisodeNumber: int4(e.LastNumber),
+		EpisodeTitle: r.EpisodeTitle, EpisodeTvdbID: e.TVDBID, EpisodeTmdbID: e.TMDBID, EpisodeImdbID: e.IMDBID,
+		RealPlayedAt: tsOrNull(r.RealPlayedAt), Outcome: string(r.Result.Outcome), Failure: r.Result.Failure, MediaSourceIdentity: r.MediaSourceIdentity,
+	})
+}
+
+func (s *Store) FinishMirrorRecord(ctx context.Context, id int64, result store.MirrorResult) error {
+	return s.q.FinishMirrorRecord(ctx, dbgen.FinishMirrorRecordParams{
+		ID: id, Outcome: string(result.Outcome), Failure: result.Failure, ShownPlayedAt: tsOrNull(result.ShownPlayedAt),
+	})
+}
+
+func (s *Store) ListMirrorRecords(ctx context.Context, userID int64) ([]store.MirrorRecord, error) {
+	rows, err := s.q.ListMirrorRecords(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.MirrorRecord, len(rows))
+	for i, r := range rows {
+		out[i] = store.MirrorRecord{
+			ID: r.ID, UserID: userID, AttemptedAt: r.AttemptedAt.Time, MediaSourceURL: r.MediaSourceUrl, MediaSourceKind: r.MediaSourceKind,
+			ShowTitle: r.ShowTitle, EpisodeTitle: r.EpisodeTitle,
+			Episode: store.MirroredEpisode{Season: int(r.Season), Number: intPtr(r.EpisodeNumber), LastNumber: intPtr(r.LastEpisodeNumber)},
+			Result:  store.MirrorResult{Outcome: store.MirrorOutcome(r.Outcome), Failure: r.Failure},
+		}
+	}
+	return out, nil
+}
+
+func (s *Store) ListFalsePlays(ctx context.Context, userID int64) ([]store.FalsePlay, error) {
+	rows, err := s.q.ListFalsePlays(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.FalsePlay, len(rows))
+	for i, r := range rows {
+		out[i] = store.FalsePlay{
+			MediaSourceIdentity: r.MediaSourceIdentity, ItemID: r.ItemID, AttemptedAt: r.AttemptedAt.Time,
+			Episode: store.MirroredEpisode{
+				ShowTVDBID: r.ShowTvdbID, Season: int(r.Season), Number: intPtr(r.EpisodeNumber), LastNumber: intPtr(r.LastEpisodeNumber),
+				TVDBID: r.EpisodeTvdbID, TMDBID: r.EpisodeTmdbID, IMDBID: r.EpisodeImdbID,
+			},
+			ShownPlayedAt: timePtr(r.ShownPlayedAt), RealPlayedAt: timePtr(r.RealPlayedAt),
+		}
+	}
+	return out, nil
 }
 
 func (s *Store) UpsertTracker(ctx context.Context, userID int64, kind, username string) error {

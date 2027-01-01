@@ -61,9 +61,10 @@ type TMDBLink struct {
 }
 
 type MediaSource struct {
-	ID   int64
-	URL  string
-	Kind string
+	ID               int64
+	URL              string
+	Kind             string
+	IncludedInMirror bool
 }
 
 type JellyfinSignIn struct {
@@ -74,7 +75,7 @@ type JellyfinSignIn struct {
 	Rejected bool
 }
 
-// SelectedLibrary is an Anime Library as it was when the User chose it. Title is empty for one chosen before titles were kept.
+// SelectedLibrary is a Library as it was when the User chose it. Title is empty for one chosen before titles were kept.
 type SelectedLibrary struct {
 	Key   string
 	Title string
@@ -137,6 +138,67 @@ type ManualApply struct {
 	Failed  []byte
 }
 
+type MirrorPlan struct {
+	Plan   []byte
+	MadeAt time.Time
+}
+
+// MirrorRecord is one attempt to mark an item as played on a Media Source, which may since have been removed.
+type MirrorRecord struct {
+	ID              int64
+	UserID          int64
+	AttemptedAt     time.Time
+	MediaSourceURL  string
+	MediaSourceKind string
+	// MediaSourceIdentity names the server and account, whatever the address.
+	MediaSourceIdentity string
+	ItemID              string
+	ShowTitle           string
+	Episode             MirroredEpisode
+	EpisodeTitle        string
+	// RealPlayedAt is when the Episode was last played, as far as was known at the time.
+	RealPlayedAt *time.Time
+	Result       MirrorResult
+}
+
+// MirroredEpisode has a LastNumber only when the item holds several Episodes, and then the IDs are those of the first.
+type MirroredEpisode struct {
+	ShowTVDBID int64
+	Season     int
+	Number     *int
+	LastNumber *int
+	TVDBID     string
+	TMDBID     string
+	IMDBID     string
+}
+
+type MirrorOutcome string
+
+const (
+	MirrorSucceeded MirrorOutcome = "succeeded"
+	MirrorFailed    MirrorOutcome = "failed"
+	// MirrorUnconfirmed means the item may or may not have been marked.
+	MirrorUnconfirmed MirrorOutcome = "unconfirmed"
+)
+
+type MirrorResult struct {
+	Outcome MirrorOutcome
+	// Failure is empty when the item was marked.
+	Failure string
+	// ShownPlayedAt is the play date the server gave afterwards.
+	ShownPlayedAt *time.Time
+}
+
+// FalsePlay is a mirrored play whose date on the server isn't the real one. ShownPlayedAt is nil when the date couldn't be read back, and RealPlayedAt when it wasn't known.
+type FalsePlay struct {
+	MediaSourceIdentity string
+	ItemID              string
+	Episode             MirroredEpisode
+	AttemptedAt         time.Time
+	ShownPlayedAt       *time.Time
+	RealPlayedAt        *time.Time
+}
+
 type TrackerStatus struct {
 	Username   string
 	Authorised bool
@@ -177,6 +239,7 @@ type Store interface {
 	// InsertMediaSource returns ErrNotFound when the user already has a source with that URL.
 	InsertMediaSource(ctx context.Context, userID int64, url, kind string) (MediaSource, error)
 	ListMediaSources(ctx context.Context, userID int64) ([]MediaSource, error)
+	SetIncludedInMirror(ctx context.Context, id, userID int64, included bool) (updated bool, err error)
 	DeleteMediaSource(ctx context.Context, id, userID int64) (deleted bool, err error)
 	MediaSource(ctx context.Context, id, userID int64) (MediaSource, error)
 	// LockMediaSource is MediaSource that also makes other callers of it wait until the transaction ends.
@@ -189,6 +252,11 @@ type Store interface {
 	ListSelectedLibraries(ctx context.Context, mediaSourceID int64) ([]SelectedLibrary, error)
 	ClearAnimeLibraries(ctx context.Context, mediaSourceID int64) error
 	AddAnimeLibraries(ctx context.Context, mediaSourceID int64, libraries []SelectedLibrary) error
+	ListMirrorLibraries(ctx context.Context, mediaSourceID int64) ([]SelectedLibrary, error)
+	ClearMirrorLibraries(ctx context.Context, mediaSourceID int64) error
+	AddMirrorLibraries(ctx context.Context, mediaSourceID int64, libraries []SelectedLibrary) error
+	// MirrorLibraryKeys is keyed by Media Source ID.
+	MirrorLibraryKeys(ctx context.Context, userID int64) (map[int64][]string, error)
 	ListAnimeLibrariesForUser(ctx context.Context, userID int64) ([]AnimeLibrary, error)
 
 	Schedule(ctx context.Context, userID int64) (Schedule, error)
@@ -202,6 +270,16 @@ type Store interface {
 	RecordSyncPlanApplied(ctx context.Context, p AppliedSyncPlan) error
 	RecordManualApply(ctx context.Context, a ManualApply) error
 	DeleteSyncPlan(ctx context.Context, userID int64) error
+
+	// SaveMirrorPlan replaces the user's earlier plan.
+	SaveMirrorPlan(ctx context.Context, userID int64, p MirrorPlan) error
+	MirrorPlan(ctx context.Context, userID int64) (MirrorPlan, error)
+	InsertMirrorRecord(ctx context.Context, r MirrorRecord) (id int64, err error)
+	FinishMirrorRecord(ctx context.Context, id int64, result MirrorResult) error
+	// ListMirrorRecords returns the newest first, with only what is needed to show them.
+	ListMirrorRecords(ctx context.Context, userID int64) ([]MirrorRecord, error)
+	// ListFalsePlays returns the oldest first.
+	ListFalsePlays(ctx context.Context, userID int64) ([]FalsePlay, error)
 
 	UpsertTracker(ctx context.Context, userID int64, kind, username string) error
 	UpsertAuthorisedTracker(ctx context.Context, userID int64, kind, username string, tokenEncrypted []byte) error

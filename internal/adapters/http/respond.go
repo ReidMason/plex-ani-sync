@@ -45,6 +45,11 @@ const (
 	codeDatabaseUnavailable     errorCode = "database_unavailable"
 	codeAniListNotLinked        errorCode = "anilist_not_linked"
 	codeNoPlan                  errorCode = "no_plan"
+	codeMirrorPoolTooSmall      errorCode = "mirror_pool_too_small"
+	codeMirrorSameServer        errorCode = "mirror_same_server"
+	codeTooFewReachable         errorCode = "too_few_reachable"
+	codeChangesNotInPlan        errorCode = "changes_not_in_plan"
+	codeSharedFileSplit         errorCode = "shared_file_split"
 	codeNotFound                errorCode = "not_found"
 	codeThrottled               errorCode = "throttled"
 	codeUserNotFound            errorCode = "user_not_found"
@@ -63,7 +68,7 @@ func writeError(w http.ResponseWriter, status int, code errorCode) {
 	writeErrorBody(w, status, map[string]string{"error": string(code)})
 }
 
-func writeErrorBody(w http.ResponseWriter, status int, body map[string]string) {
+func writeErrorBody(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(body)
@@ -79,6 +84,8 @@ const (
 	maxSmallBodyBytes  = 4096
 	maxMediumBodyBytes = 65536
 	MaxApplyBodyBytes  = 1 << 20
+	// A Mirror Plan can hold every Episode of a server.
+	MaxMirrorApplyBodyBytes = 8 << 20
 )
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, v any, limit int64, invalidCode errorCode) bool {

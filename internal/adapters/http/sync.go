@@ -46,6 +46,10 @@ func (h *handlers) syncNow(w http.ResponseWriter, r *http.Request, s store.Sessi
 
 func (h *handlers) storedPlan(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
 	plan, err := h.Sync.StoredPlan(r.Context(), s.UserID)
+	h.writeStoredPlan(w, plan, err)
+}
+
+func (h *handlers) writeStoredPlan(w http.ResponseWriter, plan any, err error) {
 	switch {
 	case errors.Is(err, syncing.ErrNoPlan):
 		writeError(w, http.StatusNotFound, codeNoPlan)

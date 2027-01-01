@@ -20,11 +20,14 @@ import (
 
 // PlexServer talks to one Plex Media Server at a time, given per call.
 type PlexServer struct {
-	http *http.Client
+	http    *http.Client
+	library *http.Client
+	// sendOnce is for requests that must not be repeated.
+	sendOnce *http.Client
 }
 
 func NewPlexServer() *PlexServer {
-	return &PlexServer{http: newMediaServerClient()}
+	return &PlexServer{http: newMediaServerClient(), library: newLibraryClient(), sendOnce: newSendOnceClient()}
 }
 
 func (c *PlexServer) CheckAccess(ctx context.Context, clientID, serverURL, token string) error {
@@ -67,6 +70,18 @@ func (c *PlexServer) Source(clientID string) *Source {
 	return &Source{client: c, clientID: clientID}
 }
 
+func (s *Source) ServerID(ctx context.Context, conn media.Connection) (string, error) {
+	type identity struct {
+		MachineIdentifier string `json:"machineIdentifier"`
+	}
+	const path = "/identity"
+	found, err := getContainer[identity](ctx, s, conn, path, nil)
+	if err == nil && found.MachineIdentifier == "" {
+		err = fmt.Errorf("%w: GET %s returned no machineIdentifier", plex.ErrNotPlexServer, path)
+	}
+	return found.MachineIdentifier, err
+}
+
 func (s *Source) Libraries(ctx context.Context, conn media.Connection) ([]media.Library, error) {
 	type directories struct {
 		Size      int `json:"size"`
@@ -99,13 +114,48 @@ const (
 )
 
 type leaf struct {
+	RatingKey            string `json:"ratingKey"`
 	GrandparentRatingKey string `json:"grandparentRatingKey"`
 	GrandparentTitle     string `json:"grandparentTitle"`
 	ParentIndex          int    `json:"parentIndex"`
-	Index                int    `json:"index"`
+	Index                *int   `json:"index"`
 	Title                string `json:"title"`
 	ViewCount            int    `json:"viewCount"`
 	LastViewedAt         int64  `json:"lastViewedAt"`
+	plexGUIDs
+	Media []struct {
+		Part []struct {
+			File string `json:"file"`
+		} `json:"Part"`
+	} `json:"Media"`
+}
+
+type plexGUIDs struct {
+	// Claims the lowercase "guid" string so encoding/json doesn't match it to Guid case-insensitively.
+	PlexGUID string `json:"guid"`
+	Guid     []struct {
+		ID string `json:"id"`
+	} `json:"Guid"`
+}
+
+func (l leaf) episode() media.Episode {
+	held := media.Copy{ItemID: l.RatingKey, ExternalIDs: l.externalIDs(), Watched: l.ViewCount > 0}
+	for _, version := range l.Media {
+		for _, part := range version.Part {
+			if part.File != "" {
+				held.Files = append(held.Files, part.File)
+			}
+		}
+	}
+	if held.Watched && l.LastViewedAt > 0 {
+		t := time.Unix(l.LastViewedAt, 0).UTC()
+		held.LastWatchedAt = &t
+	}
+	e := media.Episode{Copies: []media.Copy{held}, Unnumbered: l.Index == nil, Title: l.Title, Watched: held.Watched, LastWatchedAt: held.LastWatchedAt}
+	if l.Index != nil {
+		e.Number = *l.Index
+	}
+	return e
 }
 
 func (s *Source) Shows(ctx context.Context, conn media.Connection, libraryKey string) ([]media.Show, error) {
@@ -114,7 +164,7 @@ func (s *Source) Shows(ctx context.Context, conn media.Connection, libraryKey st
 	var metas []showMeta
 	g, gctx := errgroup.WithContext(ctx)
 	g.Go(func() (err error) {
-		leaves, err = pageThrough[leaf](gctx, s, conn, path+"/allLeaves")
+		leaves, err = pageThrough[leaf](gctx, s, conn, path+"/allLeaves?includeGuids=1")
 		return err
 	})
 	g.Go(func() (err error) {
@@ -126,18 +176,14 @@ func (s *Source) Shows(ctx context.Context, conn media.Connection, libraryKey st
 	}
 	ids := map[string]media.ExternalIDs{}
 	for _, m := range metas {
-		ids[m.RatingKey] = externalIDsOf(m.Guid)
+		ids[m.RatingKey] = m.externalIDs()
 	}
 	return groupLeaves(leaves, ids), nil
 }
 
 type showMeta struct {
 	RatingKey string `json:"ratingKey"`
-	// Claims the lowercase "guid" string so encoding/json doesn't match it to Guid case-insensitively.
-	PlexGUID string `json:"guid"`
-	Guid     []struct {
-		ID string `json:"id"`
-	} `json:"Guid"`
+	plexGUIDs
 }
 
 type itemsPage[T any] struct {
@@ -228,11 +274,9 @@ func getContainer[T any](ctx context.Context, s *Source, conn media.Connection, 
 	return *body.MediaContainer, nil
 }
 
-func externalIDsOf(guids []struct {
-	ID string `json:"id"`
-}) media.ExternalIDs {
+func (p plexGUIDs) externalIDs() media.ExternalIDs {
 	var out media.ExternalIDs
-	for _, g := range guids {
+	for _, g := range p.Guid {
 		scheme, id, ok := strings.Cut(g.ID, "://")
 		if !ok {
 			continue
@@ -250,33 +294,50 @@ func externalIDsOf(guids []struct {
 }
 
 func (s *Source) getJSON(ctx context.Context, conn media.Connection, path string, header http.Header, into any) error {
-	serverURL, err := media.NormalizeServerURL(conn.URL)
+	resp, err := s.get(ctx, s.client.library, conn, path, header)
 	if err != nil {
 		return err
 	}
+	defer resp.Body.Close()
+	if err := json.NewDecoder(resp.Body).Decode(into); err != nil {
+		return fmt.Errorf("%w: GET %s: %w", plex.ErrNotPlexServer, path, err)
+	}
+	return nil
+}
+
+// get returns only a response with status 200, whose body the caller closes.
+func (s *Source) get(ctx context.Context, client *http.Client, conn media.Connection, path string, header http.Header) (*http.Response, error) {
+	serverURL, err := media.NormalizeServerURL(conn.URL)
+	if err != nil {
+		return nil, err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, serverURL+path, nil)
 	if err != nil {
-		return media.ErrInvalidURL
+		return nil, media.ErrInvalidURL
 	}
 	setPlexHeaders(req, s.clientID, conn.Token)
 	for k, v := range header {
 		req.Header[k] = v
 	}
-	resp, err := s.client.http.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
-		return media.ErrUnreachable
+		return nil, unreachable(req, err)
 	}
-	defer resp.Body.Close()
-	switch {
-	case resp.StatusCode == http.StatusUnauthorized, resp.StatusCode == http.StatusForbidden:
-		return media.ErrNoAccess
-	case resp.StatusCode != http.StatusOK:
-		return fmt.Errorf("%w: GET %s returned %d", plex.ErrNotPlexServer, path, resp.StatusCode)
+	if resp.StatusCode == http.StatusOK {
+		return resp, nil
 	}
-	if err := json.NewDecoder(resp.Body).Decode(into); err != nil {
-		return fmt.Errorf("%w: GET %s: %w", plex.ErrNotPlexServer, path, err)
+	resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return nil, media.ErrNoAccess
+	case http.StatusNotFound:
+		return nil, fmt.Errorf("%w: %w: %w: GET %s", plex.ErrNotPlexServer, media.ErrItemGone, errRefused, path)
 	}
-	return nil
+	err = fmt.Errorf("%w: GET %s returned %d", plex.ErrNotPlexServer, path, resp.StatusCode)
+	if isRefusal(resp.StatusCode) {
+		return nil, fmt.Errorf("%w: %w", errRefused, err)
+	}
+	return nil, err
 }
 
 func groupLeaves(leaves []leaf, ids map[string]media.ExternalIDs) []media.Show {
@@ -289,18 +350,13 @@ func groupLeaves(leaves []leaf, ids map[string]media.ExternalIDs) []media.Show {
 			showAt[l.GrandparentRatingKey] = i
 			shows = append(shows, media.Show{Title: l.GrandparentTitle, ExternalIDs: ids[l.GrandparentRatingKey]})
 		}
-		ep := media.Episode{Number: l.Index, Title: l.Title, Watched: l.ViewCount > 0}
-		if ep.Watched && l.LastViewedAt > 0 {
-			t := time.Unix(l.LastViewedAt, 0).UTC()
-			ep.LastWatchedAt = &t
-		}
 		show := &shows[i]
 		j := slices.IndexFunc(show.Seasons, func(s media.Season) bool { return s.Number == l.ParentIndex })
 		if j < 0 {
 			show.Seasons = append(show.Seasons, media.Season{Number: l.ParentIndex})
 			j = len(show.Seasons) - 1
 		}
-		show.Seasons[j].Episodes = append(show.Seasons[j].Episodes, ep)
+		show.Seasons[j].Episodes = append(show.Seasons[j].Episodes, l.episode())
 	}
 	for i := range shows {
 		slices.SortFunc(shows[i].Seasons, func(a, b media.Season) int { return a.Number - b.Number })

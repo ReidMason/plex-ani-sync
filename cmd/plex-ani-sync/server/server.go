@@ -133,7 +133,7 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 	})
 	mediaSourceService := mediasource.New(mediasource.Options{
 		PlexAccount: plexService,
-		PlexReader:  plexServer.Source(clientID),
+		PlexServers: plexServer.Source(clientID),
 		Jellyfin:    httpadapter.NewJellyfinServer(cfg.Version),
 		Box:         box,
 		Store:       db,

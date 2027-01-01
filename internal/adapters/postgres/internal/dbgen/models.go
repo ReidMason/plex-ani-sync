@@ -67,11 +67,47 @@ type MappingOrigin struct {
 }
 
 type MediaSource struct {
-	ID        int64
-	UserID    int64
-	Url       string
-	CreatedAt pgtype.Timestamptz
-	Kind      string
+	ID               int64
+	UserID           int64
+	Url              string
+	CreatedAt        pgtype.Timestamptz
+	Kind             string
+	IncludedInMirror bool
+}
+
+type MirrorLibrary struct {
+	MediaSourceID int64
+	LibraryKey    string
+	Title         string
+}
+
+type MirrorPlan struct {
+	UserID int64
+	Plan   []byte
+	MadeAt pgtype.Timestamptz
+}
+
+type MirrorRecord struct {
+	ID                  int64
+	UserID              int64
+	AttemptedAt         pgtype.Timestamptz
+	MediaSourceUrl      string
+	MediaSourceKind     string
+	ItemID              string
+	ShowTvdbID          int64
+	ShowTitle           string
+	Season              int32
+	EpisodeNumber       pgtype.Int4
+	LastEpisodeNumber   pgtype.Int4
+	EpisodeTitle        string
+	EpisodeTvdbID       string
+	EpisodeTmdbID       string
+	EpisodeImdbID       string
+	RealPlayedAt        pgtype.Timestamptz
+	Outcome             string
+	Failure             string
+	ShownPlayedAt       pgtype.Timestamptz
+	MediaSourceIdentity string
 }
 
 type PlexAccount struct {

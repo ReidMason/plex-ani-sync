@@ -20,7 +20,8 @@ import (
 )
 
 const (
-	jellyfinPageSize     = 200
+	// Jellyfin takes about as long to find 1000 items as 200, but far longer for 5000.
+	jellyfinPageSize     = 1000
 	jellyfinReadAttempts = 3
 	maxJellyfinItems     = 1_000_000
 	// Jellyfin takes the end of a range from the file name, where a year or resolution can look like one.
@@ -38,10 +39,21 @@ type jellyfinItem struct {
 	IndexNumber       *int
 	IndexNumberEnd    *int
 	ProviderIDs       map[string]string
-	UserData          *struct {
-		Played         *bool
-		LastPlayedDate *time.Time
+	UserData          *jellyfinUserData
+}
+
+type jellyfinUserData struct {
+	Played         *bool
+	LastPlayedDate *time.Time
+}
+
+func (d *jellyfinUserData) isPlayed() bool { return d != nil && d.Played != nil && *d.Played }
+
+func (d *jellyfinUserData) playedAt() *time.Time {
+	if !d.isPlayed() || d.LastPlayedDate == nil || d.LastPlayedDate.IsZero() {
+		return nil
 	}
+	return d.LastPlayedDate
 }
 
 type jellyfinItems struct {
@@ -88,9 +100,11 @@ func (c *JellyfinServer) Shows(ctx context.Context, serverURL string, s jellyfin
 	if err != nil {
 		return nil, err
 	}
-	out := make([]media.Show, len(shows))
+	var out []media.Show
 	for i, show := range shows {
-		out[i] = media.Show{Title: series[i].Name, ExternalIDs: jellyfinExternalIDs(series[i].ProviderIDs), Seasons: show.sortedSeasons()}
+		if series[i].ID != "" {
+			out = append(out, media.Show{Title: series[i].Name, ExternalIDs: jellyfinExternalIDs(series[i].ProviderIDs), Seasons: show.sortedSeasons()})
+		}
 	}
 	return out, nil
 }
@@ -116,6 +130,10 @@ func (c *JellyfinServer) seriesOf(ctx context.Context, serverURL string, s jelly
 				return err
 			}
 			if len(found.Items) != 1 || found.Items[0].ID != show.seriesID {
+				// Nothing is known about these, so they aren't worth losing the rest of the Library for.
+				if len(show.seasons) == 0 {
+					return nil
+				}
 				return fmt.Errorf("%w: an episode belongs to a series that can't be found", jellyfin.ErrNotJellyfin)
 			}
 			out[i] = found.Items[0]
@@ -211,7 +229,7 @@ func (c *JellyfinServer) page(ctx context.Context, serverURL string, s jellyfin.
 
 func (c *JellyfinServer) items(ctx context.Context, serverURL string, s jellyfin.SignIn, path string, query url.Values) (jellyfinItems, error) {
 	query.Set("userId", s.UserID)
-	resp, err := c.send(ctx, http.MethodGet, serverURL, path+"?"+query.Encode(), c.authorization(s.DeviceID, s.Token), nil)
+	resp, err := sendJellyfin(ctx, c.library, http.MethodGet, serverURL, path+"?"+query.Encode(), c.authorization(s.DeviceID, s.Token), nil)
 	if err != nil {
 		return jellyfinItems{}, err
 	}
@@ -241,7 +259,9 @@ func missingJellyfinItems(got, want int) error {
 
 type jellyfinShow struct {
 	seriesID string
-	seasons  map[int]map[int]media.Episode
+	// seasons only has numbered Episodes.
+	seasons    map[int]map[int]media.Episode
+	unnumbered map[int][]media.Episode
 }
 
 func groupJellyfinEpisodes(items []jellyfinItem) ([]jellyfinShow, error) {
@@ -251,26 +271,39 @@ func groupJellyfinEpisodes(items []jellyfinItem) ([]jellyfinShow, error) {
 		if item.UserData == nil || item.UserData.Played == nil {
 			return nil, fmt.Errorf("%w: an episode has no watched state", jellyfin.ErrNotJellyfin)
 		}
-		if !item.isCountable() {
+		if item.SeriesID == "" || item.LocationType == "Virtual" {
 			continue
 		}
 		at, seen := index[item.SeriesID]
 		if !seen {
 			at = len(shows)
 			index[item.SeriesID] = at
-			shows = append(shows, jellyfinShow{seriesID: item.SeriesID, seasons: map[int]map[int]media.Episode{}})
+			shows = append(shows, jellyfinShow{seriesID: item.SeriesID, seasons: map[int]map[int]media.Episode{}, unnumbered: map[int][]media.Episode{}})
 		}
 		shows[at].add(item)
 	}
 	return shows, nil
 }
 
-func (i jellyfinItem) isCountable() bool {
-	isNumbered := i.ParentIndexNumber != nil && *i.ParentIndexNumber >= 0 && i.IndexNumber != nil && *i.IndexNumber >= 0
-	return isNumbered && i.SeriesID != "" && i.LocationType != "Virtual"
+func (i jellyfinItem) hasSeason() bool {
+	return i.ParentIndexNumber != nil && *i.ParentIndexNumber >= 0
+}
+
+func (i jellyfinItem) isNumbered() bool {
+	return i.hasSeason() && i.IndexNumber != nil && *i.IndexNumber >= 0
 }
 
 func (s jellyfinShow) add(item jellyfinItem) {
+	if !item.isNumbered() {
+		season := 0
+		if item.hasSeason() {
+			season = *item.ParentIndexNumber
+		}
+		e := withJellyfinFile(media.Episode{}, item, 0, true)
+		e.Unnumbered = true
+		s.unnumbered[season] = append(s.unnumbered[season], e)
+		return
+	}
 	season := s.seasons[*item.ParentIndexNumber]
 	if season == nil {
 		season = map[int]media.Episode{}
@@ -282,27 +315,30 @@ func (s jellyfinShow) add(item jellyfinItem) {
 		last = *end
 	}
 	for n := first; n <= last; n++ {
-		season[n] = withJellyfinFile(season[n], item, n)
+		// Jellyfin gives a file holding several Episodes the IDs of the first.
+		season[n] = withJellyfinFile(season[n], item, n, n == first)
 	}
 }
 
-func withJellyfinFile(e media.Episode, item jellyfinItem, number int) media.Episode {
+func withJellyfinFile(e media.Episode, item jellyfinItem, number int, hasIDs bool) media.Episode {
+	held := media.Copy{ItemID: item.ID, Watched: item.UserData.isPlayed(), LastWatchedAt: item.UserData.playedAt()}
+	if hasIDs {
+		held.ExternalIDs = jellyfinExternalIDs(item.ProviderIDs)
+	}
+	e.Copies = append(e.Copies, held)
 	e.Number = number
 	e.Title = cmp.Or(e.Title, item.Name)
-	if !*item.UserData.Played {
-		return e
-	}
-	e.Watched = true
-	if at := item.UserData.LastPlayedDate; at != nil && !at.IsZero() && (e.LastWatchedAt == nil || at.After(*e.LastWatchedAt)) {
-		e.LastWatchedAt = at
-	}
+	e.Watched = e.Watched || held.Watched
+	e.LastWatchedAt = media.Later(e.LastWatchedAt, held.LastWatchedAt)
 	return e
 }
 
 func (s jellyfinShow) sortedSeasons() []media.Season {
 	var out []media.Season
-	for _, number := range slices.Sorted(maps.Keys(s.seasons)) {
-		season := media.Season{Number: number}
+	numbers := slices.AppendSeq(slices.Collect(maps.Keys(s.seasons)), maps.Keys(s.unnumbered))
+	slices.Sort(numbers)
+	for _, number := range slices.Compact(numbers) {
+		season := media.Season{Number: number, Episodes: s.unnumbered[number]}
 		for _, n := range slices.Sorted(maps.Keys(s.seasons[number])) {
 			season.Episodes = append(season.Episodes, s.seasons[number][n])
 		}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/ReidMason/plex-ani-sync/internal/media"
 )
@@ -37,6 +38,8 @@ type QuickConnect struct {
 type Client interface {
 	// CheckServer returns ErrUnsupportedVersion or ErrSetupUnfinished when the server can't be signed in to.
 	CheckServer(ctx context.Context, serverURL string) error
+	// ServerID is the same at every address of a server.
+	ServerID(ctx context.Context, serverURL string) (string, error)
 	// SignInWithPassword returns ErrWrongCredentials, or media.ErrNoAccess when the server refuses the user. Reusing a device ID ends its previous sign-in on that server.
 	SignInWithPassword(ctx context.Context, serverURL, deviceID, username, password string) (SignIn, error)
 	QuickConnectEnabled(ctx context.Context, serverURL string) (bool, error)
@@ -54,4 +57,9 @@ type Client interface {
 	Libraries(ctx context.Context, serverURL string, s SignIn) ([]media.Library, error)
 	// Shows returns every Episode that has a file, with the signed-in user's watched state. It includes specials, and fails like Libraries.
 	Shows(ctx context.Context, serverURL string, s SignIn, libraryKey string) ([]media.Show, error)
+	// PlayState fails like Libraries, or returns media.ErrItemGone.
+	PlayState(ctx context.Context, serverURL string, s SignIn, itemID string) (media.PlayState, error)
+	// MarkPlayed returns the play date the server then shows, which is its current time without a playedAt, and repeating it can change that date or raise the play count.
+	// It fails like Libraries, or returns media.ErrItemGone, or media.ErrUnconfirmed when the item may have been marked.
+	MarkPlayed(ctx context.Context, serverURL string, s SignIn, itemID string, playedAt *time.Time) (*time.Time, error)
 }

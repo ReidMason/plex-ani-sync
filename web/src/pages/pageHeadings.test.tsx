@@ -15,6 +15,11 @@ const pages = [
     description: "Build a plan of what would change on AniList, then choose which changes to sync.",
   },
   {
+    path: "/mirror",
+    title: "Mirror",
+    description: "Mark episodes watched on one media source as played on the others.",
+  },
+  {
     path: "/mappings",
     title: "Mappings",
     description: "Shows in your anime libraries and how they map to AniList.",
@@ -22,7 +27,7 @@ const pages = [
   {
     path: "/audit",
     title: "Audit log",
-    description: "Every change written, or attempted, on your AniList list.",
+    description: "Every change written, or attempted, on your AniList list and media servers.",
   },
   {
     path: "/media-sources",

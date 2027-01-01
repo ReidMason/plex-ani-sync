@@ -81,3 +81,91 @@ describe("audit log", () => {
     expect(await screen.findByText("Nothing has been synced yet.")).toBeInTheDocument();
   });
 });
+
+const mirrorRecord = (id: number, showTitle: string, number: number | null, attemptedAt: string, outcome: string, failure?: string) => ({
+  id,
+  attemptedAt,
+  showTitle,
+  episode: { season: 1, number, lastNumber: null, title: `Title ${id}` },
+  mediaSource: { url: `http://server-${id}.local:8096`, kind: id === 1 ? "plex" : "jellyfin" },
+  outcome,
+  failure,
+});
+
+const mirrorRecords = [
+  mirrorRecord(3, "Frieren", 10, "2025-03-03T10:00:00Z", "succeeded"),
+  mirrorRecord(2, "Frieren", 9, "2025-03-02T10:00:00Z", "unconfirmed", "The server gave no clear answer, so it may or may not have been marked"),
+  mirrorRecord(1, "Bleach", null, "2025-03-01T10:00:00Z", "failed", "The server answered with an error"),
+];
+
+async function openMirrorRecords(mirror: unknown) {
+  const rendered = await renderApp({ "GET /api/audit-records": records, "GET /api/mirror/records": mirror }, "/audit");
+  await rendered.user.click(await screen.findByRole("tab", { name: "Mirror" }));
+  return rendered;
+}
+
+const shownEpisodes = () =>
+  screen
+    .getAllByRole("row")
+    .slice(1)
+    .map((row) => within(row).getAllByRole("cell")[2].textContent);
+
+describe("mirror history", () => {
+  it("shows the show, episode, server, time and outcome of each record, newest first", async () => {
+    await openMirrorRecords(mirrorRecords);
+
+    const table = await screen.findByRole("table", { name: "Mirror history" });
+    await within(table).findByText("Bleach");
+    expect(shownEpisodes()).toEqual(["Season 1, episode 10: Title 3", "Season 1, episode 9: Title 2", "Season 1, unnumbered episode: Title 1"]);
+    const oldest = within(within(table).getAllByRole("row")[3]);
+    expect(oldest.getByText("Bleach")).toBeInTheDocument();
+    expect(oldest.getByText("http://server-1.local:8096")).toBeInTheDocument();
+    expect(oldest.getByText("Plex")).toBeInTheDocument();
+    expect(oldest.getByRole("time")).toHaveAttribute("datetime", "2025-03-01T10:00:00Z");
+    expect(oldest.getByText("Failed")).toBeInTheDocument();
+    expect(oldest.getByText("The server answered with an error")).toBeInTheDocument();
+  });
+
+  it("shows an unconfirmed write as neither a failure nor a success", async () => {
+    await openMirrorRecords([mirrorRecords[1]]);
+
+    const badge = await screen.findByText("Unconfirmed");
+    expect(badge.className).not.toContain("destructive");
+    expect(badge.className).not.toContain("success");
+    expect(screen.getByText("The server gave no clear answer, so it may or may not have been marked")).toBeInTheDocument();
+    expect(screen.queryByText("Failed")).not.toBeInTheDocument();
+    expect(screen.queryByText("Succeeded")).not.toBeInTheDocument();
+  });
+
+  it("is kept apart from AniList changes", async () => {
+    const { user } = await openMirrorRecords(mirrorRecords);
+    await screen.findByText("Season 1, episode 9:", { exact: false });
+    expect(screen.queryByText("Akira")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "AniList" }));
+
+    expect(await screen.findByText("Akira")).toBeInTheDocument();
+    expect(screen.queryByText("Frieren")).not.toBeInTheDocument();
+  });
+
+  it("sorts episodes by show and number", async () => {
+    const { user } = await openMirrorRecords(mirrorRecords);
+    await screen.findByText("Bleach");
+
+    await user.click(screen.getByRole("button", { name: "Show" }));
+
+    expect(shownEpisodes()).toEqual(["Season 1, unnumbered episode: Title 1", "Season 1, episode 9: Title 2", "Season 1, episode 10: Title 3"]);
+  });
+
+  it("says when there is no history yet", async () => {
+    await openMirrorRecords([]);
+
+    expect(await screen.findByText("Mirror has not marked any episodes yet.")).toBeInTheDocument();
+  });
+
+  it("says when it could not be loaded", async () => {
+    await openMirrorRecords({ status: 500 });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the Mirror history");
+  });
+});

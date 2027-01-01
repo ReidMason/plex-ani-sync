@@ -1,10 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 
-import { type MediaSourceStatus, type Me, plexInUse, removeMediaSource } from "@/api";
+import { type ListedMediaSource, type Me, plexInUse, removeMediaSource } from "@/api";
 import { JellyfinSignInAgain } from "@/components/JellyfinSignInAgain";
 import { LibraryPicker } from "@/components/LibraryPicker";
 import { MediaSourceHeading, kindNames } from "@/components/MediaSourceKind";
+import { MirrorSwitch } from "@/components/MirrorSwitch";
 import { ReSignInBanner } from "@/components/ReSignInBanner";
 import { refreshAll } from "@/refresh";
 import { Alert, Badge, Button, Card, CardContent, ConfirmDialog, DialogTrigger, EmptyState, PageHeader } from "@reidmason/ui";
@@ -17,7 +18,7 @@ function AddServerLink() {
   );
 }
 
-export function MediaSources({ me, sources }: { me: Me; sources: MediaSourceStatus[] }) {
+export function MediaSources({ me, sources }: { me: Me; sources: ListedMediaSource[] }) {
   const queryClient = useQueryClient();
   const remove = useMutation({
     mutationFn: removeMediaSource,
@@ -54,7 +55,7 @@ export function MediaSources({ me, sources }: { me: Me; sources: MediaSourceStat
   );
 }
 
-function ServerCard({ source, removing, onRemove }: { source: MediaSourceStatus; removing: boolean; onRemove: () => Promise<void> }) {
+function ServerCard({ source, removing, onRemove }: { source: ListedMediaSource; removing: boolean; onRemove: () => Promise<void> }) {
   return (
     <Card asChild>
       <li>
@@ -65,6 +66,7 @@ function ServerCard({ source, removing, onRemove }: { source: MediaSourceStatus;
           ) : (
             <LibraryPicker mediaSourceId={source.id} />
           )}
+          <MirrorSwitch source={source} />
           <div className="mt-auto flex items-center justify-between gap-3 border-t pt-4">
             {source.needsSignIn ? (
               <Badge variant="warning">Needs sign-in</Badge>
@@ -81,7 +83,7 @@ function ServerCard({ source, removing, onRemove }: { source: MediaSourceStatus;
   );
 }
 
-function RemoveServer({ source, disabled, onRemove }: { source: MediaSourceStatus; disabled: boolean; onRemove: () => Promise<void> }) {
+function RemoveServer({ source, disabled, onRemove }: { source: ListedMediaSource; disabled: boolean; onRemove: () => Promise<void> }) {
   return (
     <ConfirmDialog
       tone="destructive"

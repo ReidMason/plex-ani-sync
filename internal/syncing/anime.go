@@ -127,12 +127,30 @@ func (sy *syncer) userShows(ctx context.Context, userID int64) (mediaRead, error
 	if err != nil {
 		return mediaRead{}, err
 	}
-	shows, unavailable, err := sy.readSources(ctx, userID, groupSelections(rows))
+	reads, unavailable, err := sy.readSources(ctx, userID, groupSelections(rows), sy.readCached)
 	if err != nil {
 		return mediaRead{}, err
 	}
+	if len(reads) == 0 && len(unavailable) > 0 {
+		return mediaRead{}, unavailable[0].cause
+	}
+	shows := []show{}
+	var identities []string
+	for _, read := range reads {
+		for _, s := range countedShows(read) {
+			identities = append(identities, read.identity)
+			shows = append(shows, newShow(read.source, s))
+		}
+	}
 	if err := sy.resolveTVDBIDs(ctx, shows); err != nil {
 		return mediaRead{}, err
+	}
+	falsePlays, err := sy.falsePlays(ctx, userID)
+	if err != nil {
+		return mediaRead{}, err
+	}
+	for i, s := range shows {
+		falsePlays.Correct(identities[i], s.tvdbID, s.seasons)
 	}
 	shows = combineCopies(shows)
 	lookup, err := sy.attachMappings(ctx, shows)
@@ -143,64 +161,84 @@ func (sy *syncer) userShows(ctx context.Context, userID int64) (mediaRead, error
 	return mediaRead{shows: shows, lookup: lookup, unavailable: unavailable}, nil
 }
 
-func (sy *syncer) readSources(ctx context.Context, userID int64, selections []selection) ([]show, []unavailableSource, error) {
+func (sy *syncer) readSources(ctx context.Context, userID int64, selections []selection, read libraryReader) (readable []sourceRead, unavailable []unavailableSource, err error) {
 	reads := make([]sourceRead, len(selections))
 	g, gctx := errgroup.WithContext(ctx)
 	for i, sel := range selections {
 		g.Go(func() (err error) {
-			reads[i], err = sy.readSource(gctx, userID, sel)
+			reads[i], err = sy.readSource(gctx, userID, sel, read)
 			return err
 		})
 	}
 	if err := g.Wait(); err != nil {
 		return nil, nil, err
 	}
-	shows := []show{}
-	var unavailable []unavailableSource
-	for i, read := range reads {
-		source := selections[i].source
-		if read.unavailableCause != nil {
-			sy.logger.Warn("media source unavailable", "user_id", userID, "media_source_id", source.ID, "error", read.unavailableCause)
-			unavailable = append(unavailable, unavailableSource{source: source, cause: read.unavailableCause})
+	return sy.splitUnavailable(ctx, userID, reads)
+}
+
+func (sy *syncer) splitUnavailable(ctx context.Context, userID int64, reads []sourceRead) (readable []sourceRead, unavailable []unavailableSource, err error) {
+	for _, r := range reads {
+		if r.unavailableCause != nil {
+			sy.logger.Warn("media source unavailable", "user_id", userID, "media_source_id", r.source.ID, "error", r.unavailableCause)
+			unavailable = append(unavailable, unavailableSource{source: r.source, cause: r.unavailableCause})
 			continue
 		}
-		for _, ms := range read.shows {
-			shows = append(shows, newShow(source, ms))
-		}
+		readable = append(readable, r)
 	}
 	if err := sy.findExpiredSignIns(ctx, userID, unavailable); err != nil {
 		return nil, nil, err
 	}
-	if len(unavailable) > 0 && len(unavailable) == len(selections) {
-		return nil, nil, unavailable[0].cause
-	}
-	return shows, unavailable, nil
+	return readable, unavailable, nil
 }
 
 type sourceRead struct {
+	selection
 	shows            []media.Show
 	unavailableCause error
 }
 
-func (sy *syncer) readSource(ctx context.Context, userID int64, sel selection) (sourceRead, error) {
-	opened, err := sy.mediaSources.Open(ctx, userID, sel.source)
-	if lacksUsableSignIn(err) || isUnknownKind(err) {
-		return sourceRead{unavailableCause: err}, nil
+func (sy *syncer) readSource(ctx context.Context, userID int64, sel selection, read libraryReader) (sourceRead, error) {
+	opened, unavailableCause, err := sy.openSource(ctx, userID, sel.source)
+	if err != nil || unavailableCause != nil {
+		return sourceRead{selection: sel, unavailableCause: unavailableCause}, err
 	}
-	if err != nil {
-		return sourceRead{}, err
-	}
-	shows, err := sy.listShows(ctx, sel, opened)
+	started := time.Now()
+	shows, err := listShows(ctx, sel, opened, read)
 	// Adapters report a cancelled request as unreachable.
 	if ctx.Err() != nil {
 		return sourceRead{}, ctx.Err()
 	}
-	return sourceRead{shows: shows, unavailableCause: err}, nil
+	sy.logger.Info("media source read", "user_id", userID, "media_source_id", sel.source.ID, "shows", len(shows), "duration", time.Since(started).Round(time.Millisecond))
+	if err == nil && sel.identity == "" {
+		sel.identity = sy.identityIfKnown(ctx, userID, sel.source.ID, opened)
+	}
+	return sourceRead{selection: sel, shows: shows, unavailableCause: err}, nil
+}
+
+func (sy *syncer) identityIfKnown(ctx context.Context, userID, sourceID int64, opened mediasource.OpenSource) string {
+	identity, err := opened.Identity(ctx)
+	if err != nil {
+		sy.logger.Warn("media source could not be identified", "user_id", userID, "media_source_id", sourceID, "error", err)
+		return ""
+	}
+	return identity
+}
+
+func (sy *syncer) openSource(ctx context.Context, userID int64, source store.MediaSource) (opened mediasource.OpenSource, unavailableCause, err error) {
+	opened, err = sy.mediaSources.Open(ctx, userID, source)
+	if lacksUsableSignIn(err) || isUnknownKind(err) {
+		return nil, err, nil
+	}
+	return opened, nil, err
 }
 
 type selection struct {
 	source store.MediaSource
 	keys   []string
+	// identity is empty when it couldn't be read, which only a Mirror treats as Unavailable.
+	identity string
+	// sameAs has the other Media Sources with this identity in a Mirror pool.
+	sameAs []store.MediaSource
 }
 
 func groupSelections(rows []store.AnimeLibrary) []selection {
@@ -215,8 +253,20 @@ func groupSelections(rows []store.AnimeLibrary) []selection {
 	return out
 }
 
+type libraryReader func(ctx context.Context, sourceID int64, opened mediasource.OpenSource, key string) ([]media.Show, error)
+
+func (sy *syncer) readCached(ctx context.Context, sourceID int64, opened mediasource.OpenSource, key string) ([]media.Show, error) {
+	return sy.shows.get(ctx, sy.showsKey(sourceID, opened.SignInID(), key), func() ([]media.Show, error) {
+		return opened.Shows(ctx, key)
+	})
+}
+
+func readFresh(ctx context.Context, _ int64, opened mediasource.OpenSource, key string) ([]media.Show, error) {
+	return opened.Shows(ctx, key)
+}
+
 // Selected libraries that no longer exist on the server are skipped.
-func (sy *syncer) listShows(ctx context.Context, sel selection, opened mediasource.OpenSource) ([]media.Show, error) {
+func listShows(ctx context.Context, sel selection, opened mediasource.OpenSource, read libraryReader) ([]media.Show, error) {
 	existing, err := opened.Libraries(ctx)
 	if err != nil {
 		return nil, err
@@ -228,9 +278,7 @@ func (sy *syncer) listShows(ctx context.Context, sel selection, opened mediasour
 	g, gctx := errgroup.WithContext(ctx)
 	for i, key := range keys {
 		g.Go(func() (err error) {
-			perLibrary[i], err = sy.shows.get(gctx, showsKey(sel.source.ID, opened.SignInID(), key), func() ([]media.Show, error) {
-				return opened.Shows(gctx, key)
-			})
+			perLibrary[i], err = read(gctx, sel.source.ID, opened, key)
 			return err
 		})
 	}

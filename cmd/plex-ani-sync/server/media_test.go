@@ -13,10 +13,11 @@ import (
 )
 
 type mediaSource struct {
-	ID          int64  `json:"id"`
-	URL         string `json:"url"`
-	Kind        string `json:"kind"`
-	NeedsSignIn bool   `json:"needsSignIn"`
+	ID               int64  `json:"id"`
+	URL              string `json:"url"`
+	Kind             string `json:"kind"`
+	NeedsSignIn      bool   `json:"needsSignIn"`
+	IncludedInMirror bool   `json:"includedInMirror"`
 }
 
 type mediaError struct {
@@ -300,6 +301,7 @@ type library struct {
 	Key      string `json:"key"`
 	Title    string `json:"title"`
 	Selected bool   `json:"selected"`
+	Mirrored bool   `json:"mirrored"`
 	Missing  bool   `json:"missing"`
 }
 
@@ -335,8 +337,18 @@ func TestLibrariesListsOnlyShowLibrariesUnselectedByDefault(t *testing.T) {
 
 func (b *browser) selectAnimeLibraries(id int64, keys []string) int {
 	b.t.Helper()
+	return b.chooseLibraries(id, "anime-libraries", keys)
+}
+
+func (b *browser) selectMirrorLibraries(id int64, keys []string) int {
+	b.t.Helper()
+	return b.chooseLibraries(id, "mirror-libraries", keys)
+}
+
+func (b *browser) chooseLibraries(id int64, choice string, keys []string) int {
+	b.t.Helper()
 	payload, _ := json.Marshal(map[string][]string{"keys": keys})
-	req, _ := http.NewRequest(http.MethodPut, b.app.URL+"/api/media-sources/"+strconv.FormatInt(id, 10)+"/anime-libraries", bytes.NewReader(payload))
+	req, _ := http.NewRequest(http.MethodPut, b.app.URL+"/api/media-sources/"+strconv.FormatInt(id, 10)+"/"+choice, bytes.NewReader(payload))
 	req.Header.Set("Content-Type", "application/json")
 	for _, c := range b.cookies {
 		req.AddCookie(c)
@@ -579,7 +591,7 @@ func TestAnimeSkipsSelectedLibrariesRemovedFromPlex(t *testing.T) {
 	}
 }
 
-func TestAnimeEndpointsRequireSession(t *testing.T) {
+func TestAnimeAndMediaSourceChoiceEndpointsRequireSession(t *testing.T) {
 	t.Parallel()
 	p := startApp(t)
 	b := p.browser()
@@ -587,6 +599,8 @@ func TestAnimeEndpointsRequireSession(t *testing.T) {
 		{http.MethodGet, "/api/anime"},
 		{http.MethodGet, "/api/media-sources/1/libraries"},
 		{http.MethodPut, "/api/media-sources/1/anime-libraries"},
+		{http.MethodPut, "/api/media-sources/1/mirror-libraries"},
+		{http.MethodPut, "/api/media-sources/1/mirror"},
 	} {
 		resp := b.do(c.method, p.URL+c.path)
 		resp.Body.Close()

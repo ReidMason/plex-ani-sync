@@ -25,19 +25,20 @@ import (
 	"github.com/ReidMason/plex-ani-sync/internal/media"
 )
 
-type jellyfinRecording struct {
+type recording struct {
 	Request struct {
-		Method string            `json:"method"`
-		Path   string            `json:"path"`
-		Query  map[string]string `json:"query"`
-		Body   json.RawMessage   `json:"body"`
+		Method  string            `json:"method"`
+		Path    string            `json:"path"`
+		Query   map[string]string `json:"query"`
+		Headers map[string]string `json:"headers"`
+		Body    json.RawMessage   `json:"body"`
 	} `json:"request"`
 	Status      int             `json:"status"`
 	ContentType string          `json:"contentType"`
 	Body        json.RawMessage `json:"body"`
 }
 
-func (r jellyfinRecording) uri() string {
+func (r recording) uri() string {
 	query := url.Values{}
 	for name, value := range r.Request.Query {
 		query.Set(name, value)
@@ -45,13 +46,18 @@ func (r jellyfinRecording) uri() string {
 	return (&url.URL{Path: r.Request.Path, RawQuery: query.Encode()}).RequestURI()
 }
 
-func jellyfinRecordingOf(t *testing.T, name string) jellyfinRecording {
+func jellyfinRecordingOf(t *testing.T, name string) recording {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("testdata", "jellyfin", name+".json"))
+	return recordingOf(t, "jellyfin", name)
+}
+
+func recordingOf(t *testing.T, server, name string) recording {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("testdata", server, name+".json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var r jellyfinRecording
+	var r recording
 	if err := json.Unmarshal(raw, &r); err != nil {
 		t.Fatal(err)
 	}
@@ -520,5 +526,29 @@ func TestTheFakeJellyfinAnswersLikeTheRecordings(t *testing.T) {
 				code, secret = started["Code"].(string), started["Secret"].(string)
 			}
 		}
+	}
+}
+
+func TestAJellyfinServerIsKnownByItsRecordedID(t *testing.T) {
+	t.Parallel()
+	recorded, _ := replayJellyfin(t, "public_info")
+	for name, c := range map[string]struct {
+		url, id string
+		want    error
+	}{
+		"recorded": {recorded, "00000000000000000000000000000001", nil},
+		"left out": {jellyfinAnswering(t, 200, `{"ProductName":"Jellyfin Server","Version":"12.4.0"}`), "", jellyfin.ErrNotJellyfin},
+		"garbled":  {jellyfinAnswering(t, 200, "<html>"), "", jellyfin.ErrNotJellyfin},
+		"starting": {jellyfinAnswering(t, 503, ""), "", media.ErrUnreachable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			id, err := httpadapter.NewJellyfinServer("1.2.3").ServerID(context.Background(), c.url)
+
+			if id != c.id || !errors.Is(err, c.want) {
+				t.Errorf("got %q, %v, want %q, %v", id, err, c.id, c.want)
+			}
+		})
 	}
 }
