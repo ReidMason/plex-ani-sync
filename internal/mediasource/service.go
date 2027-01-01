@@ -109,13 +109,16 @@ func (s *Service) List(ctx context.Context, userID int64) ([]MediaSource, error)
 	return out, nil
 }
 
-// SetMirrorDirection reports false when the Media Source is not the user's. It keeps the mirrored Libraries, but forgets what Mirror last saw on one that can't be
-// copied from, as an unwatch there isn't meant for the others.
+// SetMirrorDirection reports false when the Media Source is not the user's. It keeps the mirrored Libraries, but forgets what Mirror last saw on one that is off,
+// and the unwatches made on one that can't be copied from, as those aren't meant for the others.
 func (s *Service) SetMirrorDirection(ctx context.Context, userID, sourceID int64, direction store.MirrorDirection) (updated bool, err error) {
 	err = s.db.InTx(ctx, func(tx store.Store) error {
 		updated, err = tx.SetMirrorDirection(ctx, sourceID, userID, direction)
 		if err != nil || !updated || direction.CanCopyFrom() {
 			return err
+		}
+		if direction.CanCopyTo() {
+			return tx.StopCopyingFrom(ctx, sourceID)
 		}
 		return tx.ForgetMirrorItemsOf(ctx, sourceID)
 	})

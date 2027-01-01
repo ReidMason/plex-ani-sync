@@ -221,8 +221,10 @@ type MirrorItemState struct {
 	ReadAt  time.Time
 	// UnwatchedSince is when it was last seen Watched, if the User has unwatched it since and that is waiting to be mirrored.
 	UnwatchedSince *time.Time
-	// WaitingEpisodes is JSON with the Episodes it holds, while an unwatch is waiting.
+	// WaitingEpisodes is JSON with the Episodes it holds, while an unwatch is waiting or outstanding.
 	WaitingEpisodes []byte
+	// OutstandingSince is when an Episode unwatched elsewhere was last seen Watched there, if this item still shows an earlier play of it.
+	OutstandingSince *time.Time
 }
 
 // RestorePlan is sealed, as it can hold private notes.
@@ -477,6 +479,8 @@ type Store interface {
 	// from now keeps no unwatches, whatever it allowed when it was read.
 	SaveMirrorItems(ctx context.Context, owner MirrorItemOwner, mediaSourceIDs []int64, items []MirrorItemState) error
 	ForgetMirrorItems(ctx context.Context, items []MirrorItemKey) error
+	// StopCopyingFrom gives its items a new starting point for unwatches there, and keeps those made elsewhere that are outstanding on them.
+	StopCopyingFrom(ctx context.Context, mediaSourceID int64) error
 	ForgetMirrorItemsOf(ctx context.Context, mediaSourceID int64) error
 	InsertMirrorRecord(ctx context.Context, r MirrorRecord) (id int64, err error)
 	FinishMirrorRecord(ctx context.Context, id int64, result MirrorResult) error

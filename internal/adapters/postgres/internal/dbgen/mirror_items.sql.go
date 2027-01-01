@@ -40,7 +40,7 @@ func (q *Queries) DeleteMirrorItemsOfMediaSource(ctx context.Context, mediaSourc
 }
 
 const listMirrorItems = `-- name: ListMirrorItems :many
-SELECT mi.media_source_id, mi.library_key, mi.item_id, mi.server_identity, mi.account_id, mi.watched, mi.copied_from, mi.added_at, mi.read_at, mi.unwatched_since, mi.waiting_episodes
+SELECT mi.media_source_id, mi.library_key, mi.item_id, mi.server_identity, mi.account_id, mi.watched, mi.copied_from, mi.added_at, mi.read_at, mi.unwatched_since, mi.waiting_episodes, mi.outstanding_since
 FROM mirror_items mi
 JOIN media_sources ms ON ms.id = mi.media_source_id
 WHERE ms.user_id = $1
@@ -67,6 +67,7 @@ func (q *Queries) ListMirrorItems(ctx context.Context, userID int64) ([]MirrorIt
 			&i.ReadAt,
 			&i.UnwatchedSince,
 			&i.WaitingEpisodes,
+			&i.OutstandingSince,
 		); err != nil {
 			return nil, err
 		}
@@ -114,35 +115,48 @@ func (q *Queries) LockSourcesInMirror(ctx context.Context, mediaSourceIds []int6
 	return items, nil
 }
 
+const stopCopyingFromMediaSource = `-- name: StopCopyingFromMediaSource :exec
+UPDATE mirror_items
+SET copied_from = false, unwatched_since = NULL, waiting_episodes = CASE WHEN outstanding_since IS NOT NULL THEN waiting_episodes END
+WHERE media_source_id = $1
+`
+
+func (q *Queries) StopCopyingFromMediaSource(ctx context.Context, mediaSourceID int64) error {
+	_, err := q.db.Exec(ctx, stopCopyingFromMediaSource, mediaSourceID)
+	return err
+}
+
 const upsertMirrorItems = `-- name: UpsertMirrorItems :exec
-INSERT INTO mirror_items (media_source_id, library_key, item_id, server_identity, account_id, watched, copied_from, added_at, read_at, unwatched_since, waiting_episodes)
+INSERT INTO mirror_items (media_source_id, library_key, item_id, server_identity, account_id, watched, copied_from, added_at, read_at, unwatched_since, waiting_episodes, outstanding_since)
 SELECT ml.media_source_id, ml.library_key, items.item_id, $1, $2, items.watched, items.copied_from AND can_copy_from, items.added_at, items.read_at,
-    CASE WHEN can_copy_from THEN items.unwatched_since END, CASE WHEN can_copy_from THEN items.waiting_episodes END
+    CASE WHEN can_copy_from THEN items.unwatched_since END, CASE WHEN can_copy_from OR items.outstanding_since IS NOT NULL THEN items.waiting_episodes END, items.outstanding_since
 FROM (
     SELECT unnest($3::text[]) AS library_key, unnest($4::text[]) AS item_id, unnest($5::boolean[]) AS watched, unnest($6::boolean[]) AS copied_from,
         unnest($7::timestamptz[]) AS added_at, unnest($8::timestamptz[]) AS read_at,
-        unnest($9::timestamptz[]) AS unwatched_since, unnest($10::jsonb[]) AS waiting_episodes
+        unnest($9::timestamptz[]) AS unwatched_since, unnest($10::jsonb[]) AS waiting_episodes,
+        unnest($11::timestamptz[]) AS outstanding_since
 ) items
-JOIN mirror_libraries ml ON ml.library_key = items.library_key AND ml.media_source_id = ANY($11::bigint[])
+JOIN mirror_libraries ml ON ml.library_key = items.library_key AND ml.media_source_id = ANY($12::bigint[])
 JOIN media_sources ms ON ms.id = ml.media_source_id
 CROSS JOIN LATERAL (SELECT ms.mirror_direction IN ('both_ways', 'copy_from') AS can_copy_from) direction
 ON CONFLICT (media_source_id, library_key, item_id) DO UPDATE
 SET server_identity = EXCLUDED.server_identity, account_id = EXCLUDED.account_id, watched = EXCLUDED.watched, copied_from = EXCLUDED.copied_from, added_at = EXCLUDED.added_at, read_at = EXCLUDED.read_at,
-    unwatched_since = EXCLUDED.unwatched_since, waiting_episodes = EXCLUDED.waiting_episodes
+    unwatched_since = EXCLUDED.unwatched_since, waiting_episodes = EXCLUDED.waiting_episodes, outstanding_since = EXCLUDED.outstanding_since
 `
 
 type UpsertMirrorItemsParams struct {
-	ServerIdentity  string
-	AccountID       string
-	LibraryKeys     []string
-	ItemIds         []string
-	Watched         []bool
-	CopiedFrom      []bool
-	AddedAt         []pgtype.Timestamptz
-	ReadAt          []pgtype.Timestamptz
-	UnwatchedSince  []pgtype.Timestamptz
-	WaitingEpisodes [][]byte
-	MediaSourceIds  []int64
+	ServerIdentity   string
+	AccountID        string
+	LibraryKeys      []string
+	ItemIds          []string
+	Watched          []bool
+	CopiedFrom       []bool
+	AddedAt          []pgtype.Timestamptz
+	ReadAt           []pgtype.Timestamptz
+	UnwatchedSince   []pgtype.Timestamptz
+	WaitingEpisodes  [][]byte
+	OutstandingSince []pgtype.Timestamptz
+	MediaSourceIds   []int64
 }
 
 func (q *Queries) UpsertMirrorItems(ctx context.Context, arg UpsertMirrorItemsParams) error {
@@ -157,6 +171,7 @@ func (q *Queries) UpsertMirrorItems(ctx context.Context, arg UpsertMirrorItemsPa
 		arg.ReadAt,
 		arg.UnwatchedSince,
 		arg.WaitingEpisodes,
+		arg.OutstandingSince,
 		arg.MediaSourceIds,
 	)
 	return err

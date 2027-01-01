@@ -47,6 +47,8 @@ type Plan struct {
 	Skipped []Skipped     `json:"skipped"`
 	// Unwatches has each item the User unwatched, where they did so.
 	Unwatches []Unwatch `json:"-"`
+	// Outstanding has each item that still shows a play the User unwatched elsewhere.
+	Outstanding []OutstandingItem `json:"-"`
 	// Report isn't kept with the Plan.
 	Report Report `json:"-"`
 }
@@ -128,6 +130,7 @@ func NewPlan(pool []Source, restored ...RestoredPlay) Plan {
 		for _, s := range source.Shows {
 			if s.TVDBID <= 0 {
 				plan.Unwatches = append(plan.Unwatches, unwatchesWithoutTVDBID(pool, i, s)...)
+				plan.Outstanding = append(plan.Outstanding, outstandingWithoutTVDBID(source, s.without(source.Unwatched))...)
 				if hasOtherToChange(pool, i) && s.hasWatched() {
 					plan.Skipped = append(plan.Skipped, Skipped{Title: s.Title, MediaSource: source.MediaSource, Reason: s.NoTVDBIDReason, Episodes: []EpisodeRef{}})
 					plan.Report.SkippedShows = append(plan.Report.SkippedShows, SkippedShow{Title: s.Title, MediaSourceID: source.MediaSource.ID, Reason: s.NoTVDBIDReason})
@@ -149,6 +152,7 @@ func NewPlan(pool []Source, restored ...RestoredPlay) Plan {
 		}
 		plan.Skipped = append(plan.Skipped, skipped...)
 		plan.Unwatches = append(plan.Unwatches, s.unwatches...)
+		plan.Outstanding = append(plan.Outstanding, s.outstandingItems(pool)...)
 		plan.Report.add(s.report)
 	}
 	slices.SortFunc(plan.Shows, func(a, b ShowChanges) int {
@@ -300,7 +304,12 @@ func (p *pooledShow) compare(pool []Source) ([]SourceChanges, []Skipped) {
 	p.reportNumbering(pool)
 	played := p.leaveOutPlaysOn(pool)
 	p.sharingFile = groupByFile(p.items, pool)
+	p.startUnwatching()
+	p.leaveOutOutstanding(pool)
+	played = append(played, p.stopCounting()...)
 	p.settleUnwatches(pool)
+	played = append(played, p.stopCounting()...)
+	p.proposeOutstanding(pool)
 	outdated := slices.DeleteFunc(slices.Clone(p.items), func(i *item) bool { return pool[i.source].Unavailable || p.held[i] || p.isUpToDate(i) })
 	// An Episode about to be marked can link servers that share no provider with each other.
 	for {

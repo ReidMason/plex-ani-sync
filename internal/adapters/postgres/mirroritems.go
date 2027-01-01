@@ -24,7 +24,7 @@ func (s *Store) ListMirrorItems(ctx context.Context, userID int64) ([]store.Mirr
 	for i, r := range rows {
 		out[i] = store.MirrorItem{MediaSourceID: r.MediaSourceID, MirrorItemOwner: store.MirrorItemOwner{ServerIdentity: r.ServerIdentity, AccountID: r.AccountID}, MirrorItemState: store.MirrorItemState{
 			LibraryKey: r.LibraryKey, ItemID: r.ItemID, Watched: r.Watched, CopiedFrom: r.CopiedFrom, AddedAt: timePtr(r.AddedAt), ReadAt: r.ReadAt.Time,
-			UnwatchedSince: timePtr(r.UnwatchedSince), WaitingEpisodes: r.WaitingEpisodes,
+			UnwatchedSince: timePtr(r.UnwatchedSince), WaitingEpisodes: r.WaitingEpisodes, OutstandingSince: timePtr(r.OutstandingSince),
 		}}
 	}
 	return out, nil
@@ -49,6 +49,7 @@ func (s *Store) SaveMirrorItems(ctx context.Context, owner store.MirrorItemOwner
 		params.ReadAt = append(params.ReadAt, ts(i.ReadAt))
 		params.UnwatchedSince = append(params.UnwatchedSince, tsOrNull(i.UnwatchedSince))
 		params.WaitingEpisodes = append(params.WaitingEpisodes, i.WaitingEpisodes)
+		params.OutstandingSince = append(params.OutstandingSince, tsOrNull(i.OutstandingSince))
 	}
 	return s.q.UpsertMirrorItems(ctx, params)
 }
@@ -64,6 +65,10 @@ func (s *Store) ForgetMirrorItems(ctx context.Context, items []store.MirrorItemK
 		params.ItemIds = append(params.ItemIds, i.ItemID)
 	}
 	return s.q.DeleteMirrorItems(ctx, params)
+}
+
+func (s *Store) StopCopyingFrom(ctx context.Context, mediaSourceID int64) error {
+	return s.q.StopCopyingFromMediaSource(ctx, mediaSourceID)
 }
 
 func (s *Store) ForgetMirrorItemsOf(ctx context.Context, mediaSourceID int64) error {
