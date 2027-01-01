@@ -97,6 +97,54 @@ describe("Backups page", () => {
     expect(within(expired).getByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/media-sources");
   });
 
+  it("says when the last backup of a server was tried", async () => {
+    const failedAt = new Date(Date.now() - 2 * 3_600_000).toISOString();
+    await openBackups({
+      "GET /api/backups/status": { run: null, unavailableMediaSources: [{ ...plex, reason: "It could not be reached", failedAt }], failedTrackers: [] },
+    });
+
+    expect(await screen.findByText(/It could not be reached/)).toHaveTextContent("The last backup, tried 2 hours ago, was not made. It could not be reached.");
+  });
+
+  it("switches daily backups off and on", async () => {
+    let enabled = true;
+    const { api, user } = await openBackups({
+      "GET /api/backups/daily": () => ({ enabled, timezone: "Europe/London" }),
+      "PUT /api/backups/daily": async (request: Request) => {
+        ({ enabled } = await request.clone().json());
+        return null;
+      },
+    });
+    const toggle = await screen.findByRole("switch", { name: "Make daily backups" });
+    expect(toggle).toBeChecked();
+    expect(screen.getByText(/after midnight \(Europe\/London\)/)).toBeVisible();
+
+    await user.click(toggle);
+    await waitFor(() => expect(toggle).not.toBeChecked());
+    await user.click(toggle);
+    await waitFor(() => expect(toggle).toBeChecked());
+
+    const sent = await Promise.all(api.requestsTo("PUT", "/api/backups/daily").map((r) => r.json()));
+    expect(sent).toEqual([{ enabled: false }, { enabled: true }]);
+  });
+
+  it("shows the switch as it was when saving fails", async () => {
+    const { user } = await openBackups({ "PUT /api/backups/daily": { status: 500 } });
+    const toggle = await screen.findByRole("switch", { name: "Make daily backups" });
+
+    await user.click(toggle);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Saving failed");
+    await waitFor(() => expect(toggle).toBeChecked());
+  });
+
+  it("says when it can't tell whether daily backups are on", async () => {
+    await openBackups({ "GET /api/backups/daily": { status: 500 } });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not check whether daily backups are on");
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+  });
+
   it("explains when a sync is running", async () => {
     const { user } = await openBackups({ "POST /api/backups": { status: 409, body: { error: "sync_in_progress" } } });
 

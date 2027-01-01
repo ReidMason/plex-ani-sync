@@ -116,8 +116,7 @@ func (sy *syncer) backUpBeforeRestore(ctx context.Context, userID int64, plan st
 	planned := plan.MediaSource.Target
 	target, err := sy.readRestoreTarget(ctx, userID, backup.Origin{Kind: planned.Kind, Address: planned.URL, Identity: plan.TargetIdentity})
 	if err != nil {
-		sy.rememberFailedBackup(planned.ID, err)
-		return restoreTarget{}, Backup{}, err
+		return restoreTarget{}, Backup{}, errors.Join(err, sy.recordFailedBackup(ctx, planned.ID, err))
 	}
 	if target.current.Origin.AccountID != plan.TargetAccountID {
 		return restoreTarget{}, Backup{}, ErrRestoreAccountChanged
@@ -128,24 +127,23 @@ func (sy *syncer) backUpBeforeRestore(ctx context.Context, userID int64, plan st
 	}
 	if unavailableCause != nil {
 		err := sy.restoreTargetUnavailable(ctx, userID, []unavailableSource{{source: target.source, cause: unavailableCause}})
-		sy.rememberFailedBackup(target.source.ID, err)
-		return restoreTarget{}, Backup{}, err
+		return restoreTarget{}, Backup{}, errors.Join(err, sy.recordFailedBackup(ctx, target.source.ID, err))
 	}
-	sy.failedBackups.clear(target.source.ID)
-	return target, *saved, nil
+	return target, *saved, sy.db.RecordMediaSourceBackedUp(ctx, target.source.ID, saved.MadeAt)
 }
 
-// rememberFailedBackup is for a User who left the page before the Restore stopped.
-func (sy *syncer) rememberFailedBackup(sourceID int64, err error) {
+// recordFailedBackup is for a User who left the page before the Restore stopped.
+func (sy *syncer) recordFailedBackup(ctx context.Context, sourceID int64, err error) error {
 	var unavailable RestoreTargetUnavailableError
 	if !errors.As(err, &unavailable) {
-		return
+		return nil
 	}
 	for _, failed := range unavailable.Unavailable {
 		if failed.ID == sourceID {
-			sy.failedBackups.set(sourceID, failed)
+			return sy.db.RecordMediaSourceBackupFailed(ctx, sourceID, string(failed.failure), sy.now())
 		}
 	}
+	return nil
 }
 
 // recheckAdditions settles the items that the Backup made just before shows are played or can't be trusted to be the same, and returns the rest.

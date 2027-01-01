@@ -333,3 +333,23 @@ func TestAFailedScheduledRunKeepsTheLastGoodPlanAndWhenItWasComputed(t *testing.
 		t.Errorf("good %+v failed %+v", good, failed)
 	}
 }
+
+func TestARetryThatRunsPastMidnightDoesNotCountForTheNextDay(t *testing.T) {
+	t.Parallel()
+	p, b := scheduleSetup(t)
+	b.setSchedule(true, "dry_run")
+	p.anilist.FailWith(http.StatusInternalServerError)
+	p.advance(24 * time.Hour)
+	b.awaitPlan(func(s storedSyncPlan) bool { return s.Outcome == "failed" })
+	p.anilist.FailWith(0)
+	arrived, release := p.anilist.HoldUserLists()
+	stop := make(chan struct{})
+	go p.clock.RunUntil(stop)
+	p.clock.Advance(23*time.Hour - time.Minute)
+	<-arrived
+	close(stop)
+	p.clock.Advance(90 * time.Minute)
+	release()
+
+	p.await("the next day's run", func() bool { return len(arrived) == 1 })
+}

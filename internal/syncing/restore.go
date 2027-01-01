@@ -262,10 +262,11 @@ func whyNotRestorable(unavailable []unavailableSource) []failedBackupJSON {
 	described := toUnavailableJSON(unavailable)
 	out := make([]failedBackupJSON, len(unavailable))
 	for i, u := range unavailable {
-		out[i] = failedBackupJSON{unavailableJSON: described[i], Reason: whyNotBackedUp(u)}
-		if errors.Is(u.cause, errNothingToBackUp) {
-			out[i].Reason = "It has no episodes, so its libraries may be missing"
+		failure := sourceFailure(u)
+		if failure == failedEmpty {
+			failure = failedLibrariesMissing
 		}
+		out[i] = failedBackupJSON{unavailableJSON: described[i], Reason: failure.reason(), failure: failure}
 	}
 	return out
 }

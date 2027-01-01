@@ -11,6 +11,34 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const getEnabledScheduledSync = `-- name: GetEnabledScheduledSync :one
+SELECT s.user_id, t.username, s.mode, s.enabled_at, s.last_succeeded_at
+FROM scheduled_syncs s
+JOIN trackers t ON t.user_id = s.user_id AND t.kind = 'anilist'
+WHERE s.enabled AND s.user_id = $1
+`
+
+type GetEnabledScheduledSyncRow struct {
+	UserID          int64
+	Username        string
+	Mode            string
+	EnabledAt       pgtype.Timestamptz
+	LastSucceededAt pgtype.Timestamptz
+}
+
+func (q *Queries) GetEnabledScheduledSync(ctx context.Context, userID int64) (GetEnabledScheduledSyncRow, error) {
+	row := q.db.QueryRow(ctx, getEnabledScheduledSync, userID)
+	var i GetEnabledScheduledSyncRow
+	err := row.Scan(
+		&i.UserID,
+		&i.Username,
+		&i.Mode,
+		&i.EnabledAt,
+		&i.LastSucceededAt,
+	)
+	return i, err
+}
+
 const getScheduledSync = `-- name: GetScheduledSync :one
 SELECT enabled, mode FROM scheduled_syncs WHERE user_id = $1
 `
@@ -27,41 +55,25 @@ func (q *Queries) GetScheduledSync(ctx context.Context, userID int64) (GetSchedu
 	return i, err
 }
 
-const listEnabledScheduledSyncs = `-- name: ListEnabledScheduledSyncs :many
-SELECT s.user_id, t.username, s.mode, s.enabled_at, s.last_succeeded_at
-FROM scheduled_syncs s
-JOIN trackers t ON t.user_id = s.user_id AND t.kind = 'anilist'
-WHERE s.enabled
-ORDER BY s.user_id
+const listUsersWithDailyWork = `-- name: ListUsersWithDailyWork :many
+SELECT u.id FROM users u
+WHERE u.daily_backups OR EXISTS (SELECT 1 FROM scheduled_syncs s WHERE s.user_id = u.id AND s.enabled)
+ORDER BY u.id
 `
 
-type ListEnabledScheduledSyncsRow struct {
-	UserID          int64
-	Username        string
-	Mode            string
-	EnabledAt       pgtype.Timestamptz
-	LastSucceededAt pgtype.Timestamptz
-}
-
-func (q *Queries) ListEnabledScheduledSyncs(ctx context.Context) ([]ListEnabledScheduledSyncsRow, error) {
-	rows, err := q.db.Query(ctx, listEnabledScheduledSyncs)
+func (q *Queries) ListUsersWithDailyWork(ctx context.Context) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listUsersWithDailyWork)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListEnabledScheduledSyncsRow
+	var items []int64
 	for rows.Next() {
-		var i ListEnabledScheduledSyncsRow
-		if err := rows.Scan(
-			&i.UserID,
-			&i.Username,
-			&i.Mode,
-			&i.EnabledAt,
-			&i.LastSucceededAt,
-		); err != nil {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
 			return nil, err
 		}
-		items = append(items, i)
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

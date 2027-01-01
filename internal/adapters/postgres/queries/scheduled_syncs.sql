@@ -13,12 +13,16 @@ ON CONFLICT (user_id) DO UPDATE SET
         ELSE EXCLUDED.enabled_at
     END;
 
--- name: ListEnabledScheduledSyncs :many
+-- name: ListUsersWithDailyWork :many
+SELECT u.id FROM users u
+WHERE u.daily_backups OR EXISTS (SELECT 1 FROM scheduled_syncs s WHERE s.user_id = u.id AND s.enabled)
+ORDER BY u.id;
+
+-- name: GetEnabledScheduledSync :one
 SELECT s.user_id, t.username, s.mode, s.enabled_at, s.last_succeeded_at
 FROM scheduled_syncs s
 JOIN trackers t ON t.user_id = s.user_id AND t.kind = 'anilist'
-WHERE s.enabled
-ORDER BY s.user_id;
+WHERE s.enabled AND s.user_id = $1;
 
 -- name: MarkScheduledSyncSucceeded :exec
 UPDATE scheduled_syncs SET last_succeeded_at = $2 WHERE user_id = $1;

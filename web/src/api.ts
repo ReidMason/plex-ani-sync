@@ -670,12 +670,13 @@ export interface Backup {
 
 interface FailedBackup extends MediaSourceStatus {
   reason: string;
+  failedAt?: string;
 }
 
 interface BackupStatus {
   run: { startedAt: string; mediaSourceId?: number; tracker?: string } | null;
   unavailableMediaSources: FailedBackup[];
-  failedTrackers: { kind: string; username: string; reason: string }[];
+  failedTrackers: { kind: string; username: string; reason: string; failedAt?: string }[];
 }
 
 export function useBackups() {
@@ -692,6 +693,22 @@ export function useBackupStatus() {
     queryFn: (): Promise<BackupStatus> => requestJSON("/api/backups/status", { failure: "Could not check whether a backup is running" }),
     refetchInterval: ({ state }) => (state.data?.run ? runPollMs : false),
   });
+}
+
+interface DailyBackups {
+  enabled: boolean;
+  timezone: string;
+}
+
+export function useDailyBackups() {
+  return useQuery({
+    queryKey: ["daily-backups"],
+    queryFn: (): Promise<DailyBackups> => requestJSON("/api/backups/daily", { failure: "Could not check whether daily backups are on" }),
+  });
+}
+
+export async function setDailyBackups(enabled: boolean): Promise<void> {
+  await request("/api/backups/daily", { method: "PUT", body: { enabled }, failure: "Saving failed" });
 }
 
 const backupErrors: Record<string, string> = {

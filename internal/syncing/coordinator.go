@@ -114,12 +114,31 @@ func (c *runCoordinator) exclusive(userID int64, reported reportedRun) (release 
 	if _, busy := c.active[userID]; busy {
 		return nil, false
 	}
-	c.active[userID] = &activeRun{exclusive: true, reported: reported}
+	run := &activeRun{exclusive: true, reported: reported, done: make(chan struct{})}
+	c.active[userID] = run
 	return func() {
 		c.mu.Lock()
 		delete(c.active, userID)
 		c.mu.Unlock()
+		close(run.done)
 	}, true
+}
+
+// awaitIdle waits until the User has no active run, or returns ctx's error.
+func (c *runCoordinator) awaitIdle(ctx context.Context, userID int64) error {
+	for {
+		c.mu.Lock()
+		run, busy := c.active[userID]
+		c.mu.Unlock()
+		if !busy {
+			return ctx.Err()
+		}
+		select {
+		case <-run.done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 }
 
 func (c *runCoordinator) reported(userID int64) reportedRun {
