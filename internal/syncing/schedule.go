@@ -179,6 +179,7 @@ func (sc *schedule) dueSync(ctx context.Context, userID int64) (row store.Enable
 }
 
 func (sc *schedule) runScheduled(ctx context.Context, userID int64, username string, mode syncMode) {
+	startedAt := sc.now()
 	var applied appliedRun
 	log := sc.logger.With("user_id", userID, "mode", mode)
 	plan, ok, err := sc.coordinator.tryCompute(userID, func() (SyncPlan, error) {
@@ -218,7 +219,7 @@ func (sc *schedule) runScheduled(ctx context.Context, userID int64, username str
 	if applied.retry {
 		return
 	}
-	if err := sc.db.MarkScheduleSucceeded(ctx, userID, at); err != nil {
+	if err := sc.db.MarkScheduleSucceeded(ctx, userID, startedAt); err != nil {
 		sc.logger.Error("mark scheduled sync succeeded", "error", err)
 	}
 }
