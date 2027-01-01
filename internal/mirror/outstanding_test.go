@@ -351,3 +351,56 @@ func TestAnOutstandingUnwatchLeavesTheOtherEpisodeOfItsFileAlone(t *testing.T) {
 	assertOutstanding(t, following, "b5")
 	assertUnwatches(t, changeable, wantedUnwatches{unwatched: []string{"b5"}})
 }
+
+func TestAnOutstandingUnwatchEndsOnceAnotherEpisodeOfItsFileIsPlayed(t *testing.T) {
+	t.Parallel()
+	seen := seenWatched()
+	done := mirror.NewPlan(numbered(on(items(seen, "a5"), apart("a", unwatched, unwatched)...), copyFrom.remembering(on(items(seen, "b5"), apart("b", watched, unwatched)...))))
+	assertOutstanding(t, done, "b5")
+	for name, sixth := range map[string]media.Season{
+		"later":          lastPlayed(after, episode("a6", "1x6 tvdb=6", watched, fileF)),
+		"without a date": episode("a6", "1x6 tvdb=6", watched, fileF),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			plan := mirror.NewPlan(numbered(
+				on(items(seenUnplayed(), "a5", "a6"), episode("a5", "1x5 tvdb=5", unwatched, fileF), sixth), bothWays.remembering(on(afterwards(done, "b5"), apart("b", watched, unwatched)...)),
+			))
+
+			if got := markedAs(plan, mirror.MarkAsUnwatched); len(got) > 0 {
+				t.Errorf("to unwatch %q, want none", got)
+			}
+			assertOutstanding(t, plan)
+		})
+	}
+}
+
+func TestAnOutstandingUnwatchIsNotCarriedOutWhileItsItemMayBeOfOtherEpisodes(t *testing.T) {
+	t.Parallel()
+	const linked = "0x2 tvdb=1 tmdb=2"
+	down := mirror.WaitingOn(mirror.MediaSource{}, items(seenUnplayed(), "x"))
+	for name, c := range map[string]struct {
+		servers []mirror.Source
+		skipped string
+	}{
+		"as it is matched with another one": {
+			servers: numbered(
+				bothWays.remembering(on(outstandingOn(t, "b", linked), episode("b", linked, watched))),
+				on(nil, episode("c", "0x3 tmdb=2 imdb=tt3", unwatched)), on(nil, episode("d", "0x4 tvdb=9 imdb=tt3", unwatched)),
+			),
+			skipped: "1: 0x2|" + disagreeing,
+		},
+		"as the only server that could tell is down": {
+			servers: numbered(bothWays.remembering(inWholeFiles(on(outstandingOn(t, "b", firstEpisode), episode("b", firstEpisode, watched, fileF)))), on(nil, episode("c", firstEpisode, unwatched)), down),
+			skipped: "1: 1x1|" + mayHoldOther,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			plan := mirror.NewPlan(c.servers)
+
+			assertUnwatches(t, plan, wantedUnwatches{skipped: []string{c.skipped}})
+			assertOutstanding(t, plan, "b")
+		})
+	}
+}
