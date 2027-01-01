@@ -528,6 +528,19 @@ func (s *Store) ListBackups(ctx context.Context, userID int64) ([]store.Backup, 
 	return out, nil
 }
 
+func (s *Store) BackupContents(ctx context.Context, id, userID int64) ([]byte, error) {
+	return found(s.q.GetBackupContents(ctx, dbgen.GetBackupContentsParams{ID: id, UserID: userID}))
+}
+
+func (s *Store) SaveRestorePlan(ctx context.Context, userID int64, p store.RestorePlan) error {
+	return s.q.UpsertRestorePlan(ctx, dbgen.UpsertRestorePlanParams{UserID: userID, PlanEncrypted: p.PlanEncrypted, MadeAt: ts(p.MadeAt)})
+}
+
+func (s *Store) RestorePlan(ctx context.Context, userID int64) (store.RestorePlan, error) {
+	r, err := s.q.GetRestorePlan(ctx, userID)
+	return found(store.RestorePlan{PlanEncrypted: r.PlanEncrypted, MadeAt: r.MadeAt.Time}, err)
+}
+
 func (s *Store) DeleteBackup(ctx context.Context, id, userID int64) (bool, error) {
 	n, err := s.q.DeleteBackup(ctx, dbgen.DeleteBackupParams{ID: id, UserID: userID})
 	return n > 0, err

@@ -1,0 +1,245 @@
+package syncing
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/ReidMason/plex-ani-sync/internal/backup"
+	"github.com/ReidMason/plex-ani-sync/internal/mediasource"
+	"github.com/ReidMason/plex-ani-sync/internal/restore"
+	"github.com/ReidMason/plex-ani-sync/internal/store"
+)
+
+var (
+	// ErrBackupUnreadable means its contents are damaged, or were encrypted with another key.
+	ErrBackupUnreadable = errors.New("backup could not be read")
+	// ErrBackupNotRestorable means it isn't of a Media Source.
+	ErrBackupNotRestorable = errors.New("backup can't be restored to a media source")
+	// ErrRestoreTargetMissing means none of the User's Media Sources is the server, and on Jellyfin the user, the Backup was made of.
+	ErrRestoreTargetMissing = errors.New("the server the backup was made of is not a media source")
+)
+
+// RestoreTargetUnavailableError has the Media Source to restore to, or each that could be it, and why it couldn't be read.
+type RestoreTargetUnavailableError struct{ Unavailable []failedBackupJSON }
+
+func (e RestoreTargetUnavailableError) Error() string {
+	return "the media source to restore to could not be read"
+}
+
+type restoreAccount string
+
+const (
+	accountSame      restoreAccount = "same"
+	accountDifferent restoreAccount = "different"
+	accountUnknown   restoreAccount = "unknown"
+)
+
+type restoredBackupJSON struct {
+	ID     int64            `json:"id"`
+	MadeAt time.Time        `json:"madeAt"`
+	Origin backupOriginJSON `json:"origin"`
+}
+
+// mediaSourceRestoreJSON has an Account that isn't the same when the changes could be another person's history.
+type mediaSourceRestoreJSON struct {
+	Target  mediaSourceJSON `json:"target"`
+	Account restoreAccount  `json:"account"`
+	restore.MediaSourceChanges
+}
+
+type restorePlanContent struct {
+	Backup      restoredBackupJSON      `json:"backup"`
+	MediaSource *mediaSourceRestoreJSON `json:"mediaSource,omitempty"`
+}
+
+// storedRestorePlan also says what the target was, as another server or account can be behind it by the time the plan is applied.
+type storedRestorePlan struct {
+	restorePlanContent
+	TargetIdentity  string `json:"targetIdentity"`
+	TargetAccountID string `json:"targetAccountId,omitempty"`
+}
+
+// RestorePlan has the changes that would bring a Media Source back to a Backup, which may have been deleted since.
+type RestorePlan struct {
+	restorePlanContent
+	MadeAt time.Time `json:"madeAt"`
+}
+
+// RestorePlan returns ErrNoPlan when the User has never made one, or it was encrypted with another key.
+func (sy *syncer) RestorePlan(ctx context.Context, userID int64) (RestorePlan, error) {
+	row, err := sy.db.RestorePlan(ctx, userID)
+	if errors.Is(err, store.ErrNotFound) {
+		return RestorePlan{}, ErrNoPlan
+	}
+	if err != nil {
+		return RestorePlan{}, err
+	}
+	raw, err := sy.box.Open(row.PlanEncrypted)
+	if err != nil {
+		sy.logger.Warn("open restore plan failed", "user_id", userID, "error", err)
+		return RestorePlan{}, ErrNoPlan
+	}
+	var stored storedRestorePlan
+	err = json.Unmarshal(raw, &stored)
+	return RestorePlan{restorePlanContent: stored.restorePlanContent, MadeAt: row.MadeAt.UTC()}, err
+}
+
+// RestoreRun returns nil when no Restore Plan is being made for the User.
+func (sy *syncer) RestoreRun(userID int64) *RestoreRun {
+	return sy.coordinator.reported(userID).restore
+}
+
+// MakeRestorePlan replaces the User's Restore Plan with one made from a fresh read of the server the Backup was made of. It returns store.ErrNotFound
+// when the Backup is not the user's, ErrBackupUnreadable, ErrBackupNotRestorable, ErrRestoreTargetMissing, a RestoreTargetUnavailableError, or
+// ErrSyncInProgress while another run is active, and then keeps the earlier plan.
+func (sy *syncer) MakeRestorePlan(userID, backupID int64) (RestorePlan, error) {
+	release, ok := sy.coordinator.exclusive(userID, reportedRun{restore: &RestoreRun{Kind: RestoreRunPlan, StartedAt: sy.now()}})
+	if !ok {
+		return RestorePlan{}, ErrSyncInProgress
+	}
+	defer release()
+	// A User who leaves the page midway still gets the plan.
+	ctx := sy.runCtx
+	saved, err := sy.openBackup(ctx, userID, backupID)
+	if err != nil {
+		return RestorePlan{}, err
+	}
+	if saved.MediaSource == nil {
+		return RestorePlan{}, ErrBackupNotRestorable
+	}
+	target, current, err := sy.readRestoreTarget(ctx, userID, saved.Origin)
+	if err != nil {
+		return RestorePlan{}, err
+	}
+	content := restorePlanContent{
+		Backup: restoredBackupJSON{ID: backupID, MadeAt: saved.MadeAt, Origin: backupOriginJSON{Kind: saved.Origin.Kind, Address: saved.Origin.Address}},
+		MediaSource: &mediaSourceRestoreJSON{
+			Target: toMediaSourceJSON(target), Account: compareAccounts(saved.Origin, current.Origin),
+			MediaSourceChanges: restore.CompareMediaSources(*saved.MediaSource, *current.MediaSource),
+		},
+	}
+	plan := RestorePlan{restorePlanContent: content, MadeAt: sy.now().UTC()}
+	stored := storedRestorePlan{restorePlanContent: content, TargetIdentity: current.Origin.Identity, TargetAccountID: current.Origin.AccountID}
+	if err := sy.saveRestorePlan(ctx, userID, stored, plan.MadeAt); err != nil {
+		return RestorePlan{}, err
+	}
+	sy.logger.Info("restore plan made", "user_id", userID, "backup_id", backupID, "media_source_id", target.ID, "account", plan.MediaSource.Account,
+		"shows_to_add", len(plan.MediaSource.Additions), "shows_to_remove", len(plan.MediaSource.Removals), "skipped", len(plan.MediaSource.Skipped))
+	return plan, nil
+}
+
+func (sy *syncer) openBackup(ctx context.Context, userID, backupID int64) (backup.Document, error) {
+	sealed, err := sy.db.BackupContents(ctx, backupID, userID)
+	if err != nil {
+		return backup.Document{}, err
+	}
+	contents, err := sy.box.Open(sealed)
+	if err != nil {
+		return backup.Document{}, fmt.Errorf("%w: %w", ErrBackupUnreadable, err)
+	}
+	document, err := backup.Decode(contents)
+	if err != nil {
+		return backup.Document{}, fmt.Errorf("%w: %w", ErrBackupUnreadable, err)
+	}
+	return document, nil
+}
+
+func (sy *syncer) saveRestorePlan(ctx context.Context, userID int64, plan storedRestorePlan, madeAt time.Time) error {
+	raw, err := json.Marshal(plan)
+	if err != nil {
+		return err
+	}
+	sealed, err := sy.box.Seal(raw)
+	if err != nil {
+		return err
+	}
+	return sy.db.SaveRestorePlan(ctx, userID, store.RestorePlan{PlanEncrypted: sealed, MadeAt: madeAt})
+}
+
+// readRestoreTarget finds the server by its own ID, as its address can have changed or now be another server's.
+func (sy *syncer) readRestoreTarget(ctx context.Context, userID int64, origin backup.Origin) (store.MediaSource, backup.Document, error) {
+	sources, err := sy.db.ListMediaSources(ctx, userID)
+	if err != nil {
+		return store.MediaSource{}, backup.Document{}, err
+	}
+	sources = slices.DeleteFunc(sources, func(s store.MediaSource) bool { return s.Kind != origin.Kind })
+	slices.SortStableFunc(sources, func(a, b store.MediaSource) int {
+		return cmp.Compare(rankOf(a, origin), rankOf(b, origin))
+	})
+	var unavailable []unavailableSource
+	for _, source := range sources {
+		identity, unavailableCause, err := sy.identify(ctx, userID, source)
+		if err != nil {
+			return store.MediaSource{}, backup.Document{}, err
+		}
+		if unavailableCause == nil && identity != origin.Identity {
+			continue
+		}
+		var current backup.Document
+		if unavailableCause == nil {
+			if current, unavailableCause, err = sy.readDocument(ctx, userID, source, sy.now()); err != nil {
+				return store.MediaSource{}, backup.Document{}, err
+			}
+		}
+		if unavailableCause == nil && current.Origin.Identity == origin.Identity {
+			return source, current, nil
+		}
+		if unavailableCause != nil {
+			sy.logger.Warn("media source could not be read to restore to", "user_id", userID, "media_source_id", source.ID, "error", unavailableCause)
+			unavailable = append(unavailable, unavailableSource{source: source, cause: unavailableCause})
+		}
+	}
+	if len(unavailable) == 0 {
+		return store.MediaSource{}, backup.Document{}, ErrRestoreTargetMissing
+	}
+	if err := sy.findExpiredSignIns(ctx, userID, unavailable); err != nil {
+		return store.MediaSource{}, backup.Document{}, err
+	}
+	return store.MediaSource{}, backup.Document{}, RestoreTargetUnavailableError{whyNotRestorable(unavailable)}
+}
+
+func rankOf(source store.MediaSource, origin backup.Origin) int {
+	if source.URL == origin.Address {
+		return 0
+	}
+	return 1
+}
+
+func (sy *syncer) identify(ctx context.Context, userID int64, source store.MediaSource) (identity string, unavailableCause, err error) {
+	opened, unavailableCause, err := sy.openSource(ctx, userID, source)
+	if err != nil || unavailableCause != nil {
+		return "", unavailableCause, err
+	}
+	identity, unavailableCause = opened.Identity(ctx)
+	// Adapters report a cancelled request as unreachable.
+	return identity, unavailableCause, ctx.Err()
+}
+
+func whyNotRestorable(unavailable []unavailableSource) []failedBackupJSON {
+	described := toUnavailableJSON(unavailable)
+	out := make([]failedBackupJSON, len(unavailable))
+	for i, u := range unavailable {
+		out[i] = failedBackupJSON{unavailableJSON: described[i], Reason: whyNotBackedUp(u)}
+		if errors.Is(u.cause, errNothingToBackUp) {
+			out[i].Reason = "It has no episodes, so its libraries may be missing"
+		}
+	}
+	return out
+}
+
+func compareAccounts(saved, current backup.Origin) restoreAccount {
+	switch {
+	case mediasource.Kind(current.Kind).IdentityNamesUser():
+		return accountSame
+	case saved.AccountID == "" || current.AccountID == "":
+		return accountUnknown
+	case saved.AccountID == current.AccountID:
+		return accountSame
+	}
+	return accountDifferent
+}

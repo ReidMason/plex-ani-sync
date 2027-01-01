@@ -28,6 +28,22 @@ func (q *Queries) DeleteBackup(ctx context.Context, arg DeleteBackupParams) (int
 	return result.RowsAffected(), nil
 }
 
+const getBackupContents = `-- name: GetBackupContents :one
+SELECT contents_encrypted FROM backups WHERE id = $1 AND user_id = $2
+`
+
+type GetBackupContentsParams struct {
+	ID     int64
+	UserID int64
+}
+
+func (q *Queries) GetBackupContents(ctx context.Context, arg GetBackupContentsParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, getBackupContents, arg.ID, arg.UserID)
+	var contents_encrypted []byte
+	err := row.Scan(&contents_encrypted)
+	return contents_encrypted, err
+}
+
 const insertBackup = `-- name: InsertBackup :one
 INSERT INTO backups (user_id, made_at, trigger, origin_kind, origin_address, origin_identity, items, contents_encrypted)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)

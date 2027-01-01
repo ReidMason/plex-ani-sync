@@ -98,6 +98,10 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("GET /api/backups/status", h.authenticated(h.backupStatus))
 	mux.HandleFunc("DELETE /api/backups/{id}", h.authenticated(h.deleteBackup))
 
+	mux.HandleFunc("GET /api/restore/plan", h.authenticated(h.storedRestorePlan))
+	mux.HandleFunc("POST /api/restore/plan", h.authenticated(h.makeRestorePlan))
+	mux.HandleFunc("GET /api/restore/run", h.authenticated(h.restoreRun))
+
 	mux.HandleFunc("GET /api/schedule", h.authenticated(h.getSchedule))
 	mux.HandleFunc("PUT /api/schedule", h.authenticated(h.putSchedule))
 

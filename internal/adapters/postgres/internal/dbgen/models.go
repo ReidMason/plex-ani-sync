@@ -128,6 +128,12 @@ type PlexAccount struct {
 	UpdatedAt      pgtype.Timestamptz
 }
 
+type RestorePlan struct {
+	UserID        int64
+	PlanEncrypted []byte
+	MadeAt        pgtype.Timestamptz
+}
+
 type ScheduledSync struct {
 	UserID          int64
 	Enabled         bool
