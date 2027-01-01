@@ -11,11 +11,13 @@ import (
 func (h *handlers) makeRestorePlan(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
 	var body struct {
 		BackupID int64 `json:"backupId"`
+		// MediaSourceID is left out to restore to the server the Backup was made of.
+		MediaSourceID int64 `json:"mediaSourceId"`
 	}
 	if !decodeJSON(w, r, &body, maxSmallBodyBytes, codeInvalidBody) {
 		return
 	}
-	plan, err := h.Sync.MakeRestorePlan(s.UserID, body.BackupID)
+	plan, err := h.Sync.MakeRestorePlan(s.UserID, body.BackupID, body.MediaSourceID)
 	var unavailable syncing.RestoreTargetUnavailableError
 	switch {
 	case errors.Is(err, syncing.ErrSyncInProgress):

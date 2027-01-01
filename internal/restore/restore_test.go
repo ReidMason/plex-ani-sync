@@ -19,6 +19,8 @@ const (
 	unsure  = "could not be confirmed"
 )
 
+var sameServer = restore.Matching{IsSameServer: true}
+
 var dayOne = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
 // item reads "7 1x2-3 watched tvdb=5 title=Magic", where "1x?" has no number.
@@ -148,6 +150,7 @@ func TestComparingWatchedStateOfTheSameEpisode(t *testing.T) {
 			plan := restore.CompareMediaSources(
 				server(show("Frieren", "77", "7 1x1 "+c.saved)),
 				server(show("Frieren", "77", "7 1x1 "+c.now)),
+				sameServer,
 			)
 			assertPlan(t, plan, c.additions, c.removals, nil)
 		})
@@ -159,6 +162,7 @@ func TestAnEpisodeThatIsNotInTheBackupIsLeftAlone(t *testing.T) {
 	plan := restore.CompareMediaSources(
 		server(show("Frieren", "77", "7 1x1")),
 		server(show("Frieren", "77", "7 1x1", "8 1x2 watched"), show("Bleach", "5", "9 1x1 watched")),
+		sameServer,
 	)
 	assertPlan(t, plan, nil, nil, nil)
 }
@@ -226,8 +230,8 @@ func TestAnItemIsOnlyChangedWhileItHoldsTheEpisodeInTheBackup(t *testing.T) {
 			}
 			now := func(state string) backup.MediaSource { return server(show(name(c.nowIn), tvdb, "7 "+c.now+state)) }
 
-			adding := restore.CompareMediaSources(server(show(name(""), savedTVDB, "7 "+c.saved+" watched")), now(""))
-			removing := restore.CompareMediaSources(server(show(name(""), savedTVDB, "7 "+c.saved)), now(" watched"))
+			adding := restore.CompareMediaSources(server(show(name(""), savedTVDB, "7 "+c.saved+" watched")), now(""), sameServer)
+			removing := restore.CompareMediaSources(server(show(name(""), savedTVDB, "7 "+c.saved)), now(" watched"), sameServer)
 
 			for kind, got := range map[string][]restore.ShowChanges{"additions": adding.Additions, "removals": removing.Removals} {
 				var ids []string
@@ -257,6 +261,7 @@ func TestAnItemThatHasGoneIsListedWithWhetherItWasWatched(t *testing.T) {
 	plan := restore.CompareMediaSources(
 		server(show("Frieren", "77", "7 1x1 watched", "8 1x2", "9 1x3 watched")),
 		server(show("Frieren", "77", "9 1x3 watched", "10 1x1")),
+		sameServer,
 	)
 	assertPlan(t, plan, nil, nil, []string{"Frieren 1x1|" + gone, "Frieren 1x2|" + gone})
 	if episodes := plan.Skipped[0].Episodes; !episodes[0].Watched || episodes[1].Watched {
@@ -269,6 +274,7 @@ func TestReusedItemIDsNeverChangeTheEpisodesTheyNowBelongTo(t *testing.T) {
 	plan := restore.CompareMediaSources(
 		server(show("Frieren", "77", "1 1x1 watched", "2 1x2"), show("Bleach", "5", "3 1x1 watched")),
 		server(show("Bleach", "5", "1 1x1"), show("Frieren", "77", "2 1x1 watched", "3 1x2")),
+		sameServer,
 	)
 	assertPlan(t, plan, nil, nil, []string{"Bleach 1x1|" + another, "Frieren 1x1|" + another, "Frieren 1x2|" + unsure})
 }
@@ -276,7 +282,7 @@ func TestReusedItemIDsNeverChangeTheEpisodesTheyNowBelongTo(t *testing.T) {
 func TestAnItemIsFoundInWhicheverLibraryItIsNow(t *testing.T) {
 	t.Parallel()
 	moved := backup.MediaSource{Libraries: []backup.Library{{Title: "Empty"}, {Title: "Finished", Shows: []backup.Show{show("Frieren", "77", "7 1x1")}}}}
-	plan := restore.CompareMediaSources(server(show("Frieren", "77", "7 1x1 watched")), moved)
+	plan := restore.CompareMediaSources(server(show("Frieren", "77", "7 1x1 watched")), moved, sameServer)
 	assertPlan(t, plan, []string{"7 Frieren 1x1"}, nil, nil)
 	if got := plan.Additions[0].Library; got != "Finished" {
 		t.Errorf("library %q, want the one it is in now", got)
@@ -288,6 +294,7 @@ func TestChangesAreGroupedByShowInOrderWithWhenTheyWerePlayed(t *testing.T) {
 	plan := restore.CompareMediaSources(
 		server(show("frieren", "77", "3 2x1 watched day=3", "2 1x10 watched", "1 1x9 watched day=1", "4 1x11"), show("Bleach", "5", "5 1x1 watched")),
 		server(show("frieren", "77", "3 2x1 day=9", "2 1x10", "1 1x9", "4 1x11 watched day=4"), show("Bleach", "5", "5 1x1")),
+		sameServer,
 	)
 	assertPlan(t, plan, []string{"5 Bleach 1x1", "1 frieren 1x9", "2 frieren 1x10", "3 frieren 2x1"}, []string{"4 frieren 1x11"}, nil)
 	dates := plan.Additions[1].Episodes

@@ -3,6 +3,7 @@ import { useId, useState } from "react";
 
 import {
   type Backup,
+  type MediaSource,
   type RestoreApproval,
   type RestoreEpisode,
   type RestorePlan,
@@ -12,11 +13,12 @@ import {
   applyRestorePlan,
   makeRestorePlan,
   useBackups,
+  useMediaSources,
   useRestorePlan,
   useRestoreRun,
 } from "@/api";
 import { AppLink } from "@/components/AppLink";
-import { MediaSourceKind } from "@/components/MediaSourceKind";
+import { MediaSourceKind, kindNames } from "@/components/MediaSourceKind";
 import { Time } from "@/components/Time";
 import { countOf } from "@/format";
 import { Failures, Place, episodeCount, tickOf } from "@/pages/Mirror";
@@ -39,6 +41,8 @@ import {
   List,
   ListItem,
   PageHeader,
+  RadioGroup,
+  RadioItem,
   SearchInput,
   Skeleton,
   SwapFade,
@@ -50,13 +54,15 @@ const episodesOf = (shows: { episodes: RestoreEpisode[] }[]) => shows.flatMap((s
 
 const idsOf = (shows: RestoreShow[]) => episodesOf(shows).map((e) => e.itemId);
 
+const isDoubtful = (account: RestorePlan["mediaSource"]["account"]) => account === "different" || account === "unknown";
+
 interface Ticks {
   unticked: Set<string>;
   setTicked: (ids: string[], ticked: boolean) => void;
 }
 
 function useTicks({ additions, removals, account }: RestorePlan["mediaSource"]): Ticks {
-  const [unticked, setUnticked] = useState(() => new Set([...idsOf(removals), ...(account === "same" ? [] : idsOf(additions))]));
+  const [unticked, setUnticked] = useState(() => new Set([...idsOf(removals), ...(isDoubtful(account) ? idsOf(additions) : [])]));
   return {
     unticked,
     setTicked: (ids, ticked) => {
@@ -206,15 +212,49 @@ function Skipped({ skipped, searching }: { skipped: RestoreSkipped[]; searching:
   );
 }
 
-function AccountWarning({ account }: Pick<RestorePlan["mediaSource"], "account">) {
-  if (account === "same") return null;
+function AccountWarning({ account, target }: Pick<RestorePlan["mediaSource"], "account" | "target">) {
+  if (!isDoubtful(account)) return null;
+  const madeWithAnother =
+    target.kind === "plex"
+      ? "This backup was made with another Plex account than the one you use now, so it can be someone else's history."
+      : "This backup was made as another Jellyfin user than the one you're signed in as now, so it can be someone else's history.";
   return (
     <Alert variant="warning">
       {account === "different"
-        ? "This backup was made with another Plex account than the one you use now, so it can be someone else's history."
+        ? madeWithAnother
         : "It isn't known which Plex account this backup was made with, or which one you use now, so it can be someone else's history."}{" "}
       Nothing is ticked to start with.
     </Alert>
+  );
+}
+
+const serverName = ({ url, kind }: { url: string; kind: Backup["origin"]["kind"] }) => `${url} (${kindNames[kind]})`;
+
+function OtherServerNotice({ plan: { backup, mediaSource } }: { plan: RestorePlan }) {
+  if (mediaSource.sameServer) return null;
+  return (
+    <Alert className="wrap-anywhere">
+      {`The history in this backup is from ${serverName({ url: backup.origin.address, kind: backup.origin.kind })}. It would be written to another server, ${serverName(mediaSource.target)}, for the account you use there.`}
+    </Alert>
+  );
+}
+
+const originalServer = "original";
+
+function TargetChoice({ sources, value, disabled, onChange }: { sources: MediaSource[]; value: string; disabled: boolean; onChange: (value: string) => void }) {
+  const heading = useId();
+  return (
+    <div className="flex flex-col gap-2">
+      <Heading id={heading} level={2} size={3}>
+        Restore to
+      </Heading>
+      <RadioGroup aria-labelledby={heading} value={value} disabled={disabled} onValueChange={onChange}>
+        <RadioItem value={originalServer} label="The server it was backed up from" description="Recognised by its own ID, at any address" />
+        {sources.map((s) => (
+          <RadioItem key={s.id} value={String(s.id)} label={<span className="break-all">{serverName(s)}</span>} />
+        ))}
+      </RadioGroup>
+    </div>
   );
 }
 
@@ -225,7 +265,7 @@ interface PlanProps {
 }
 
 function Plan({ plan, applying, onApprove }: PlanProps) {
-  const { additions, removals, skipped, account, target } = plan.mediaSource;
+  const { additions, removals, skipped, account, target, sameServer } = plan.mediaSource;
   const ticks = useTicks(plan.mediaSource);
   const [query, setQuery] = useState("");
   const searched = query.trim().toLowerCase();
@@ -233,7 +273,8 @@ function Plan({ plan, applying, onApprove }: PlanProps) {
   const differs = additions.length + removals.length > 0;
   return (
     <>
-      {differs && <AccountWarning account={account} />}
+      <OtherServerNotice plan={plan} />
+      {differs && <AccountWarning account={account} target={target} />}
       {!differs && (
         <Text tone="muted">
           {skipped.length > 0 ? "Nothing to restore, apart from what was skipped." : "Nothing differs from this backup, so there is nothing to restore."}
@@ -256,7 +297,7 @@ function Plan({ plan, applying, onApprove }: PlanProps) {
       />
       <Changes
         title="Mark as unwatched"
-        description="Watched since the backup. Marking these as unwatched isn't possible yet, so they are only listed."
+        description={`${sameServer ? "Watched since the backup." : "Watched on this server, but not in the backup of the other one, so it may be this server's own history."} Marking these as unwatched isn't possible yet, so they are only listed.`}
         shows={removals}
         matches={matches}
         ticks={ticks}
@@ -328,6 +369,12 @@ export function Restore({ backupId }: { backupId?: number }) {
   const applying = apply.isPending || elsewhere.kind === "apply";
   const plan = stored.data;
   const chosen = backups.data?.find((b) => b.id === (backupId ?? plan?.backup.id));
+  const listed = useMediaSources(true);
+  const sources = listed.data ?? [];
+  const planned = plan && plan.backup.id === chosen?.id && !plan.mediaSource.sameServer ? String(plan.mediaSource.target.id) : originalServer;
+  const [picked, setPicked] = useState<string>();
+  const wanted = picked ?? planned;
+  const targetId = sources.find((s) => String(s.id) === wanted)?.id;
 
   return (
     <div className="flex flex-col gap-6">
@@ -345,17 +392,20 @@ export function Restore({ backupId }: { backupId?: number }) {
             </div>
             <Button
               variant={plan ? "outline" : "primary"}
-              disabled={!chosen || stored.isPending || elsewhere.isPending || applying}
+              disabled={!chosen || stored.isPending || listed.isPending || elsewhere.isPending || applying}
               loading={making}
               onClick={() => {
                 elsewhere.dismiss();
                 apply.reset();
-                if (chosen) make.mutate(chosen.id);
+                if (chosen) make.mutate({ backupId: chosen.id, mediaSourceId: targetId });
               }}
             >
               {plan ? "Make a new plan" : "Make a plan"}
             </Button>
           </div>
+          {chosen && (
+            <TargetChoice sources={sources} value={targetId === undefined ? originalServer : wanted} disabled={making || applying} onChange={setPicked} />
+          )}
           {(making || applying) && (
             <Text role="status" size="sm">
               {making ? "Making a plan." : "Backing up the server, then marking episodes as watched."} You can leave this page and it will carry on.
@@ -379,7 +429,7 @@ export function Restore({ backupId }: { backupId?: number }) {
               Made <Time value={plan.madeAt} /> · {planSummary(plan.mediaSource)}
             </Text>
             <Text size="sm" tone="muted" className="wrap-anywhere">
-              Would change <span className="font-mono">{plan.mediaSource.target.url}</span>, from its backup made on {new Date(plan.backup.madeAt).toLocaleString()}
+              Would change <span className="font-mono">{plan.mediaSource.target.url}</span>, from {plan.mediaSource.sameServer ? "its backup" : `the backup of ${plan.backup.origin.address}`} made on {new Date(plan.backup.madeAt).toLocaleString()}
             </Text>
           </div>
           <Plan

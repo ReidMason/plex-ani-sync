@@ -20,8 +20,9 @@ var (
 	ErrBackupUnreadable = errors.New("backup could not be read")
 	// ErrBackupNotRestorable means it isn't of a Media Source.
 	ErrBackupNotRestorable = errors.New("backup can't be restored to a media source")
-	// ErrRestoreTargetMissing means none of the User's Media Sources is the server, and on Jellyfin the user, the Backup was made of.
-	ErrRestoreTargetMissing = errors.New("the server the backup was made of is not a media source")
+	// ErrRestoreTargetMissing means the chosen Media Source isn't one of the User's or, when none was chosen, that none is the server, and on Jellyfin
+	// the user, the Backup was made of.
+	ErrRestoreTargetMissing = errors.New("the server to restore to is not a media source")
 )
 
 // RestoreTargetUnavailableError has the Media Source to restore to, or each that could be it, and why it couldn't be read.
@@ -40,6 +41,8 @@ const (
 	accountSame      restoreAccount = "same"
 	accountDifferent restoreAccount = "different"
 	accountUnknown   restoreAccount = "unknown"
+	// accountSeparate means the servers have no accounts in common to compare, such as one of Plex and one of Jellyfin.
+	accountSeparate restoreAccount = "separate"
 )
 
 type restoredBackupJSON struct {
@@ -48,10 +51,12 @@ type restoredBackupJSON struct {
 	Origin backupOriginJSON `json:"origin"`
 }
 
-// mediaSourceRestoreJSON has an Account that isn't the same when the changes could be another person's history.
+// mediaSourceRestoreJSON has an Account that isn't the same when the changes could be another person's history. SameServer means the Backup was made of
+// the target, at any address.
 type mediaSourceRestoreJSON struct {
-	Target  mediaSourceJSON `json:"target"`
-	Account restoreAccount  `json:"account"`
+	Target     mediaSourceJSON `json:"target"`
+	SameServer bool            `json:"sameServer"`
+	Account    restoreAccount  `json:"account"`
 	restore.MediaSourceChanges
 }
 
@@ -65,6 +70,8 @@ type storedRestorePlan struct {
 	restorePlanContent
 	TargetIdentity  string `json:"targetIdentity"`
 	TargetAccountID string `json:"targetAccountId,omitempty"`
+	// SavedContents is the Backup's document when changes were found by matching, as it can be deleted before they are checked again.
+	SavedContents []byte `json:"savedContents,omitempty"`
 }
 
 // RestorePlan has the changes that would bring a Media Source back to a Backup, which may have been deleted since.
@@ -101,10 +108,10 @@ func (sy *syncer) RestoreRun(userID int64) *RestoreRun {
 	return sy.coordinator.reported(userID).restore
 }
 
-// MakeRestorePlan replaces the User's Restore Plan with one made from a fresh read of the server the Backup was made of. It returns store.ErrNotFound
-// when the Backup is not the user's, ErrBackupUnreadable, ErrBackupNotRestorable, ErrRestoreTargetMissing, a RestoreTargetUnavailableError, or
+// MakeRestorePlan replaces the User's Restore Plan with one made from a fresh read of the chosen Media Source, or of the server the Backup was made of
+// when targetID is 0. It returns store.ErrNotFound when the Backup is not the user's, ErrBackupUnreadable, ErrBackupNotRestorable, ErrRestoreTargetMissing, a RestoreTargetUnavailableError, or
 // ErrSyncInProgress while another run is active, and then keeps the earlier plan.
-func (sy *syncer) MakeRestorePlan(userID, backupID int64) (RestorePlan, error) {
+func (sy *syncer) MakeRestorePlan(userID, backupID, targetID int64) (RestorePlan, error) {
 	release, ok := sy.coordinator.exclusive(userID, reportedRun{restore: &RestoreRun{Kind: RestoreRunPlan, StartedAt: sy.now()}})
 	if !ok {
 		return RestorePlan{}, ErrSyncInProgress
@@ -119,23 +126,32 @@ func (sy *syncer) MakeRestorePlan(userID, backupID int64) (RestorePlan, error) {
 	if saved.MediaSource == nil {
 		return RestorePlan{}, ErrBackupNotRestorable
 	}
-	target, err := sy.readRestoreTarget(ctx, userID, saved.Origin)
+	target, err := sy.readChosenTarget(ctx, userID, targetID, saved.Origin)
+	if err != nil {
+		return RestorePlan{}, err
+	}
+	isSameServer := isSameServer(saved.Origin, target.current.Origin)
+	changes, err := sy.compareWithTarget(ctx, saved, target, isSameServer)
 	if err != nil {
 		return RestorePlan{}, err
 	}
 	content := restorePlanContent{
 		Backup: restoredBackupJSON{ID: backupID, MadeAt: saved.MadeAt, Origin: backupOriginJSON{Kind: saved.Origin.Kind, Address: saved.Origin.Address}},
 		MediaSource: &mediaSourceRestoreJSON{
-			Target: toMediaSourceJSON(target.source), Account: compareAccounts(saved.Origin, target.current.Origin),
-			MediaSourceChanges: restore.CompareMediaSources(*saved.MediaSource, *target.current.MediaSource),
+			Target: toMediaSourceJSON(target.source), SameServer: isSameServer, Account: compareAccounts(saved.Origin, target.current.Origin), MediaSourceChanges: changes,
 		},
 	}
 	plan := RestorePlan{restorePlanContent: content, MadeAt: sy.now().UTC().Truncate(storedTimePrecision)}
 	stored := storedRestorePlan{restorePlanContent: content, TargetIdentity: target.current.Origin.Identity, TargetAccountID: target.current.Origin.AccountID}
+	if changes.IsMatched() {
+		if stored.SavedContents, err = saved.Encode(); err != nil {
+			return RestorePlan{}, err
+		}
+	}
 	if err := sy.saveRestorePlan(ctx, userID, stored, plan.MadeAt); err != nil {
 		return RestorePlan{}, err
 	}
-	sy.logger.Info("restore plan made", "user_id", userID, "backup_id", backupID, "media_source_id", target.source.ID, "account", plan.MediaSource.Account,
+	sy.logger.Info("restore plan made", "user_id", userID, "backup_id", backupID, "media_source_id", target.source.ID, "same_server", isSameServer, "account", plan.MediaSource.Account,
 		"shows_to_add", len(plan.MediaSource.Additions), "shows_to_remove", len(plan.MediaSource.Removals), "skipped", len(plan.MediaSource.Skipped))
 	return plan, nil
 }
@@ -214,7 +230,7 @@ func (sy *syncer) restoreTargetUnavailable(ctx context.Context, userID int64, un
 	return RestoreTargetUnavailableError{whyNotRestorable(unavailable)}
 }
 
-// readIfIdentifiedAs returns nil for another server.
+// readIfIdentifiedAs returns nil for another server than the one wanted, if any.
 func (sy *syncer) readIfIdentifiedAs(ctx context.Context, userID int64, source store.MediaSource, wanted string) (target *restoreTarget, unavailableCause, err error) {
 	opened, unavailableCause, err := sy.openSource(ctx, userID, source)
 	if err != nil || unavailableCause != nil {
@@ -225,11 +241,11 @@ func (sy *syncer) readIfIdentifiedAs(ctx context.Context, userID int64, source s
 	if ctx.Err() != nil {
 		return nil, nil, ctx.Err()
 	}
-	if unavailableCause != nil || identity != wanted {
+	if unavailableCause != nil || wanted != "" && identity != wanted {
 		return nil, unavailableCause, nil
 	}
 	current, unavailableCause, err := sy.readDocument(ctx, userID, source, opened, sy.now())
-	if err != nil || unavailableCause != nil || current.Origin.Identity != wanted {
+	if err != nil || unavailableCause != nil || current.Origin.Identity != identity {
 		return nil, unavailableCause, err
 	}
 	return &restoreTarget{source: source, opened: opened, current: current}, nil, nil
@@ -257,8 +273,15 @@ func whyNotRestorable(unavailable []unavailableSource) []failedBackupJSON {
 
 func compareAccounts(saved, current backup.Origin) restoreAccount {
 	switch {
-	case mediasource.Kind(current.Kind).IdentityNamesUser():
+	case saved.Kind != current.Kind:
+		return accountSeparate
+	case saved.Identity == current.Identity && mediasource.Kind(current.Kind).IdentityNamesUser():
 		return accountSame
+	case mediasource.Kind(current.Kind).IdentityNamesUser():
+		if isSameServer(saved, current) {
+			return accountDifferent
+		}
+		return accountSeparate
 	case saved.AccountID == "" || current.AccountID == "":
 		return accountUnknown
 	case saved.AccountID == current.AccountID:

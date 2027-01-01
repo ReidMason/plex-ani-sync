@@ -240,12 +240,16 @@ func (i *item) hold(e heldEpisode) {
 	}
 }
 
-func (p *pooledShow) compare(pool []Source) ([]SourceChanges, []Skipped) {
-	var episodes []*heldEpisode
+func (p *pooledShow) episodes() []*heldEpisode {
+	var out []*heldEpisode
 	for _, i := range p.items {
-		episodes = append(episodes, i.holds...)
+		out = append(out, i.holds...)
 	}
-	p.matcher = newMatcher(episodes, len(pool))
+	return out
+}
+
+func (p *pooledShow) compare(pool []Source) ([]SourceChanges, []Skipped) {
+	p.matcher = newMatcher(p.episodes(), len(pool))
 	p.sharingFile = groupByFile(p.items)
 	outdated := slices.DeleteFunc(slices.Clone(p.items), p.isUpToDate)
 	// An Episode about to be marked can link servers that share no provider with each other.

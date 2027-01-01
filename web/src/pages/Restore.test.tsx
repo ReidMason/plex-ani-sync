@@ -5,6 +5,7 @@ import type { FakeRoutes } from "@/test/fakeApi";
 import { renderApp } from "@/test/renderApp";
 
 const plex = { id: 1, url: "http://plex.local:32400", kind: "plex" };
+const jellyfin = { id: 2, url: "http://jellyfin.local:8096", kind: "jellyfin" };
 const hoursAgo = (n: number) => new Date(Date.now() - n * 3_600_000).toISOString();
 const origin = { kind: "plex", address: "http://old.local:32400" };
 const backup = { id: 7, madeAt: hoursAgo(48), trigger: "manual", origin, items: 1204 };
@@ -20,7 +21,7 @@ const changes = {
   skipped: [{ title: "Lost", library: "Drama", reason: "The server no longer has it", episodes: [{ ...episode("l1", 1, 1, "Pilot"), watched: true }, { ...episode("l2", 1, 2, "Tabula Rasa"), watched: false }] }],
 };
 
-const planOf = (mediaSource: object = {}) => ({ madeAt: hoursAgo(2), backup, mediaSource: { target: plex, account: "same", ...changes, ...mediaSource } });
+const planOf = (mediaSource: object = {}) => ({ madeAt: hoursAgo(2), backup, mediaSource: { target: plex, sameServer: true, account: "same", ...changes, ...mediaSource } });
 const nothing = { additions: [], removals: [], skipped: [] };
 
 const openRestore = (routes: FakeRoutes = {}, path = "/backups/restore") => renderApp({ "GET /api/backups": [backup], "GET /api/restore/plan": planOf(), ...routes }, path);
@@ -221,6 +222,50 @@ describe("Restore page", () => {
     await openRestore({ "GET /api/restore/plan": planOf({ account }) });
 
     expect(await screen.findByText(text)).toBeVisible();
+    expect((await adding()).getByText("0 of 4 episodes ticked")).toBeVisible();
+  });
+
+  it("names another jellyfin user rather than a plex account", async () => {
+    await openRestore({ "GET /api/restore/plan": planOf({ target: jellyfin, account: "different" }) });
+
+    expect(await screen.findByText(/made as another Jellyfin user/)).toBeVisible();
+    expect((await adding()).getByText("0 of 4 episodes ticked")).toBeVisible();
+  });
+
+  it("plans a restore to another server once it is chosen", async () => {
+    const { api, user } = await openRestore(
+      {
+        "GET /api/media-sources": [plex, jellyfin],
+        "GET /api/restore/plan": { status: 404, body: { error: "no_plan" } },
+        "POST /api/restore/plan": planOf({ target: jellyfin, sameServer: false, account: "separate" }),
+      },
+      "/backups/restore?backup=7",
+    );
+
+    expect(await screen.findByRole("radio", { name: /The server it was backed up from/ })).toBeChecked();
+    await user.click(await screen.findByRole("radio", { name: /http:\/\/jellyfin.local:8096/ }));
+    await user.click(screen.getByRole("button", { name: "Make a plan" }));
+
+    expect(await screen.findByText(/history in this backup is from/)).toHaveTextContent(
+      "The history in this backup is from http://old.local:32400 (Plex). It would be written to another server, http://jellyfin.local:8096 (Jellyfin), for the account you use there.",
+    );
+    expect(await api.requestsTo("POST", "/api/restore/plan")[0].json()).toEqual({ backupId: 7, mediaSourceId: 2 });
+    expect((await adding()).getByText("4 of 4 episodes ticked")).toBeVisible();
+    expect((await removing()).getByText("0 of 1 episode ticked")).toBeVisible();
+    expect((await removing()).getByText(/may be this server's own history/)).toBeVisible();
+  });
+
+  it("plans again for the same other server", async () => {
+    await openRestore({ "GET /api/media-sources": [plex, jellyfin], "GET /api/restore/plan": planOf({ target: jellyfin, sameServer: false, account: "separate" }) });
+
+    expect(await screen.findByRole("radio", { name: /http:\/\/jellyfin.local:8096/ })).toBeChecked();
+  });
+
+  it("ticks nothing for another server when the plex accounts differ", async () => {
+    await openRestore({ "GET /api/restore/plan": planOf({ sameServer: false, account: "different" }) });
+
+    expect(await screen.findByText(/made with another Plex account/)).toBeVisible();
+    expect(screen.getByText(/written to another server/)).toBeVisible();
     expect((await adding()).getByText("0 of 4 episodes ticked")).toBeVisible();
   });
 

@@ -1,6 +1,7 @@
 package syncing
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -74,7 +75,7 @@ func (sy *syncer) ApplyRestorePlan(userID int64, approval RestoreApproval) (Rest
 	if err != nil {
 		return RestoreApplied{}, err
 	}
-	writable, err := sy.recheckAdditions(ctx, target, additions)
+	writable, err := sy.recheckAdditions(ctx, plan, target, additions)
 	if err != nil {
 		return RestoreApplied{}, err
 	}
@@ -146,16 +147,21 @@ func (sy *syncer) recordFailedBackup(ctx context.Context, sourceID int64, err er
 }
 
 // recheckAdditions settles the items that the Backup made just before shows are played or can't be trusted to be the same, and returns the rest.
-func (sy *syncer) recheckAdditions(ctx context.Context, target restoreTarget, additions []*approvedAddition) ([]*approvedCopy, error) {
+func (sy *syncer) recheckAdditions(ctx context.Context, plan storedRestorePlan, target restoreTarget, additions []*approvedAddition) ([]*approvedCopy, error) {
+	stillMatched, err := sy.matchAgain(ctx, plan, target)
+	if err != nil {
+		return nil, err
+	}
 	items := restore.ItemsOf(*target.current.MediaSource)
 	var writable []*approvedCopy
 	var shows []show
 	for _, a := range additions {
 		now, doubt := items.Recheck(a.show, *a.change)
-		switch {
+		isNeeded, matchDoubt := stillMatched(a.change.ItemID)
+		switch doubt = cmp.Or(doubt, matchDoubt); {
 		case doubt != "":
 			a.write.failure = doubt
-		case now.Watched:
+		case now.Watched, !isNeeded:
 			a.write.outcome = copyNotNeeded
 		default:
 			a.write.showTitle, a.write.EpisodeRef = now.ShowTitle, now.EpisodeRef
