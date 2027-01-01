@@ -118,6 +118,7 @@ describe("AniList changes by a restore", () => {
 const mirrorRecord = (id: number, showTitle: string, number: number | null, attemptedAt: string, outcome: string, failure?: string) => ({
   id,
   writtenBy: id === 2 ? "restore" : "mirror",
+  markedAs: "watched",
   attemptedAt,
   showTitle,
   episode: { season: 1, number, lastNumber: null, title: `Title ${id}` },
@@ -165,6 +166,13 @@ describe("media server changes", () => {
 
     const rows = within(await screen.findByRole("table", { name: "Media server changes" })).getAllByRole("row").slice(1);
     expect(rows.map((row) => within(row).getAllByRole("cell")[1].textContent)).toEqual(["Frieren · Mirror", "Frieren · Restore", "Bleach · Mirror"]);
+  });
+
+  it("says which episodes were marked as unwatched", async () => {
+    await openMirrorRecords([mirrorRecords[0], { ...mirrorRecords[1], markedAs: "unwatched" }]);
+
+    const rows = within(await screen.findByRole("table", { name: "Media server changes" })).getAllByRole("row").slice(1);
+    expect(rows.map((row) => within(row).getAllByRole("cell")[1].textContent)).toEqual(["Frieren · Mirror", "Frieren · Restore · Marked as unwatched"]);
   });
 
   it("shows an unconfirmed write as neither a failure nor a success", async () => {

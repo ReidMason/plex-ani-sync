@@ -31,7 +31,7 @@ type Server struct {
 
 	machineIdentifier                  func(host string) string
 	now                                func() time.Time
-	marks                              []string
+	marks, unmarks                     []string
 	onMark                             func(ratingKey string)
 	failingMarks                       []string
 	goesDownOnMark, carriesOutLastMark bool
@@ -267,6 +267,7 @@ func New(t *testing.T) *Server {
 	mux.HandleFunc("GET /library/sections/{key}/all", s.shows)
 	mux.HandleFunc("GET /library/metadata/{key}", s.metadata)
 	mux.HandleFunc("GET /:/scrobble", s.scrobble)
+	mux.HandleFunc("GET /:/unscrobble", s.unscrobble)
 	srv := httptest.NewServer(s.misbehave(mux))
 	t.Cleanup(srv.Close)
 	s.close = srv.Close

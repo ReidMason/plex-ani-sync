@@ -226,10 +226,15 @@ func (sy *syncer) identityIfKnown(ctx context.Context, userID, sourceID int64, o
 
 func (sy *syncer) openSource(ctx context.Context, userID int64, source store.MediaSource) (opened mediasource.OpenSource, unavailableCause, err error) {
 	opened, err = sy.mediaSources.Open(ctx, userID, source)
-	if lacksUsableSignIn(err) || isUnknownKind(err) {
-		return nil, err, nil
+	unavailableCause, err = splitOpenError(err)
+	return opened, unavailableCause, err
+}
+
+func splitOpenError(openErr error) (unavailableCause, err error) {
+	if lacksUsableSignIn(openErr) || isUnknownKind(openErr) {
+		return openErr, nil
 	}
-	return opened, nil, err
+	return nil, openErr
 }
 
 type selection struct {

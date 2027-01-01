@@ -135,12 +135,21 @@ type jellyfinConnector struct {
 }
 
 func (j jellyfinConnector) open(ctx context.Context, _ int64, src store.MediaSource) (OpenSource, error) {
+	return j.connect(ctx, src)
+}
+
+func (j jellyfinConnector) openToRestore(ctx context.Context, _ int64, src store.MediaSource) (RestorableSource, error) {
+	opened, err := j.connect(ctx, src)
+	return restorableJellyfin{opened}, err
+}
+
+func (j jellyfinConnector) connect(ctx context.Context, src store.MediaSource) (openJellyfin, error) {
 	signIn, _, err := j.signIn(ctx, src)
 	if errors.Is(err, errUnusableJellyfinSignIn) {
-		return nil, SignInError{err}
+		return openJellyfin{}, SignInError{err}
 	}
 	if err != nil {
-		return nil, err
+		return openJellyfin{}, err
 	}
 	return openJellyfin{connector: j, source: src, signIn: signIn}, nil
 }
@@ -254,6 +263,13 @@ func (o openJellyfin) PlayState(ctx context.Context, itemID string) (media.PlayS
 func (o openJellyfin) MarkPlayed(ctx context.Context, itemID string, playedAt *time.Time) (*time.Time, error) {
 	shownAt, err := o.connector.client.MarkPlayed(ctx, o.source.URL, o.signIn, itemID, playedAt)
 	return shownAt, o.recordAndConvertError(ctx, err)
+}
+
+type restorableJellyfin struct{ openJellyfin }
+
+func (r restorableJellyfin) MarkUnplayed(ctx context.Context, itemID string) error {
+	err := r.connector.client.MarkUnplayed(ctx, r.source.URL, r.signIn, itemID)
+	return r.recordAndConvertError(ctx, err)
 }
 
 // A read that failed for another reason doesn't show whether the sign-in was accepted.

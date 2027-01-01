@@ -71,11 +71,11 @@ The Episodes a Mirror would mark as played, and on which Media Source, plus thos
 _Avoid_: Sync Plan
 
 **Mirror Record**:
-A permanent note of one attempt to mark an Episode as played on a Media Source: which User, Episode and server, whether it worked, the play date the server then showed and the real one, if known. Kept after the Media Source is removed, so a date Mirror created is never taken for a real one. A Restore keeps the same note of each Episode it marks, saying that it was a Restore.
+A permanent note of one attempt to mark an Episode as played on a Media Source: which User, Episode and server, whether it worked, the play date the server then showed and the real one, if known. Kept after the Media Source is removed, so a date Mirror created is never taken for a real one. A Restore keeps the same note of each Episode it marks as played or unplayed, saying that it was a Restore.
 _Avoid_: Audit Record (that is a change on a Tracker)
 
 **False Play**:
-A play Mirror or a Restore put on a server that carries a date the User didn't watch on, or may do because the server didn't confirm it. Its date is replaced by the real one, or by none if that isn't known, before it is used. A later play of the Episode is a real one.
+A play Mirror or a Restore put on a server that carries a date the User didn't watch on, or may do because the server didn't confirm it. Its date is replaced by the real one, or by none if that isn't known, before it is used. A later play of the Episode is a real one, and so is any after a Restore marks it unwatched.
 _Avoid_: Fake play, mirrored date
 
 **Tracker**:
@@ -141,7 +141,7 @@ A Backup the project makes of each Media Source and Tracker that has none from t
 _Avoid_: Scheduled backup, auto backup
 
 **Restore**:
-Bringing a Media Source or Tracker back towards a Backup by writing chosen changes from a Restore Plan. A Media Source's Backup can go to any of the User's Media Sources, of either kind. What it writes to is backed up just before, and nothing is written if that fails.
+Bringing a Media Source or Tracker back towards a Backup by writing chosen changes from a Restore Plan. A Media Source's Backup can go to any of the User's Media Sources, of either kind. What it writes to is backed up just before, and nothing is written if that fails. It is the only thing that marks an Episode unwatched, which also clears its play count and resume position on the server.
 _Avoid_: Import, rollback, revert
 
 **Restore Plan**:

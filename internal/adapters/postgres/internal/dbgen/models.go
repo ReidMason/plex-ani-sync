@@ -127,6 +127,7 @@ type MirrorRecord struct {
 	ShownPlayedAt       pgtype.Timestamptz
 	MediaSourceIdentity string
 	WrittenBy           string
+	MarkedAs            string
 }
 
 type PlexAccount struct {

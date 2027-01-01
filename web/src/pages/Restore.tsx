@@ -126,8 +126,7 @@ interface ChangesProps {
   shows: RestoreShow[];
   matches: (title: string) => boolean;
   ticks: Ticks;
-  /** Without one, the changes are only shown. */
-  approval?: Approval;
+  approval: Approval;
 }
 
 interface Approval {
@@ -143,7 +142,7 @@ function Changes({ title, description, shows, matches, ticks, approval }: Change
   const shownIds = idsOf(shown.map(({ show }) => show));
   const all = episodesOf(shows);
   const ticked = all.filter((e) => !ticks.unticked.has(e.itemId));
-  const disabled = !approval || approval.applying;
+  const disabled = approval.applying;
   return (
     <section aria-labelledby={heading} className="flex flex-col gap-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -157,11 +156,9 @@ function Changes({ title, description, shows, matches, ticks, approval }: Change
       <Text size="sm" tone="muted">
         {description}
       </Text>
-      {approval && (
-        <Button size="sm" className="self-start" disabled={disabled || ticked.length === 0} loading={approval.applying} onClick={() => approval.onApprove(ticked.map((e) => e.itemId))}>
-          {approval.label(countOf(episodeCount(ticked), "episode"))}
-        </Button>
-      )}
+      <Button size="sm" className="self-start" disabled={disabled || ticked.length === 0} loading={approval.applying} onClick={() => approval.onApprove(ticked.map((e) => e.itemId))}>
+        {approval.label(countOf(episodeCount(ticked), "episode"))}
+      </Button>
       {shown.length === 0 ? (
         <Text tone="muted">No changes match your search.</Text>
       ) : (
@@ -300,10 +297,15 @@ function Plan({ plan, applying, onApprove }: PlanProps) {
       />
       <Changes
         title="Mark as unwatched"
-        description={`${sameServer ? "Watched since the backup." : "Watched on this server, but not in the backup of the other one, so it may be this server's own history."} Marking these as unwatched isn't possible yet, so they are only listed.`}
+        description={`${sameServer ? "Watched since the backup." : "Watched on this server, but not in the backup of the other one, so it may be this server's own history."} Marking these as unwatched also clears their play dates, play counts and resume positions on the server.`}
         shows={removals}
         matches={matches}
         ticks={ticks}
+        approval={{
+          label: (episodes) => `Mark ${episodes} as unwatched`,
+          applying,
+          onApprove: (itemIds) => onApprove({ planMadeAt: plan.madeAt, removals: itemIds }),
+        }}
       />
       <Skipped skipped={skipped.filter((s) => matches(s.title))} searching={searched !== ""} />
     </>
@@ -341,7 +343,7 @@ function Failed({ error }: { error: Error }) {
   );
 }
 
-function announce({ plan, written, notNeeded, failed }: RestoreApplied) {
+function announce({ plan, written, notNeeded, failed }: RestoreApplied, markedAs: "watched" | "unwatched") {
   if (plan.anilist) {
     const entries = (count: number) => countOf(count, "entry", "entries");
     if (written > 0) toast.success(`Restored ${entries(written)}`);
@@ -349,7 +351,7 @@ function announce({ plan, written, notNeeded, failed }: RestoreApplied) {
     if (failed > 0) toast.error(`${entries(failed)} could not be restored`);
     return;
   }
-  if (written > 0) toast.success(`Marked ${countOf(written, "episode")} as watched`);
+  if (written > 0) toast.success(`Marked ${countOf(written, "episode")} as ${markedAs}`);
   if (notNeeded > 0) toast.info(`${countOf(notNeeded, "episode")} no longer needed marking`);
   if (failed > 0) toast.error(`${countOf(failed, "episode")} could not be marked`);
 }
@@ -368,9 +370,9 @@ export function Restore({ backupId }: { backupId?: number }) {
   });
   const apply = useMutation({
     mutationFn: applyRestorePlan,
-    onSuccess: (applied) => {
+    onSuccess: (applied, { removals }) => {
       queryClient.setQueryData(["restore-plan"], applied.plan);
-      announce(applied);
+      announce(applied, removals ? "unwatched" : "watched");
     },
     onError: () => queryClient.invalidateQueries({ queryKey: ["restore-plan"] }),
     onSettled: () => {
@@ -432,7 +434,7 @@ export function Restore({ backupId }: { backupId?: number }) {
           {(ofAniList || plan?.anilist) && aniList.isSuccess && !authorised && <NotAuthorised />}
           {(making || applying) && (
             <Text role="status" size="sm">
-              {making ? "Making a plan." : plan?.anilist ? "Backing up AniList, then restoring entries." : "Backing up the server, then marking episodes as watched."} You can leave this page and it will carry on.
+              {making ? "Making a plan." : plan?.anilist ? "Backing up AniList, then restoring entries." : "Backing up the server, then marking the episodes you chose."} You can leave this page and it will carry on.
             </Text>
           )}
           {plan === null && !making && <Text tone="muted">No plan yet. Make one to see what would change.</Text>}

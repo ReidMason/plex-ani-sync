@@ -31,7 +31,7 @@ func (s *Server) Marks() map[string][]string {
 	for _, r := range s.Requests() {
 		path, query, _ := strings.Cut(r.URL, "?")
 		_, itemID, isMark := strings.Cut(path, markPath)
-		if !isMark {
+		if !isMark || r.Method != http.MethodPost {
 			continue
 		}
 		_, date, _ := strings.Cut(query, "datePlayed=")
@@ -41,7 +41,19 @@ func (s *Server) Marks() map[string][]string {
 	return marks
 }
 
-// FailMarks answers 500 to marking these items, which stay unplayed. Without any it stops failing.
+// Unmarks returns the ID of each item there was a request to mark as unplayed, in the order they came.
+func (s *Server) Unmarks() []string {
+	var unmarks []string
+	for _, r := range s.Requests() {
+		path, _, _ := strings.Cut(r.URL, "?")
+		if _, itemID, isMark := strings.Cut(path, markPath); isMark && r.Method == http.MethodDelete {
+			unmarks = append(unmarks, itemID)
+		}
+	}
+	return unmarks
+}
+
+// FailMarks answers 500 to marking these items as played or unplayed, which changes nothing. Without any it stops failing.
 func (s *Server) FailMarks(itemIDs ...string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -51,7 +63,7 @@ func (s *Server) FailMarks(itemIDs ...string) {
 	}
 }
 
-// RefuseMarks answers 403 to marking these items, which stay unplayed. Without any it stops refusing.
+// RefuseMarks answers 403 to marking these items as played or unplayed, which changes nothing. Without any it stops refusing.
 func (s *Server) RefuseMarks(itemIDs ...string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -87,6 +99,14 @@ func (e *Episode) playCount(username string) int {
 }
 
 func (s *Server) markPlayed(w http.ResponseWriter, r *http.Request, username string) {
+	s.receiveMark(w, r, username, func(e *Episode) { e.play(username, r.URL.Query().Get("datePlayed")) })
+}
+
+func (s *Server) markUnplayed(w http.ResponseWriter, r *http.Request, username string) {
+	s.receiveMark(w, r, username, func(e *Episode) { e.unplay(username) })
+}
+
+func (s *Server) receiveMark(w http.ResponseWriter, r *http.Request, username string, carryOut func(*Episode)) {
 	itemID := r.PathValue("item")
 	e := s.episode(itemID)
 	switch {
@@ -101,12 +121,12 @@ func (s *Server) markPlayed(w http.ResponseWriter, r *http.Request, username str
 		return
 	case s.goesDownOnMark:
 		if s.carriesOutLastMark {
-			e.play(username, r.URL.Query().Get("datePlayed"))
+			carryOut(e)
 		}
 		s.goesDownOnMark, s.down = false, true
 		panic(http.ErrAbortHandler)
 	}
-	e.play(username, r.URL.Query().Get("datePlayed"))
+	carryOut(e)
 	writeJSON(w, e.userData(username))
 }
 
@@ -139,7 +159,10 @@ func (e *Episode) play(username, date string) {
 func (s *Server) Unwatch(itemID, username string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	e := s.episode(itemID)
+	s.episode(itemID).unplay(username)
+}
+
+func (e *Episode) unplay(username string) {
 	// Episodes can be added with the same map.
 	e.PlayedBy, e.StartedBy, e.PlayCounts, e.ResumePositions = maps.Clone(e.PlayedBy), maps.Clone(e.StartedBy), maps.Clone(e.PlayCounts), maps.Clone(e.ResumePositions)
 	delete(e.PlayedBy, username)
