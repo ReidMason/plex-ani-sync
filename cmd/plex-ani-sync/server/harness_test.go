@@ -167,6 +167,8 @@ type app struct {
 	anilist    *anilisttest.Host
 	clock      *fakeClock
 	stop       func()
+	// dailyBackups leaves daily Backups on, as they are by default. Other tests switch them off, so that none runs when they move the clock.
+	dailyBackups bool
 }
 
 type appSettings struct {
@@ -217,6 +219,8 @@ func withConfigEdit(fn func(*server.Config)) appOption {
 	return func(s *appSettings) { s.configEdits = append(s.configEdits, fn) }
 }
 
+func withDailyBackups(s *appSettings) { s.dailyBackups = true }
+
 // restartOf starts against prev's database, key, clock and fakes, unless other options replace them.
 func restartOf(prev *app) appOption { return func(s *appSettings) { s.restart = prev } }
 
@@ -248,6 +252,7 @@ func tryStartApp(t *testing.T, opts ...appOption) (*app, error) {
 	a.plexServer = firstSet(a.plexServer, prev.plexServer, func() *plexservertest.Server { return plexservertest.New(t) })
 	a.datasets = firstSet(a.datasets, prev.datasets, func() *datasettest.Host { return datasettest.New(t) })
 	a.anilist = firstSet(a.anilist, prev.anilist, func() *anilisttest.Host { return anilisttest.New(t) })
+	a.dailyBackups = a.dailyBackups || prev.dailyBackups
 	a.clock = firstSet(a.clock, prev.clock, newFakeClock)
 	a.plexServer.SetClock(a.clock.Now)
 	for _, fn := range s.datasetSetup {
@@ -306,6 +311,9 @@ func (a *app) signedIn(sub, name string) *browser {
 	a.provider.SignInAs(sub, name)
 	b := a.browser()
 	b.signIn()
+	if !a.dailyBackups {
+		b.setDailyBackups(false)
+	}
 	return b
 }
 

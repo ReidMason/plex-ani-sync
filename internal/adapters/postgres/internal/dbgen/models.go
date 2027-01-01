@@ -52,6 +52,7 @@ type Backup struct {
 	Items             int32
 	ContentsEncrypted []byte
 	Incomplete        string
+	OriginAccountID   string
 }
 
 type JellyfinSignIn struct {
@@ -86,6 +87,9 @@ type MediaSource struct {
 	CreatedAt        pgtype.Timestamptz
 	Kind             string
 	IncludedInMirror bool
+	BackedUpAt       pgtype.Timestamptz
+	BackupFailure    string
+	BackupFailedAt   pgtype.Timestamptz
 }
 
 type MirrorLibrary struct {
@@ -177,11 +181,15 @@ type Tracker struct {
 	Username       string
 	CreatedAt      pgtype.Timestamptz
 	TokenEncrypted []byte
+	BackedUpAt     pgtype.Timestamptz
+	BackupFailure  string
+	BackupFailedAt pgtype.Timestamptz
 }
 
 type User struct {
-	ID          int64
-	OidcIssuer  string
-	OidcSubject string
-	CreatedAt   pgtype.Timestamptz
+	ID           int64
+	OidcIssuer   string
+	OidcSubject  string
+	CreatedAt    pgtype.Timestamptz
+	DailyBackups bool
 }

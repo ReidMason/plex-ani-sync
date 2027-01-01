@@ -86,7 +86,7 @@ If `pg_dump` can't connect, wait a few seconds and try again. If it says the dat
 | `LISTEN_ADDR` | Listen address, default `:8080` |
 | `ANILIST_CLIENT_ID` | AniList API client ID. Optional, but must be set together with `ANILIST_CLIENT_SECRET`; enables authorising Trackers on AniList. See [AniList setup](#anilist-setup) |
 | `ANILIST_CLIENT_SECRET` | AniList API client secret. Optional, but must be set together with `ANILIST_CLIENT_ID` |
-| `SCHEDULE_TIMEZONE` | IANA timezone whose midnight starts each Scheduled Sync day, default `UTC` |
+| `SCHEDULE_TIMEZONE` | IANA timezone whose midnight starts each day of daily Backups and Scheduled Syncs, default `UTC` |
 | `ANILIST_REQUESTS_PER_MINUTE` | Cap on requests to AniList, default `30` (AniList documents 90 but has lowered it before) |
 
 ## Authentik setup
@@ -109,6 +109,8 @@ Addresses must be reachable from inside the container, so not `localhost`.
 ## Backups
 
 The Backups page saves what each User has watched on a media server: the watched state, last played date, play count and resume position of every Episode in every show library. It also saves everything on each Entry of their AniList anime list, including private Entries and notes once AniList is authorised; otherwise only what is public, and the Backup is marked incomplete. Backups are kept when the server is removed from the app or AniList is unlinked. Backups don't protect against losing the app's own database, so back that up too.
+
+Everything is backed up each day after midnight, before that day's Scheduled Sync, unless a User switches it off on the Backups page. What failed, or was missed while the app wasn't running, is tried again on startup and then every hour. Daily Backups, and those made before a Restore, are deleted after 30 days, except the newest and the newest complete one of each server and AniList account. Backups made by hand or uploaded are kept until their User deletes them.
 
 A Backup can be downloaded as a file and uploaded again later, including to a fresh install. Files aren't encrypted. They hold no passwords or tokens, but do hold everything in the Backup, such as the server's address and file paths, or private AniList notes. An upload can be up to 16 MiB, and 64 MiB once decompressed, which is enough for over 100,000 Episodes. A reverse proxy in front of the app needs to allow bodies of that size (`client_max_body_size` in nginx, which is 1 MB by default).
 
