@@ -67,19 +67,23 @@ An Episode state: the User has played it at least once on any of their Media Sou
 _Avoid_: Seen, viewed, completed
 
 **Mirror**:
-Marking an Episode as played on a Media Source because it is Watched on another. The User sets each Media Source to Off, Both ways, Copy from only or Copy to only. Watched Episodes are pooled from the Mirrored Libraries of those that can be copied from, and those that can be copied to are brought up to date with the pool, without the User approving each change. One that is only copied to gives nothing to the others, and one that is only copied from is never changed. What the last one did is kept until the next. Media Sources that reach one server as the same account count as one that does whatever either allows, while different accounts on it stay separate. It never marks an Episode unwatched, and the play date it creates on a server is not a real one, so it never counts as when the Episode was last played.
+Marking an Episode as played on a Media Source because it is Watched on another, or as unwatched because of an Unwatch. The User sets each Media Source to Off, Both ways, Copy from only or Copy to only. Watched Episodes are pooled from the Mirrored Libraries of those that can be copied from, and those that can be copied to are brought up to date with the pool, without the User approving each change. One that is only copied to gives nothing to the others, and one that is only copied from is never changed. What the last one did is kept until the next. Media Sources that reach one server as the same account count as one that does whatever either allows, while different accounts on it stay separate. A Media Source is backed up just before anything on it is marked unwatched, and nothing is if that fails. The play date a Mirror creates on a server is not a real one, so it never counts as when the Episode was last played. It never changes a Tracker.
 _Avoid_: Sync (that is writing to a Tracker), two-way sync
 
+**Unwatch**:
+The User, or a Restore, marking an Episode unwatched on a Media Source where a Mirror last saw it Watched. The next Mirror carries it out on every other Media Source in Mirror holding the Episode, and it waits for those it can't change yet, during which the Episode isn't marked as played again. A later play, or a Restore of the Episode as played on any server, cancels it. An Episode missing, or added again, is not an Unwatch.
+_Avoid_: Unplay, removal (that is in a Restore Plan)
+
 **Mirror Plan**:
-The Episodes a Mirror would mark as played, and on which Media Source, plus those skipped and why, as they were when it was made. It is a dry run: nothing on it is approved or applied, and a Mirror reads the Media Sources afresh without using or changing it. The latest one is kept until another is made.
+The Episodes a Mirror would mark as played or unwatched, and on which Media Source, plus those skipped and why, as they were when it was made. It is a dry run: nothing on it is approved or applied, and a Mirror reads the Media Sources afresh without using or changing it. The latest one is kept until another is made.
 _Avoid_: Sync Plan
 
 **Mirror Record**:
-A permanent note of one attempt to mark an Episode as played on a Media Source: which User, Episode and server, whether it worked, the play date the server then showed and the real one, if known. Kept after the Media Source is removed, so a date Mirror created is never taken for a real one. The User doesn't approve what a Mirror changes, so this is where they can review it. A Restore keeps the same note of each Episode it marks as played or unplayed, saying that it was a Restore.
+A permanent note of one attempt to mark an Episode as played or unwatched on a Media Source: which User, Episode and server, which of the two, whether it worked, and for a play the play date the server then showed and the real one, if known. Kept after the Media Source is removed, so a date Mirror created is never taken for a real one. The User doesn't approve what a Mirror changes, so this is where they can review it. A Restore keeps the same note of each Episode it marks, saying that it was a Restore.
 _Avoid_: Audit Record (that is a change on a Tracker)
 
 **False Play**:
-A play Mirror or a Restore put on a server that carries a date the User didn't watch on, or may do because the server didn't confirm it. Its date is replaced by the real one, or by none if that isn't known, before it is used. A later play of the Episode is a real one, and so is any after a Restore marks it unwatched.
+A play Mirror or a Restore put on a server that carries a date the User didn't watch on, or may do because the server didn't confirm it. Its date is replaced by the real one, or by none if that isn't known, before it is used. A later play of the Episode is a real one, and so is any after a Mirror or a Restore marks it unwatched.
 _Avoid_: Fake play, mirrored date
 
 **Tracker**:
@@ -145,7 +149,7 @@ A Backup the project makes of each Media Source and Tracker that has none from t
 _Avoid_: Scheduled backup, auto backup
 
 **Restore**:
-Bringing a Media Source or Tracker back towards a Backup by writing chosen changes from a Restore Plan. A Media Source's Backup can go to any of the User's Media Sources, of either kind. What it writes to is backed up just before, and nothing is written if that fails. It is the only thing that marks an Episode unwatched, which also clears its play count and resume position on the server.
+Bringing a Media Source or Tracker back towards a Backup by writing chosen changes from a Restore Plan. A Media Source's Backup can go to any of the User's Media Sources, of either kind. What it writes to is backed up just before, and nothing is written if that fails. Marking an Episode unwatched also clears its play count and resume position on the server. A Mirror then carries either over to the other Media Sources, like the User's own change.
 _Avoid_: Import, rollback, revert
 
 **Restore Plan**:
