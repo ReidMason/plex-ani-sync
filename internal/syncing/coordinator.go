@@ -6,17 +6,17 @@ import (
 	"time"
 )
 
-// MirrorRun is a Mirror Plan being made or applied.
-type MirrorRun struct {
-	Kind      MirrorRunKind `json:"kind"`
-	StartedAt time.Time     `json:"startedAt"`
+// ActiveMirror is a Mirror Plan being made, or a Mirror running.
+type ActiveMirror struct {
+	Kind      ActiveMirrorKind `json:"kind"`
+	StartedAt time.Time        `json:"startedAt"`
 }
 
-type MirrorRunKind string
+type ActiveMirrorKind string
 
 const (
-	MirrorRunPlan  MirrorRunKind = "plan"
-	MirrorRunApply MirrorRunKind = "apply"
+	ActiveMirrorPlan ActiveMirrorKind = "plan"
+	ActiveMirrorRun  ActiveMirrorKind = "mirror"
 )
 
 // BackupRun is Backups being made, of every Media Source and Tracker unless it names one.
@@ -40,7 +40,7 @@ const (
 
 // reportedRun is what a page shows of an exclusive run. It is empty for a sync.
 type reportedRun struct {
-	mirror  *MirrorRun
+	mirror  *ActiveMirror
 	backup  *BackupRun
 	restore *RestoreRun
 }
@@ -139,6 +139,22 @@ func (c *runCoordinator) awaitIdle(ctx context.Context, userID int64) error {
 			return ctx.Err()
 		}
 	}
+}
+
+// awaitAll waits until nobody has an active run. It is for stopping, once no more can start.
+func (c *runCoordinator) awaitAll() {
+	for run := c.any(); run != nil; run = c.any() {
+		<-run.done
+	}
+}
+
+func (c *runCoordinator) any() *activeRun {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, run := range c.active {
+		return run
+	}
+	return nil
 }
 
 func (c *runCoordinator) reported(userID int64) reportedRun {

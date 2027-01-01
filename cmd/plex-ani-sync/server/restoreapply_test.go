@@ -533,9 +533,10 @@ func TestARestoreCannotOverlapAnotherRunAndIsReportedToItsUserUntilItEnds(t *tes
 	<-left
 	backingUp, _ := b.backUp(map[string]any{})
 	syncing, _ := b.syncNow()
-	mirroring, _ := b.makeMirrorPlan()
-	if kind := b.restoreRunKind(); kind != "apply" || backingUp != http.StatusConflict || syncing != http.StatusConflict || mirroring != http.StatusConflict {
-		t.Errorf("reported %q, backing up: status %d, syncing: %d, mirroring: %d", kind, backingUp, syncing, mirroring)
+	planning, _ := b.makeMirrorPlan()
+	mirroring, _ := b.mirrorNow()
+	if kind := b.restoreRunKind(); kind != "apply" || backingUp != http.StatusConflict || syncing != http.StatusConflict || planning != http.StatusConflict || mirroring != http.StatusConflict {
+		t.Errorf("reported %q, backing up: status %d, syncing: %d, planning a mirror: %d, mirroring: %d", kind, backingUp, syncing, planning, mirroring)
 	}
 	if kind := p.signedIn("sub-bob", "Bob").restoreRunKind(); kind != "" {
 		t.Errorf("reported %q to another user", kind)

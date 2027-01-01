@@ -470,6 +470,15 @@ func (s *Store) MirrorPlan(ctx context.Context, userID int64) (store.MirrorPlan,
 	return found(store.MirrorPlan{Plan: r.Plan, MadeAt: r.MadeAt.Time}, err)
 }
 
+func (s *Store) SaveMirrorRun(ctx context.Context, userID int64, r store.MirrorRun) error {
+	return s.q.UpsertMirrorRun(ctx, dbgen.UpsertMirrorRunParams{UserID: userID, Run: r.Run, RanAt: ts(r.RanAt)})
+}
+
+func (s *Store) LastMirrorRun(ctx context.Context, userID int64) (store.MirrorRun, error) {
+	r, err := s.q.GetMirrorRun(ctx, userID)
+	return found(store.MirrorRun{Run: r.Run, RanAt: r.RanAt.Time}, err)
+}
+
 func (s *Store) InsertMirrorRecord(ctx context.Context, r store.MirrorRecord) (int64, error) {
 	e := r.Episode
 	return s.q.InsertMirrorRecord(ctx, dbgen.InsertMirrorRecordParams{

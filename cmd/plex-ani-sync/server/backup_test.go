@@ -349,7 +349,7 @@ func TestABackupHoldsTheRealDatesOfFalsePlaysOrNoneWhenNotKnown(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			p, b, jellyfin, plex := droppedToPlex(t, c.playedBy)
-			b.mirrorTo(plex.URL).assertCounts(t, 2, 0, 0)
+			b.mustMirror().assertCounts(t, 2, 0, 0)
 			b.removeServer(jellyfin.URL)
 			p.clock.Advance(time.Hour)
 			playedAgain := p.clock.Now()
@@ -649,10 +649,11 @@ func TestABackupCannotOverlapASyncOrMirrorAndIsReportedToItsUserUntilItEnds(t *t
 	}
 	bobs, mirrors := bob.backupStatus().Run, b.mirrorRunKind()
 	syncStatus := <-b.syncNowInBackground(context.Background())
-	mirrorStatus, _ := b.makeMirrorPlan()
+	planStatus, _ := b.makeMirrorPlan()
+	mirrorStatus, _ := b.mirrorNow()
 	release()
-	if status := <-backedUp; status != http.StatusOK || syncStatus != http.StatusConflict || mirrorStatus != http.StatusConflict {
-		t.Errorf("backup status %d, sync during it %d, mirror during it %d", status, syncStatus, mirrorStatus)
+	if status := <-backedUp; status != http.StatusOK || syncStatus != http.StatusConflict || planStatus != http.StatusConflict || mirrorStatus != http.StatusConflict {
+		t.Errorf("backup status %d, sync during it %d, mirror plan during it %d, mirror during it %d", status, syncStatus, planStatus, mirrorStatus)
 	}
 	if after := b.backupStatus().Run; bobs != nil || mirrors != "" || after != nil {
 		t.Errorf("reported %+v to another user, %q as a mirror and %+v afterwards", bobs, mirrors, after)

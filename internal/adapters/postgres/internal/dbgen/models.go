@@ -130,6 +130,12 @@ type MirrorRecord struct {
 	MarkedAs            string
 }
 
+type MirrorRun struct {
+	UserID int64
+	Run    []byte
+	RanAt  pgtype.Timestamptz
+}
+
 type PlexAccount struct {
 	UserID         int64
 	TokenEncrypted []byte

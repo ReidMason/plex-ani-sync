@@ -19,8 +19,8 @@ const (
 	failureStopping          = "Not tried, because the app was stopping"
 )
 
-func writesOf(approved []*approvedEpisode) []*approvedCopy {
-	out := make([]*approvedCopy, len(approved))
+func writesOf(approved []*approvedEpisode) []*copyToMark {
+	out := make([]*copyToMark, len(approved))
 	for i, a := range approved {
 		out[i] = a.write
 	}
@@ -60,7 +60,7 @@ func (w *serverWrites) unwatchAll(ctx context.Context, opened mediasource.Restor
 		})
 	}
 	_ = g.Wait()
-	w.logger.Info("episodes marked as unwatched on media source", "user_id", w.userID, "media_source_id", w.source.ID, "approved", len(approved), "written", countWritten(writesOf(approved)))
+	w.log(ctx).Info("episodes marked as unwatched on media source", "user_id", w.userID, "media_source_id", w.source.ID, "approved", len(approved), "written", countWritten(writesOf(approved)))
 }
 
 func (w *serverWrites) unwatch(ctx context.Context, opened mediasource.RestorableSource, a *approvedEpisode) {
@@ -68,9 +68,9 @@ func (w *serverWrites) unwatch(ctx context.Context, opened mediasource.Restorabl
 	if c.failure = w.whyNotTried(ctx); c.failure != "" || !w.isPlayedAsBackedUp(ctx, a) {
 		return
 	}
-	ids, err := w.record(ctx, []*approvedCopy{c}, store.MarkedAsUnwatched)
+	ids, err := w.record(ctx, []*copyToMark{c}, store.MarkedAsUnwatched)
 	if err != nil {
-		w.logger.Error("could not record an unwatch", "user_id", w.userID, "error", err)
+		w.log(ctx).Error("could not record an unwatch", "user_id", w.userID, "error", err)
 		c.failure = failureNotRecordable
 		return
 	}
@@ -78,14 +78,14 @@ func (w *serverWrites) unwatch(ctx context.Context, opened mediasource.Restorabl
 	w.noteAnswer(err)
 	result := store.MirrorResult{Outcome: store.MirrorSucceeded}
 	if err != nil {
-		w.logger.Warn("unwatch failed", "user_id", w.userID, "media_source_id", w.source.ID, "item_id", c.itemID, "error", err)
+		w.log(ctx).Warn("unwatch failed", "user_id", w.userID, "media_source_id", w.source.ID, "item_id", c.itemID, "error", err)
 		result = resultOfFailedMark(err)
 		c.failure = result.Failure
 	} else {
 		c.outcome = copyWritten
 	}
 	if err := w.db.FinishMirrorRecord(context.WithoutCancel(ctx), ids[0], result); err != nil {
-		w.logger.Error("could not record the result of an unwatch", "user_id", w.userID, "mirror_record_id", ids[0], "error", err)
+		w.log(ctx).Error("could not record the result of an unwatch", "user_id", w.userID, "mirror_record_id", ids[0], "error", err)
 	}
 }
 
@@ -101,7 +101,7 @@ func (w *serverWrites) isPlayedAsBackedUp(ctx context.Context, a *approvedEpisod
 	state, err := w.opened.PlayState(ctx, a.write.itemID)
 	switch {
 	case err != nil:
-		w.logger.Warn("could not check an item before unwatching it", "user_id", w.userID, "media_source_id", w.source.ID, "item_id", a.write.itemID, "error", err)
+		w.log(ctx).Warn("could not check an item before unwatching it", "user_id", w.userID, "media_source_id", w.source.ID, "item_id", a.write.itemID, "error", err)
 		a.write.failure = w.noteUnreadable(ctx, err)
 	case !state.Played:
 		a.write.outcome = copyNotNeeded

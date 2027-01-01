@@ -1,18 +1,22 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import {
   type MediaSource,
-  type MirrorChange,
   type MirrorEpisode,
+  type MirrorLeft,
   type MirrorPlan,
   type MirrorPlanEpisode,
+  type MirrorRun,
+  type MirrorServers,
   TooFewReachable,
-  applyMirrorPlan,
   makeMirrorPlan,
+  mirrorFailure,
+  mirrorNow,
+  useActiveMirror,
+  useLastMirrorRun,
   useMediaSources,
   useMirrorPlan,
-  useMirrorRun,
 } from "@/api";
 import { AppLink } from "@/components/AppLink";
 import { MediaSourceKind, kindNames } from "@/components/MediaSourceKind";
@@ -30,7 +34,6 @@ import {
   Button,
   Card,
   CardContent,
-  Checkbox,
   Chip,
   ChipGroup,
   Collapsible,
@@ -44,7 +47,6 @@ import {
   Skeleton,
   SwapFade,
   Text,
-  toast,
 } from "@reidmason/ui";
 
 type ShowChanges = MirrorPlan["shows"][number];
@@ -75,168 +77,69 @@ export function Place({ episode }: { episode: MirrorEpisode }) {
   );
 }
 
-const changeId = (server: ServerChanges, { itemIds }: MirrorPlanEpisode) => `${server.id} ${itemIds.join(" ")}`;
-
-const changeIds = (servers: ServerChanges[]) => servers.flatMap((server) => server.episodes.map((e) => changeId(server, e)));
-
 const sharingFileWith = (server: ServerChanges, episode: MirrorPlanEpisode) =>
-  episode.sharedFile ? server.episodes.filter((e) => e.sharedFile === episode.sharedFile) : [episode];
+  episode.sharedFile ? server.episodes.filter((e) => e !== episode && e.sharedFile === episode.sharedFile).length : 0;
 
-interface Rejections {
-  rejected: Set<string>;
-  setRejected: (ids: string[], rejected: boolean) => void;
-  disabled: boolean;
-}
-
-export function tickOf(ids: string[], rejected: Set<string>) {
-  const ticked = ids.filter((id) => !rejected.has(id)).length;
-  if (ticked === 0) return false;
-  return ticked === ids.length || "indeterminate";
-}
-
-function GroupCheckbox({ servers, label, rejections, className }: { servers: ServerChanges[]; label: string; rejections: Rejections; className?: string }) {
-  const ids = changeIds(servers);
+function Server({ server }: { server: ServerChanges }) {
   return (
-    <Checkbox
-      aria-label={label}
-      className={className}
-      checked={tickOf(ids, rejections.rejected)}
-      disabled={rejections.disabled}
-      onCheckedChange={(checked) => rejections.setRejected(ids, checked === false)}
-    />
+    <AccordionItem value={String(server.id)}>
+      <AccordionTrigger>
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1 whitespace-normal">
+          <MediaSourceKind kind={server.kind} />{" "}
+          <span className="min-w-0 font-mono text-sm font-normal break-all">{server.url}</span>{" "}
+          <Text as="span" size="sm" tone="muted" className="font-normal">
+            {countOf(episodeCount(server.episodes), "episode")}
+          </Text>
+        </span>
+      </AccordionTrigger>
+      <AccordionContent>
+        <ul className="flex flex-col gap-2 text-sm">
+          {server.episodes.map((e) => {
+            const others = sharingFileWith(server, e);
+            return (
+              <li key={e.itemIds.join(" ")}>
+                <Place episode={e} />
+                {others > 0 && (
+                  <Text size="xs" tone="muted">
+                    In one file with {countOf(others, "other episode")}, so they are marked together
+                  </Text>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </AccordionContent>
+    </AccordionItem>
   );
 }
 
-export function Failures({ episodes }: { episodes: (MirrorEpisode & { failure?: string })[] }) {
-  const reasons = [...new Set(episodes.flatMap((e) => e.failure ?? []))];
-  return reasons.map((reason) => (
-    <Text key={reason} size="sm" className="pb-2 text-destructive">
-      {countOf(episodeCount(episodes.filter((e) => e.failure === reason)), "episode")} not marked: {reason}
-    </Text>
-  ));
-}
-
-function Server({ show, server, rejections }: { show: ShowChanges; server: ServerChanges; rejections: Rejections }) {
-  return (
-    <div className="flex items-start gap-3">
-      <GroupCheckbox servers={[server]} label={`${show.title} on ${server.url}`} rejections={rejections} className="mt-4" />
-      <AccordionItem value={String(server.id)} className="min-w-0 flex-1">
-        <AccordionTrigger>
-          <span className="flex flex-wrap items-center gap-x-3 gap-y-1 whitespace-normal">
-            <MediaSourceKind kind={server.kind} />{" "}
-            <span className="min-w-0 font-mono text-sm font-normal break-all">{server.url}</span>{" "}
-            <Text as="span" size="sm" tone="muted" className="font-normal">
-              {countOf(episodeCount(server.episodes), "episode")}
-            </Text>
-          </span>
-        </AccordionTrigger>
-        <Failures episodes={server.episodes} />
-        <AccordionContent>
-          <ul className="flex flex-col gap-2 text-sm">
-            {server.episodes.map((e) => {
-              const id = changeId(server, e);
-              const tickedTogether = sharingFileWith(server, e);
-              return (
-                <li key={id}>
-                  <Checkbox
-                    label={<Place episode={e} />}
-                    checked={!rejections.rejected.has(id)}
-                    disabled={rejections.disabled}
-                    onCheckedChange={(checked) => rejections.setRejected(tickedTogether.map((other) => changeId(server, other)), checked === false)}
-                  />
-                  {tickedTogether.length > 1 && (
-                    <Text size="xs" tone="muted">
-                      In one file with {countOf(tickedTogether.length - 1, "other episode")}, so they are ticked together
-                    </Text>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </AccordionContent>
-      </AccordionItem>
-    </div>
-  );
-}
-
-interface ShowsToChangeProps {
-  shows: ShowChanges[];
-  busy: boolean;
-  marking: boolean;
-  onApprove: (changes: MirrorChange[]) => void;
-}
-
-function ShowsToChange({ shows, busy, marking, onApprove }: ShowsToChangeProps) {
-  const [rejected, setAllRejected] = useState<Set<string>>(new Set());
-  const rejections: Rejections = {
-    rejected,
-    setRejected: (ids, isRejected) => setAllRejected((prev) => new Set(isRejected ? [...prev, ...ids] : [...prev].filter((id) => !ids.includes(id)))),
-    disabled: busy,
-  };
-  const [markingShow, setMarkingShow] = useState<number | null>(null);
-  const servers = shows.flatMap((show) => show.mediaSources);
-  const tickedOn = (on: ServerChanges[]) =>
-    on.flatMap((server) => server.episodes.filter((e) => !rejected.has(changeId(server, e))).map((episode) => ({ server, episode })));
-  const approved = tickedOn(servers);
-  const approve = (ticked: typeof approved, show: number | null) => {
-    setMarkingShow(show);
-    onApprove(ticked.map(({ server, episode }) => ({ mediaSourceId: server.id, itemIds: episode.itemIds })));
-  };
+function ShowsToChange({ shows }: { shows: ShowChanges[] }) {
   if (shows.length === 0) return <Text tone="muted">No shows to change match your search or filter.</Text>;
   return (
-    <section className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <Heading level={2} size={3}>
-          Shows to change ({shows.length})
-        </Heading>
-        <Button
-          size="sm"
-          disabled={busy || approved.length === 0}
-          loading={marking && markingShow === null}
-          onClick={() => approve(approved, null)}
-        >
-          Mark {countOf(episodeCount(approved.map((a) => a.episode)), "episode")} as played
-        </Button>
-      </div>
-      {servers.some((server) => server.kind === "plex") && (
+    <div className="flex flex-col gap-3">
+      <Heading level={3} size={4}>
+        Shows to change ({shows.length})
+      </Heading>
+      {shows.some((show) => show.mediaSources.some((server) => server.kind === "plex")) && (
         <Text size="sm" tone="muted">
-          Plex will show these episodes as watched today. AniList syncs use the real dates instead.
+          Plex will show these episodes as watched on the day they are mirrored. AniList syncs use the real dates instead.
         </Text>
       )}
-      <Checkbox
-        label="Select all"
-        checked={tickOf(changeIds(servers), rejected)}
-        disabled={busy}
-        onCheckedChange={(checked) => rejections.setRejected(changeIds(servers), checked === false)}
-      />
       <List>
         {shows.map((show) => (
           <ListItem key={show.tvdbId} className="flex-col items-stretch gap-2">
-            <div className="flex items-center gap-3">
-              <GroupCheckbox servers={show.mediaSources} label={show.title} rejections={rejections} />
-              <Heading level={3} size={4} className="min-w-0 flex-1">
-                {show.title}
-              </Heading>
-              <Button
-                size="sm"
-                variant="outline"
-                aria-label={`Mark ${show.title} as played`}
-                disabled={busy || tickedOn(show.mediaSources).length === 0}
-                loading={marking && markingShow === show.tvdbId}
-                onClick={() => approve(tickedOn(show.mediaSources), show.tvdbId)}
-              >
-                Mark
-              </Button>
-            </div>
+            <Heading level={4} size={4}>
+              {show.title}
+            </Heading>
             <Accordion type="multiple">
               {show.mediaSources.map((server) => (
-                <Server key={server.id} show={show} server={server} rejections={rejections} />
+                <Server key={server.id} server={server} />
               ))}
             </Accordion>
           </ListItem>
         ))}
       </List>
-    </section>
+    </div>
   );
 }
 
@@ -251,14 +154,16 @@ function NothingToChange({ plan }: { plan: MirrorPlan }) {
   );
 }
 
-function Skipped({ skipped, searching }: { skipped: MirrorPlan["skipped"]; searching: boolean }) {
-  if (skipped.length === 0) return null;
+function Left({ title, left, defaultOpen }: { title: string; left: MirrorLeft[]; defaultOpen: boolean }) {
+  if (left.length === 0) return null;
   return (
-    <Collapsible key={String(searching)} defaultOpen={searching}>
-      <CollapsibleTrigger>Skipped ({skipped.length})</CollapsibleTrigger>
+    <Collapsible key={String(defaultOpen)} defaultOpen={defaultOpen}>
+      <CollapsibleTrigger>
+        {title} ({left.length})
+      </CollapsibleTrigger>
       <CollapsibleContent>
         <List>
-          {skipped.map((s, i) => (
+          {left.map((s, i) => (
             <ListItem key={i} className="flex-col items-start gap-1">
               <Text className="font-medium">{s.title}</Text>
               <Text size="sm" tone="muted" className="break-all">
@@ -282,22 +187,21 @@ function Skipped({ skipped, searching }: { skipped: MirrorPlan["skipped"]; searc
   );
 }
 
-function PlanNotices({ plan }: { plan: MirrorPlan }) {
+function ServerNotices({ servers, children }: { servers: MirrorServers; children: ReactNode }) {
   return (
     <>
-      <UnavailableWarning sources={plan.unavailableMediaSources}>This plan was made from the other included servers.</UnavailableWarning>
-      {plan.mediaSourcesWithoutLibraries && (
+      <UnavailableWarning sources={servers.unavailableMediaSources}>{children}</UnavailableWarning>
+      {servers.mediaSourcesWithoutLibraries && (
         <Alert variant="warning" className="wrap-anywhere">
-          No libraries are mirrored on {plan.mediaSourcesWithoutLibraries.map((s) => s.url).join(", ")}, so there was nothing to compare.{" "}
+          No libraries are mirrored on {servers.mediaSourcesWithoutLibraries.map((s) => s.url).join(", ")}, so there was nothing to compare.{" "}
           <AppLink to="/media-sources">Choose libraries</AppLink>
         </Alert>
       )}
-      {plan.sameServers?.map((s) => (
+      {servers.sameServers?.map((s) => (
         <Alert key={s.id} variant="info" className="wrap-anywhere">
           {s.url} is the same server and account as {s.sameAs.url}, so they count as one.
         </Alert>
       ))}
-      {plan.shows.length === 0 && <NothingToChange plan={plan} />}
     </>
   );
 }
@@ -330,53 +234,79 @@ function ServerFilter({ servers, chosen, onChoose }: ServerFilterProps) {
   );
 }
 
-interface PlanProps {
-  plan: MirrorPlan;
-  outdated: boolean;
-  busy: boolean;
-  marking: boolean;
-  onApprove: (changes: MirrorChange[]) => void;
-}
-
-function Plan({ plan, outdated, ...approval }: PlanProps) {
+function Plan({ plan, outdated }: { plan: MirrorPlan; outdated: boolean }) {
   const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState<MediaSource | null>(null);
   const searched = query.trim().toLowerCase();
   const matches = (title: string) => title.toLowerCase().includes(searched);
   const isShown = (server: MediaSource) => !chosen || server.id === chosen.id;
-  // The chosen server stays listed once nothing is left to change on it, so the others don't reappear ready to approve.
-  const changeable = [...plan.shows.flatMap((show) => show.mediaSources), ...plan.skipped.map((s) => s.mediaSource), ...(chosen ? [chosen] : [])];
-  const servers = [...new Map(changeable.map((s) => [s.id, s])).values()].sort((a, b) => a.id - b.id);
+  // A newer plan may not mention the chosen server, which must stay listed to be unchosen.
+  const mentioned = [...plan.shows.flatMap((show) => show.mediaSources), ...plan.skipped.map((s) => s.mediaSource), ...(chosen ? [chosen] : [])];
+  const servers = [...new Map(mentioned.map((s) => [s.id, s])).values()].sort((a, b) => a.id - b.id);
   const shows = plan.shows
     .filter((show) => matches(show.title))
     .map((show) => ({ ...show, mediaSources: show.mediaSources.filter(isShown) }))
     .filter((show) => show.mediaSources.length > 0);
   return (
     <SwapFade swapKey={plan.madeAt} className="flex flex-col gap-6">
-      {!outdated && <PlanNotices plan={plan} />}
+      {!outdated && (
+        <>
+          <ServerNotices servers={plan}>This plan was made from the other included servers.</ServerNotices>
+          {plan.shows.length === 0 && <NothingToChange plan={plan} />}
+        </>
+      )}
       {(plan.shows.length > 0 || plan.skipped.length > 0) && (
         <div className="flex flex-col gap-3">
           <SearchInput aria-label="Search shows" placeholder="Search shows" value={query} onChange={(e) => setQuery(e.target.value)} />
           <ServerFilter servers={servers} chosen={chosen} onChoose={setChosen} />
         </div>
       )}
-      {plan.shows.length > 0 && <ShowsToChange key={plan.madeAt} shows={shows} {...approval} />}
-      <Skipped skipped={plan.skipped.filter((s) => matches(s.title) && isShown(s.mediaSource))} searching={searched !== ""} />
+      {plan.shows.length > 0 && <ShowsToChange shows={shows} />}
+      <Left title="Skipped" left={plan.skipped.filter((s) => matches(s.title) && isShown(s.mediaSource))} defaultOpen={searched !== ""} />
     </SwapFade>
   );
 }
 
+const leftCount = (left: MirrorLeft[]) => episodeCount(left.flatMap((s) => s.episodes));
+
+function skippedSummary(skipped: MirrorLeft[]) {
+  const shows = countOf(skipped.filter((s) => s.episodes.length === 0).length, "show");
+  const episodes = leftCount(skipped);
+  return `${episodes > 0 ? `${shows} and ${countOf(episodes, "episode")}` : shows} skipped`;
+}
+
 function planSummary({ shows, skipped }: MirrorPlan) {
   const proposed = episodeCount(shows.flatMap((show) => show.mediaSources).flatMap((server) => server.episodes));
-  const skippedShows = countOf(skipped.filter((s) => s.episodes.length === 0).length, "show");
-  const skippedEpisodes = episodeCount(skipped.flatMap((s) => s.episodes));
-  const allSkipped = skippedEpisodes > 0 ? `${skippedShows} and ${countOf(skippedEpisodes, "episode")}` : skippedShows;
-  return `${countOf(proposed, "episode")} to mark as played, ${allSkipped} skipped`;
+  return `${countOf(proposed, "episode")} to mark as played, ${skippedSummary(skipped)}`;
 }
+
+const readNothing = ({ failure, marked, failed }: MirrorRun) => failure !== undefined && marked === 0 && failed.length === 0;
+
+function runSummary({ marked, notNeeded, failed, skipped }: MirrorRun) {
+  const since = notNeeded > 0 ? `, ${notNeeded.toLocaleString()} played in the meantime` : "";
+  return `${countOf(marked, "episode")} marked as played, ${leftCount(failed).toLocaleString()} failed${since}, ${skippedSummary(skipped)}`;
+}
+
+function LastRun({ run }: { run: MirrorRun }) {
+  return (
+    <SwapFade swapKey={run.ranAt} className="flex flex-col gap-3">
+      <Text tone="muted">
+        {readNothing(run) ? "Tried" : "Last ran"} <Time value={run.ranAt} /> · {readNothing(run) ? "nothing was marked" : runSummary(run)}
+      </Text>
+      {run.failure && <Alert variant="destructive">{mirrorFailure(run.failure)}</Alert>}
+      <ServerNotices servers={run}>{!run.failure && "The other included servers were mirrored."}</ServerNotices>
+      <Left title="Failed" left={run.failed} defaultOpen />
+      <Left title="Skipped" left={run.skipped} defaultOpen={false} />
+    </SwapFade>
+  );
+}
+
+const refreshedByRun = ["mirror-last-run", "mirror-records", "anime"];
 
 export function Mirror() {
   const queryClient = useQueryClient();
   const stored = useMirrorPlan();
+  const lastRun = useLastMirrorRun();
   const included = useMediaSources(true).data?.filter((s) => s.includedInMirror).length;
   const tooFewIncluded = included !== undefined && included < 2;
   const make = useMutation({
@@ -387,95 +317,101 @@ export function Mirror() {
       refreshSignIn(queryClient);
     },
   });
-  const apply = useMutation({
-    mutationFn: applyMirrorPlan,
-    onSuccess: ({ plan, written, notNeeded, failed }) => {
-      queryClient.setQueryData(["mirror-plan"], plan);
-      if (written > 0) toast.success(`Marked ${countOf(written, "episode")} as played`);
-      if (notNeeded > 0) toast.info(`${countOf(notNeeded, "episode")} no longer needed marking`);
-      if (failed > 0) toast.error(`${countOf(failed, "episode")} could not be marked`);
-    },
-    onError: () => queryClient.invalidateQueries({ queryKey: ["mirror-plan"] }),
+  const run = useMutation({
+    mutationFn: mirrorNow,
     onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: ["mirror-run"] });
-      void queryClient.invalidateQueries({ queryKey: ["anime"] });
+      for (const key of ["mirror-run", "mirror-records", "anime"]) void queryClient.invalidateQueries({ queryKey: [key] });
       refreshSignIn(queryClient);
+      return queryClient.invalidateQueries({ queryKey: ["mirror-last-run"] });
     },
   });
-  const elsewhere = useRunFromElsewhere(useMirrorRun(), "mirror-plan", make.isPending || apply.isPending);
+  const elsewhere = useRunFromElsewhere(useActiveMirror(), "mirror-plan", make.isPending || run.isPending, refreshedByRun);
   const making = make.isPending || elsewhere.kind === "plan";
-  const marking = apply.isPending || elsewhere.kind === "apply";
-  const failedToMake = make.isError || elsewhere.madeNoPlan;
+  const mirroring = run.isPending || elsewhere.kind === "mirror";
+  const cannotStart = included === undefined || tooFewIncluded || elsewhere.isPending;
+  const start = (mutation: typeof make | typeof run) => {
+    make.reset();
+    run.reset();
+    elsewhere.dismiss();
+    mutation.mutate();
+  };
+  // A run that couldn't happen is kept as the last one, which already says why.
+  const isErrorKept = lastRun.data?.failure !== undefined && mirrorFailure(lastRun.data.failure) === run.error?.message;
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title="Mirror" description="Mark episodes watched on one media source as played on the others." />
-      <Card size="sm">
-        <CardContent className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <Heading level={2} size={3}>
-                Plan
-              </Heading>
-              {stored.isPending && <Skeleton role="status" aria-label="Loading plan" className="h-6 w-64 max-w-full" />}
-              {stored.data && !making && (
-                <Text tone="muted">
-                  Made <Time value={stored.data.madeAt} /> · {planSummary(stored.data)}
-                </Text>
-              )}
-              {stored.data === null && !making && <Text tone="muted">No plan yet. Make one to see what would be marked as played.</Text>}
-            </div>
-            <Button
-              variant={stored.data ? "outline" : "primary"}
-              disabled={stored.isPending || included === undefined || tooFewIncluded || elsewhere.isPending || marking}
-              loading={making}
-              onClick={() => {
-                apply.reset();
-                elsewhere.dismiss();
-                make.mutate();
-              }}
-            >
-              {stored.data ? "Make a new plan" : "Make a plan"}
-            </Button>
-          </div>
-          {(making || marking) && (
-            <Text role="status" size="sm">
-              {making ? "Making a plan." : "Marking episodes as played."} You can leave this page and it will carry on.
-            </Text>
-          )}
-          {tooFewIncluded ? (
-            <Alert variant="warning">
-              <span>
-                A plan needs at least two media sources included in Mirror, and you have {included === 0 ? "none" : "one"}.{" "}
-                <AppLink to="/media-sources">Choose media sources</AppLink>
-              </span>
-            </Alert>
-          ) : (
-            <Text size="xs" tone="muted">
-              Making a plan only reads your servers. Nothing is marked as played until you approve it below.
-            </Text>
-          )}
-        </CardContent>
-      </Card>
-      {stored.isError && <Alert variant="destructive">{stored.error.message}</Alert>}
-      {elsewhere.madeNoPlan && !make.isError && <Alert variant="destructive">The last attempt ended without making a plan. Make a new one to see why.</Alert>}
-      {make.isError && <Alert variant="destructive">{make.error.message}</Alert>}
-      {make.error instanceof TooFewReachable && <UnavailableWarning sources={make.error.unavailable} />}
-      {apply.isError && <Alert variant="destructive">{apply.error.message}</Alert>}
-      {apply.data && <UnavailableWarning sources={apply.data.unavailableMediaSources}>Changes that could not be checked were left in the plan.</UnavailableWarning>}
-      {stored.data && !making && (
-        <Plan
-          plan={stored.data}
-          outdated={failedToMake}
-          busy={marking}
-          marking={marking}
-          onApprove={(changes) => {
-            make.reset();
-            elsewhere.dismiss();
-            apply.mutate(changes);
-          }}
-        />
+      {tooFewIncluded && (
+        <Alert variant="warning">
+          <span>
+            Mirror needs at least two media sources included, and you have {included === 0 ? "none" : "one"}.{" "}
+            <AppLink to="/media-sources">Choose media sources</AppLink>
+          </span>
+        </Alert>
       )}
+      <section aria-labelledby="mirror-now">
+        <Card size="sm">
+          <CardContent className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+              <Heading level={2} size={3} id="mirror-now">
+                Last run
+              </Heading>
+              <Button disabled={cannotStart || making} loading={mirroring} onClick={() => start(run)}>
+                Mirror now
+              </Button>
+            </div>
+            {lastRun.isPending && <Skeleton role="status" aria-label="Loading last run" className="h-6 w-64 max-w-full" />}
+            {mirroring && (
+              <Text role="status" size="sm">
+                Mirroring. You can leave this page and it will carry on.
+              </Text>
+            )}
+            {lastRun.data === null && !mirroring && <Text tone="muted">Mirror hasn't run yet.</Text>}
+            {lastRun.isError && <Alert variant="destructive">{lastRun.error.message}</Alert>}
+            {run.isError && !isErrorKept && <Alert variant="destructive">{run.error.message}</Alert>}
+            {lastRun.data && !mirroring && <LastRun run={lastRun.data} />}
+            <Text size="xs" tone="muted">
+              Mirror now reads your servers and marks everything it finds as played, without asking. Make a plan first to see what it would do.
+            </Text>
+          </CardContent>
+        </Card>
+      </section>
+      <section aria-labelledby="mirror-plan" className="flex flex-col gap-6">
+        <Card size="sm">
+          <CardContent className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <Heading level={2} size={3} id="mirror-plan">
+                  Plan
+                </Heading>
+                {stored.isPending && <Skeleton role="status" aria-label="Loading plan" className="h-6 w-64 max-w-full" />}
+                {stored.data && !making && (
+                  <Text tone="muted">
+                    Made <Time value={stored.data.madeAt} /> · {planSummary(stored.data)}
+                  </Text>
+                )}
+                {stored.data === null && !making && <Text tone="muted">No plan yet. Make one to see what would be marked as played.</Text>}
+              </div>
+              <Button variant="outline" disabled={cannotStart || stored.isPending || mirroring} loading={making} onClick={() => start(make)}>
+                {stored.data ? "Make a new plan" : "Make a plan"}
+              </Button>
+            </div>
+            {making && (
+              <Text role="status" size="sm">
+                Making a plan. You can leave this page and it will carry on.
+              </Text>
+            )}
+            <Text size="xs" tone="muted">
+              A plan is a dry run. It only reads your servers, and Mirror now reads them again rather than using it.
+            </Text>
+          </CardContent>
+        </Card>
+        {stored.isError && <Alert variant="destructive">{stored.error.message}</Alert>}
+        {elsewhere.madeNoPlan && !make.isError && <Alert variant="destructive">The last attempt ended without making a plan. Make a new one to see why.</Alert>}
+        {make.isError && <Alert variant="destructive">{make.error.message}</Alert>}
+        {make.error instanceof TooFewReachable && <UnavailableWarning sources={make.error.unavailable} />}
+        {stored.data && !making && <Plan plan={stored.data} outdated={make.isError || elsewhere.madeNoPlan} />}
+      </section>
     </div>
   );
 }

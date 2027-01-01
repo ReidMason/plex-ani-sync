@@ -1,0 +1,129 @@
+package syncing
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/ReidMason/plex-ani-sync/internal/mirror"
+	"github.com/ReidMason/plex-ani-sync/internal/store"
+)
+
+// mirrorFailure is why a Mirror couldn't happen, or stopped early.
+type mirrorFailure string
+
+const (
+	mirrorFailedPoolTooSmall mirrorFailure = "mirror_pool_too_small"
+	mirrorFailedSameServer   mirrorFailure = "mirror_same_server"
+	mirrorFailedTooFewRead   mirrorFailure = "too_few_reachable"
+	mirrorFailedInterrupted  mirrorFailure = "interrupted"
+	mirrorFailedInternal     mirrorFailure = "internal_error"
+)
+
+// MirrorRun is what one Mirror did. It has a Failure when it couldn't happen, or was cut short by the app stopping.
+type MirrorRun struct {
+	mirrorRunContent
+	RanAt time.Time `json:"ranAt"`
+}
+
+// mirrorRunContent counts Episodes. NotNeeded ones were played between being read and being marked.
+type mirrorRunContent struct {
+	Trigger   syncTrigger   `json:"trigger"`
+	Failure   mirrorFailure `json:"failure,omitempty"`
+	Marked    int           `json:"marked"`
+	NotNeeded int           `json:"notNeeded"`
+	// Failed are the changes that weren't made, in the form of Skipped.
+	Failed  []mirror.Skipped `json:"failed"`
+	Skipped []mirror.Skipped `json:"skipped"`
+	mirrorPoolJSON
+}
+
+// LastMirrorRun returns nil when the User has never mirrored.
+func (sy *syncer) LastMirrorRun(ctx context.Context, userID int64) (*MirrorRun, error) {
+	row, err := sy.db.LastMirrorRun(ctx, userID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	run := &MirrorRun{RanAt: row.RanAt}
+	return run, json.Unmarshal(row.Run, &run.mirrorRunContent)
+}
+
+// MirrorNow reads the Media Sources included in Mirror afresh and makes every change found. It fails like MakeMirrorPlan, and then changes nothing.
+func (sy *syncer) MirrorNow(userID int64) (MirrorRun, error) {
+	release, ok := sy.coordinator.exclusive(userID, reportedRun{mirror: &ActiveMirror{Kind: ActiveMirrorRun, StartedAt: sy.now()}})
+	if !ok {
+		sy.logger.Info("mirror refused, another run is active", "user_id", userID)
+		return MirrorRun{}, ErrSyncInProgress
+	}
+	defer release()
+	// A User who leaves the page midway still gets everything mirrored.
+	return sy.runMirror(sy.runCtx, userID, triggerManual)
+}
+
+// runMirror is the only way Mirror changes a Media Source. The caller must hold the User's exclusive turn. The run is kept as their last one, even when
+// it returns why it couldn't happen.
+func (sy *syncer) runMirror(ctx context.Context, userID int64, trigger syncTrigger) (MirrorRun, error) {
+	ctx = sy.startMirrorLog(ctx, userID, ActiveMirrorRun, trigger)
+	run := MirrorRun{RanAt: sy.now(), mirrorRunContent: mirrorRunContent{
+		Trigger: trigger, Failed: []mirror.Skipped{}, Skipped: []mirror.Skipped{}, mirrorPoolJSON: mirrorPoolJSON{Unavailable: []unavailableJSON{}},
+	}}
+	runErr := sy.mirrorEverything(ctx, userID, &run.mirrorRunContent)
+	if runErr != nil {
+		run.Failure = whyMirrorFailed(ctx, runErr)
+		var tooFew TooFewReachableError
+		if errors.As(runErr, &tooFew) {
+			run.Unavailable = tooFew.Unavailable
+		}
+		sy.logMirrorFailure(ctx, runErr)
+	}
+	saveErr := sy.saveMirrorRun(context.WithoutCancel(ctx), userID, run)
+	if saveErr != nil {
+		sy.log(ctx).Error("could not keep the last mirror run", "error", saveErr)
+	}
+	return run, errors.Join(runErr, saveErr)
+}
+
+func (sy *syncer) saveMirrorRun(ctx context.Context, userID int64, run MirrorRun) error {
+	raw, err := json.Marshal(run.mirrorRunContent)
+	if err != nil {
+		return err
+	}
+	return sy.db.SaveMirrorRun(ctx, userID, store.MirrorRun{Run: raw, RanAt: run.RanAt})
+}
+
+func (sy *syncer) mirrorEverything(ctx context.Context, userID int64, run *mirrorRunContent) error {
+	pool, plan, err := sy.workOutMirror(ctx, userID)
+	if err != nil {
+		return err
+	}
+	changes := changesOf(plan.Plan)
+	if err := sy.applyMirror(ctx, userID, pool, changes); err != nil {
+		return err
+	}
+	run.Skipped, run.mirrorPoolJSON = plan.Skipped, plan.mirrorPoolJSON
+	run.settle(changes)
+	if ctx.Err() != nil && len(run.Failed) > 0 {
+		run.Failure = mirrorFailedInterrupted
+	}
+	sy.logMirrored(ctx, *run, changes)
+	return nil
+}
+
+func whyMirrorFailed(ctx context.Context, err error) mirrorFailure {
+	var tooFew TooFewReachableError
+	switch {
+	case ctx.Err() != nil:
+		return mirrorFailedInterrupted
+	case errors.Is(err, ErrMirrorPoolTooSmall):
+		return mirrorFailedPoolTooSmall
+	case errors.Is(err, ErrMirrorPoolSameServer):
+		return mirrorFailedSameServer
+	case errors.As(err, &tooFew):
+		return mirrorFailedTooFewRead
+	}
+	return mirrorFailedInternal
+}

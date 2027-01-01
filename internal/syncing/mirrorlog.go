@@ -1,0 +1,103 @@
+package syncing
+
+import (
+	"context"
+	"log/slog"
+	"maps"
+	"slices"
+	"strconv"
+
+	"github.com/ReidMason/plex-ani-sync/internal/ids"
+	"github.com/ReidMason/plex-ani-sync/internal/logging"
+	"github.com/ReidMason/plex-ani-sync/internal/mirror"
+	"github.com/ReidMason/plex-ani-sync/internal/store"
+)
+
+const (
+	runIDLength = 12
+
+	reasonWatchedElsewhere = "Watched on another server"
+)
+
+// log gives every line of a Mirror Plan or a run its ID.
+func (sy *syncer) log(ctx context.Context) *slog.Logger { return logging.From(ctx, sy.logger) }
+
+func (sy *syncer) startMirrorLog(ctx context.Context, userID int64, kind ActiveMirrorKind, trigger syncTrigger) context.Context {
+	logger := sy.logger.With("run_id", ids.Random()[:runIDLength], "mirror_kind", kind)
+	logger.Info("mirror started", "user_id", userID, "trigger", trigger)
+	return logging.With(ctx, logger)
+}
+
+func (sy *syncer) logMirrorFailure(ctx context.Context, err error) {
+	level, reason := slog.LevelWarn, whyMirrorFailed(ctx, err)
+	if reason == mirrorFailedInternal {
+		level = slog.LevelError
+	}
+	sy.log(ctx).Log(ctx, level, "mirror finished", "outcome", "failed", "reason", reason, "error", err)
+}
+
+func (sy *syncer) logPlannedMirror(ctx context.Context, plan mirrorPlanContent) {
+	changes := changesOf(plan.Plan)
+	episodes := 0
+	for _, c := range changes {
+		episodes += c.Count()
+		sy.logChange(ctx, c, "planned", reasonWatchedElsewhere)
+	}
+	sy.log(ctx).Info("mirror finished", "outcome", "planned", "shows", len(plan.Shows), "changes", episodes, "skipped", countLeft(plan.Skipped), "unavailable_media_sources", len(plan.Unavailable))
+}
+
+func (sy *syncer) logMirrored(ctx context.Context, run mirrorRunContent, changes []*mirrorChange) {
+	for _, c := range changes {
+		switch outcome, failure := c.outcome(); outcome {
+		case copyKept:
+			sy.logChange(ctx, c, "failed", failure)
+		case copyWritten:
+			sy.logChange(ctx, c, "marked", reasonWatchedElsewhere)
+		case copyNotNeeded:
+			sy.logChange(ctx, c, "not_needed", "Played since it was read")
+		}
+	}
+	sy.logByReason(ctx, "mirror changes failed", run.Failed)
+	outcome := "succeeded"
+	if run.Failure != "" {
+		outcome = string(run.Failure)
+	}
+	sy.log(ctx).Info("mirror finished", "outcome", outcome, "marked", run.Marked, "not_needed", run.NotNeeded, "failed", countLeft(run.Failed), "skipped", countLeft(run.Skipped), "unavailable_media_sources", len(run.Unavailable))
+}
+
+func (sy *syncer) logChange(ctx context.Context, c *mirrorChange, outcome, reason string) {
+	sy.log(ctx).Debug("mirror change", "show", c.showTitle, "episode", placeOf(c.EpisodeRef), "media_source_id", c.mediaSource.ID, "media_source_kind", c.mediaSource.Kind, "marked_as", store.MarkedAsWatched, "outcome", outcome, "reason", reason)
+}
+
+func (sy *syncer) logByReason(ctx context.Context, msg string, left []mirror.Skipped) {
+	episodes := map[string]int{}
+	for _, s := range left {
+		episodes[s.Reason] += countLeft([]mirror.Skipped{s})
+	}
+	for _, reason := range slices.Sorted(maps.Keys(episodes)) {
+		sy.log(ctx).Info(msg, "reason", reason, "episodes", episodes[reason])
+	}
+}
+
+func countLeft(left []mirror.Skipped) int {
+	total := 0
+	for _, s := range left {
+		for _, e := range s.Episodes {
+			total += e.Count()
+		}
+	}
+	return total
+}
+
+// placeOf reads "1x2", "1x5-6" for a file holding several, or "1x?" without a number.
+func placeOf(e mirror.EpisodeRef) string {
+	out := strconv.Itoa(e.Season) + "x"
+	if e.Number == nil {
+		return out + "?"
+	}
+	out += strconv.Itoa(*e.Number)
+	if e.LastNumber != nil {
+		out += "-" + strconv.Itoa(*e.LastNumber)
+	}
+	return out
+}

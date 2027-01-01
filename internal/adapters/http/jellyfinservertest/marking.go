@@ -77,6 +77,13 @@ func (s *Server) GoDownOnMark(carryOut bool) {
 	s.goesDownOnMark, s.carriesOutLastMark = true, carryOut
 }
 
+// OnMark runs fn as each request to mark as played or unplayed arrives, before its sign-in is checked.
+func (s *Server) OnMark(fn func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onMark = fn
+}
+
 func (s *Server) episode(itemID string) *Episode {
 	for _, l := range s.libraries {
 		for i := range l.episodes {

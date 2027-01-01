@@ -72,21 +72,19 @@ type EpisodeChange struct {
 	// ItemIDs are the server's own IDs.
 	ItemIDs []string `json:"itemIds"`
 	// Details are by item ID.
-	Details map[string]ItemDetails `json:"details"`
-	// SharedFile is the same for changes on one server that share a file, which can only be approved together. It is 0 for any other.
+	Details map[string]ItemDetails `json:"-"`
+	// SharedFile is the same for changes on one server that share a file, which are marked together. It is 0 for any other.
 	SharedFile int `json:"sharedFile,omitempty"`
-	// Failure is why it was approved but not marked.
-	Failure string `json:"failure,omitempty"`
 }
 
-// ItemDetails is what marking an item needs, so that applying a Plan doesn't read the servers' Libraries again.
+// ItemDetails is what marking an item needs.
 type ItemDetails struct {
 	// ExternalIDs are those of the first Episode it holds.
-	ExternalIDs media.ExternalIDs `json:"externalIds"`
+	ExternalIDs media.ExternalIDs
 	// SharesFileWith has the server's other items that marking this one might also mark.
-	SharesFileWith []string `json:"sharesFileWith,omitempty"`
+	SharesFileWith []string
 	// LastPlayedAt is when its Episodes were really last played, or nil when no server knows.
-	LastPlayedAt *time.Time `json:"lastPlayedAt,omitempty"`
+	LastPlayedAt *time.Time
 }
 
 // Skipped has no Episodes when the whole Show was skipped.

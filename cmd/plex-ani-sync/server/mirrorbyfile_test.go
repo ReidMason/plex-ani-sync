@@ -60,7 +60,7 @@ func TestEpisodesThatShareOnlyTheirFileAreProposedAndMarked(t *testing.T) {
 	plan.assertProposed(t, jellyfin.URL, "Frieren 0x4", "Frieren 2x1")
 	plan.assertProposed(t, plex.URL, "Frieren 1x14")
 	plan.assertSkipped(t)
-	b.mustApplyMirrorPlan(plan.changesOn(plex.URL, jellyfin.URL)...).assertCounts(t, 3, 0, 0)
+	b.mustMirror().assertCounts(t, 3, 0, 0)
 	assertMarks(t, jellyfin, map[string][]string{jellyfinItem(0): {dateSent(9)}, jellyfinItem(1): {dateSent(1)}})
 	assertPlayedOnce(t, plex, 2)
 	again := b.mustMakeMirrorPlan()
@@ -200,14 +200,13 @@ func TestPathsStayOutOfMirrorPlansRecordsAndLogsWhichSayHowEpisodesWereMatched(t
 	}, opt)
 
 	answers := b.rawMirrorPlans()
-	_, plan := b.storedMirrorPlan()
-	b.mustApplyMirrorPlan(plan.changesOn(jellyfin.URL)...).assertCounts(t, 4, 0, 0)
+	b.mustMirror().assertCounts(t, 4, 0, 0)
 
 	out := logs.String()
 	special := `reason="No ID in common with another server. Specials are only matched by ID"`
 	for _, want := range []string{
-		`level=INFO msg="episodes matched" user_id=1 plan=mirror by_file=2 by_id=1 by_number=1 only_by_file=2 skipped=4 shows_without_tvdb_id=0`,
-		`level=INFO msg="episodes skipped" user_id=1 plan=mirror ` + special + ` episodes=4`,
+		` mirror_kind=mirror by_file=2 by_id=1 by_number=1 only_by_file=2 skipped=4 shows_without_tvdb_id=0`,
+		` mirror_kind=mirror ` + special + ` episodes=4`,
 		`show=Frieren tvdb_id=77 season=0 number=4 media_source_id=2 without_file="no ID in common and no number to match by"`,
 		`show=Frieren tvdb_id=77 season=2 number=1 media_source_id=2 without_file="the IDs disagree"`,
 		`season=0 number=7 media_source_id=2 ` + special + ` file.media_source_1="no such file on the other server"`,

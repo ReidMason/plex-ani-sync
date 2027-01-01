@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ReidMason/plex-ani-sync/internal/logging"
 	"github.com/ReidMason/plex-ani-sync/internal/plex"
 	"github.com/ReidMason/plex-ani-sync/internal/secretbox"
 	"github.com/ReidMason/plex-ani-sync/internal/store"
@@ -153,7 +154,7 @@ func (s *Service) refreshUsername(ctx context.Context, userID int64, tokenEncryp
 func (s *Service) lookUpUsername(ctx context.Context, userID int64, tokenEncrypted []byte) (string, bool) {
 	token, err := s.box.Open(tokenEncrypted)
 	if err != nil {
-		s.logger.Warn("open plex token failed", "error", err)
+		logging.From(ctx, s.logger).Warn("open plex token failed", "error", err)
 		s.usernames.evict(userID)
 		return "", true
 	}
@@ -163,7 +164,7 @@ func (s *Service) lookUpUsername(ctx context.Context, userID int64, tokenEncrypt
 		return "", true
 	}
 	if err != nil {
-		s.logger.Warn("plex username refresh failed", "error", err)
+		logging.From(ctx, s.logger).Warn("plex username refresh failed", "error", err)
 		name, _ := s.usernames.stale(userID)
 		return name, false
 	}

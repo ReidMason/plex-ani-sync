@@ -1,6 +1,7 @@
 package httpadapter
 
 import (
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"net"
@@ -48,7 +49,24 @@ func unreachable(req *http.Request, cause error) error {
 	if errors.As(cause, &withURL) {
 		cause = withURL.Err
 	}
-	return fmt.Errorf("%w: %s %s: %v", media.ErrUnreachable, req.Method, req.URL.Path, cause)
+	return fmt.Errorf("%w: %s %s: %s", media.ErrUnreachable, req.Method, req.URL.Path, withoutAddress(cause))
+}
+
+func withoutAddress(cause error) string {
+	var lookup *net.DNSError
+	var certificate x509.HostnameError
+	var connection *net.OpError
+	switch {
+	case errors.As(cause, &lookup) && lookup.IsNotFound:
+		return "no such host"
+	case errors.As(cause, &lookup):
+		return "could not look up the host"
+	case errors.As(cause, &certificate):
+		return "the certificate is for another host"
+	case errors.As(cause, &connection):
+		return connection.Err.Error()
+	}
+	return cause.Error()
 }
 
 const (

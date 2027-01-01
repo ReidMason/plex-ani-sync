@@ -154,6 +154,11 @@ type MirrorPlan struct {
 	MadeAt time.Time
 }
 
+type MirrorRun struct {
+	Run   []byte
+	RanAt time.Time
+}
+
 // RestorePlan is sealed, as it can hold private notes.
 type RestorePlan struct {
 	PlanEncrypted []byte
@@ -367,6 +372,9 @@ type Store interface {
 	// SaveMirrorPlan replaces the user's earlier plan.
 	SaveMirrorPlan(ctx context.Context, userID int64, p MirrorPlan) error
 	MirrorPlan(ctx context.Context, userID int64) (MirrorPlan, error)
+	// SaveMirrorRun replaces the user's earlier run.
+	SaveMirrorRun(ctx context.Context, userID int64, r MirrorRun) error
+	LastMirrorRun(ctx context.Context, userID int64) (MirrorRun, error)
 	InsertMirrorRecord(ctx context.Context, r MirrorRecord) (id int64, err error)
 	FinishMirrorRecord(ctx context.Context, id int64, result MirrorResult) error
 	// ListMirrorRecords returns the newest first, with only what is needed to show them.

@@ -55,7 +55,6 @@ const (
 	codeMirrorSameServer        errorCode = "mirror_same_server"
 	codeTooFewReachable         errorCode = "too_few_reachable"
 	codeChangesNotInPlan        errorCode = "changes_not_in_plan"
-	codeSharedFileSplit         errorCode = "shared_file_split"
 	codeBackupUnreadable        errorCode = "backup_unreadable"
 	codeBackupNotRestorable     errorCode = "backup_not_restorable"
 	codeNoRestoreTarget         errorCode = "restore_target_missing"
@@ -96,9 +95,7 @@ const (
 	maxSmallBodyBytes  = 4096
 	maxMediumBodyBytes = 65536
 	MaxApplyBodyBytes  = 1 << 20
-	// A Mirror Plan can hold every Episode of a server.
-	MaxMirrorApplyBodyBytes = 8 << 20
-	// A Restore Plan can too.
+	// A Restore Plan can hold every Episode of a server.
 	MaxRestoreApplyBodyBytes = 8 << 20
 )
 
