@@ -254,3 +254,38 @@ func TestAnotherJellyfinUserIsANewStartingPoint(t *testing.T) {
 		b.mustMakeMirrorPlan().assertToUnwatch(t, plex.URL)
 	})
 }
+
+func TestAnUnwatchIsOnlySettledForAnUnconfirmedAccountWhenALaterRunCouldNotSeeWhy(t *testing.T) {
+	t.Parallel()
+	t.Run("a play with a date can be seen again", func(t *testing.T) {
+		t.Parallel()
+		p, b, plex, jellyfin := mirroredToJellyfin(t)
+		plex.Unwatch(plexItem(1))
+		b.mustMirror()
+		p.tv.SetDown(true)
+		p.clock.Advance(time.Hour)
+		jellyfin.PlayAt(jellyfinItem(1), "alice", p.clock.Now())
+		b.mustMirror().assertCounts(t, 1, 0, 0)
+		p.tv.SetDown(false)
+
+		plex.Unwatch(plexItem(1))
+		jellyfin.PlayAt(jellyfinItem(1), "alice", playedDaysAgo(2))
+
+		b.mustMakeMirrorPlan().assertToUnwatch(t, jellyfin.URL, "Frieren 1x2")
+	})
+	t.Run("a play without a date can't", func(t *testing.T) {
+		t.Parallel()
+		p, b, plex, jellyfin, third := withUnwatchWaiting(t)
+		b.mustMirror().assertCounts(t, 1, 0, 0)
+		p.tv.SetDown(true)
+		third.PlayAt(jellyfinItem(1), "alice", time.Time{})
+		plex.FailMarks(plexItem(1))
+		b.mustMirror().assertCounts(t, 0, 0, 1)
+		p.tv.SetDown(false)
+
+		plan := b.mustMakeMirrorPlan()
+
+		plan.assertToUnwatch(t, jellyfin.URL)
+		plan.assertToUnwatch(t, third.URL)
+	})
+}
