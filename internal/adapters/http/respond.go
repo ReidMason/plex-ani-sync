@@ -45,6 +45,7 @@ const (
 	codeDatabaseUnavailable     errorCode = "database_unavailable"
 	codeAniListNotLinked        errorCode = "anilist_not_linked"
 	codeNoPlan                  errorCode = "no_plan"
+	codeNoMediaSources          errorCode = "no_media_sources"
 	codeMirrorPoolTooSmall      errorCode = "mirror_pool_too_small"
 	codeMirrorSameServer        errorCode = "mirror_same_server"
 	codeTooFewReachable         errorCode = "too_few_reachable"

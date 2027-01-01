@@ -19,13 +19,24 @@ const (
 	MirrorRunApply MirrorRunKind = "apply"
 )
 
+// BackupRun is Backups being made, of every Media Source unless it names one.
+type BackupRun struct {
+	StartedAt     time.Time `json:"startedAt"`
+	MediaSourceID *int64    `json:"mediaSourceId,omitempty"`
+}
+
+// reportedRun is what a page shows of an exclusive run. It is empty for a sync.
+type reportedRun struct {
+	mirror *MirrorRun
+	backup *BackupRun
+}
+
 type activeRun struct {
 	exclusive bool
-	// mirror is nil for a sync.
-	mirror *MirrorRun
-	done   chan struct{}
-	plan   SyncPlan
-	err    error
+	reported  reportedRun
+	done      chan struct{}
+	plan      SyncPlan
+	err       error
 }
 
 type runCoordinator struct {
@@ -82,14 +93,14 @@ func (c *runCoordinator) execute(userID int64, run *activeRun, fn func() (SyncPl
 	return run.plan, true, run.err
 }
 
-// exclusive keeps every other run for the User out until release is called; ok=false means one is already active. mirror is nil for a sync.
-func (c *runCoordinator) exclusive(userID int64, mirror *MirrorRun) (release func(), ok bool) {
+// exclusive keeps every other run for the User out until release is called; ok=false means one is already active.
+func (c *runCoordinator) exclusive(userID int64, reported reportedRun) (release func(), ok bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if _, busy := c.active[userID]; busy {
 		return nil, false
 	}
-	c.active[userID] = &activeRun{exclusive: true, mirror: mirror}
+	c.active[userID] = &activeRun{exclusive: true, reported: reported}
 	return func() {
 		c.mu.Lock()
 		delete(c.active, userID)
@@ -97,11 +108,11 @@ func (c *runCoordinator) exclusive(userID int64, mirror *MirrorRun) (release fun
 	}, true
 }
 
-func (c *runCoordinator) mirrorRun(userID int64) *MirrorRun {
+func (c *runCoordinator) reported(userID int64) reportedRun {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if run, busy := c.active[userID]; busy {
-		return run.mirror
+		return run.reported
 	}
-	return nil
+	return reportedRun{}
 }

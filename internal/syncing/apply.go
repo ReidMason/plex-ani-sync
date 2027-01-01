@@ -68,7 +68,7 @@ func (sy *syncer) Apply(ctx context.Context, userID int64, items []ApplyItem) (A
 	if err != nil || username == nil {
 		return ApplyResponse{}, errors.Join(err, errors.New("authorised tracker has no username"))
 	}
-	release, ok := sy.coordinator.exclusive(userID, nil)
+	release, ok := sy.coordinator.exclusive(userID, reportedRun{})
 	if !ok {
 		sy.logger.Info("manual apply refused, another sync is running", "user_id", userID, "items", len(items))
 		return ApplyResponse{}, ErrSyncInProgress

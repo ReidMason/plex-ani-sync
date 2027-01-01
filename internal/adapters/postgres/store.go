@@ -506,6 +506,33 @@ func (s *Store) ListFalsePlays(ctx context.Context, userID int64) ([]store.False
 	return out, nil
 }
 
+func (s *Store) InsertBackup(ctx context.Context, b store.NewBackup) (int64, error) {
+	return s.q.InsertBackup(ctx, dbgen.InsertBackupParams{
+		UserID: b.UserID, MadeAt: ts(b.MadeAt), Trigger: b.Trigger, OriginKind: b.Origin.Kind, OriginAddress: b.Origin.Address, OriginIdentity: b.Origin.Identity,
+		Items: int32(b.Items), ContentsEncrypted: b.ContentsEncrypted,
+	})
+}
+
+func (s *Store) ListBackups(ctx context.Context, userID int64) ([]store.Backup, error) {
+	rows, err := s.q.ListBackups(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.Backup, len(rows))
+	for i, r := range rows {
+		out[i] = store.Backup{
+			ID: r.ID, MadeAt: r.MadeAt.Time, Trigger: r.Trigger, Items: int(r.Items),
+			Origin: store.BackupOrigin{Kind: r.OriginKind, Address: r.OriginAddress, Identity: r.OriginIdentity},
+		}
+	}
+	return out, nil
+}
+
+func (s *Store) DeleteBackup(ctx context.Context, id, userID int64) (bool, error) {
+	n, err := s.q.DeleteBackup(ctx, dbgen.DeleteBackupParams{ID: id, UserID: userID})
+	return n > 0, err
+}
+
 func (s *Store) UpsertTracker(ctx context.Context, userID int64, kind, username string) error {
 	return s.q.UpsertTracker(ctx, dbgen.UpsertTrackerParams{UserID: userID, Kind: kind, Username: username})
 }

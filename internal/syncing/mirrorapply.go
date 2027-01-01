@@ -75,7 +75,7 @@ func (sy *syncer) ApplyMirrorPlan(userID int64, chosen []MirrorChange) (MirrorAp
 	if len(chosen) == 0 {
 		return MirrorApplied{}, ErrInvalidItems
 	}
-	release, ok := sy.coordinator.exclusive(userID, &MirrorRun{Kind: MirrorRunApply, StartedAt: sy.now()})
+	release, ok := sy.coordinator.exclusive(userID, reportedRun{mirror: &MirrorRun{Kind: MirrorRunApply, StartedAt: sy.now()}})
 	if !ok {
 		return MirrorApplied{}, ErrSyncInProgress
 	}

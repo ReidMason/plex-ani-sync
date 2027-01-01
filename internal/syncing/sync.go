@@ -11,6 +11,7 @@ import (
 	"github.com/ReidMason/plex-ani-sync/internal/anilist"
 	"github.com/ReidMason/plex-ani-sync/internal/cache"
 	"github.com/ReidMason/plex-ani-sync/internal/mediasource"
+	"github.com/ReidMason/plex-ani-sync/internal/secretbox"
 	"github.com/ReidMason/plex-ani-sync/internal/store"
 	"github.com/ReidMason/plex-ani-sync/internal/trackers"
 )
@@ -57,6 +58,8 @@ type syncer struct {
 	activity        *activityPublisher
 	runCtx          context.Context
 	db              store.Store
+	box             *secretbox.Box
+	failedBackups   *failedBackups
 	logger          *slog.Logger
 	now             func() time.Time
 }

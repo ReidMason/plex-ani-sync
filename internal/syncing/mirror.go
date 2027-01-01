@@ -43,12 +43,12 @@ func (sy *syncer) MirrorPlan(ctx context.Context, userID int64) (MirrorPlan, err
 }
 
 // MirrorRun returns nil when no Mirror Plan is being made or applied for the User.
-func (sy *syncer) MirrorRun(userID int64) *MirrorRun { return sy.coordinator.mirrorRun(userID) }
+func (sy *syncer) MirrorRun(userID int64) *MirrorRun { return sy.coordinator.reported(userID).mirror }
 
 // MakeMirrorPlan replaces the User's Mirror Plan with one made from a fresh read of the Media Sources included in Mirror. It returns
 // ErrMirrorPoolTooSmall, ErrMirrorPoolSameServer, a TooFewReachableError, or ErrSyncInProgress while another run is active, and then keeps the earlier plan.
 func (sy *syncer) MakeMirrorPlan(userID int64) (MirrorPlan, error) {
-	release, ok := sy.coordinator.exclusive(userID, &MirrorRun{Kind: MirrorRunPlan, StartedAt: sy.now()})
+	release, ok := sy.coordinator.exclusive(userID, reportedRun{mirror: &MirrorRun{Kind: MirrorRunPlan, StartedAt: sy.now()}})
 	if !ok {
 		return MirrorPlan{}, ErrSyncInProgress
 	}

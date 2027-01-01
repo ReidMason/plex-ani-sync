@@ -15,6 +15,8 @@ type library struct {
 	hidden, failing           bool
 	episodes                  []Episode
 	providerIDs               map[string]map[string]string
+	// contents is the library whose folder this one shares, if any.
+	contents *library
 }
 
 // Episode describes one episode of a show in a library. PlayedBy and StartedBy hold when each user last played it, by username; a zero time leaves the date out.
@@ -43,6 +45,13 @@ func (s *Server) AddLibrary(key, collectionType, name string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.libraries = append(s.libraries, &library{key: key, collectionType: collectionType, name: name, providerIDs: map[string]map[string]string{}})
+}
+
+// AddLibraryOver adds a library over the same folder as another, so that both list the same items.
+func (s *Server) AddLibraryOver(key, name, otherKey string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.libraries = append(s.libraries, &library{key: key, collectionType: "tvshows", name: name, contents: s.library(otherKey)})
 }
 
 func (s *Server) RemoveLibrary(key string) {
@@ -170,6 +179,9 @@ func (s *Server) items(w http.ResponseWriter, r *http.Request, username string) 
 	case l.failing:
 		http.Error(w, "Error processing request.", http.StatusInternalServerError)
 		return
+	}
+	if l.contents != nil {
+		l = l.contents
 	}
 	var items []map[string]any
 	switch q.Get("includeItemTypes") {

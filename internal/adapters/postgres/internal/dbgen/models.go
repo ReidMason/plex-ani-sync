@@ -41,6 +41,18 @@ type AuditRecord struct {
 	Outcome        string
 }
 
+type Backup struct {
+	ID                int64
+	UserID            int64
+	MadeAt            pgtype.Timestamptz
+	Trigger           string
+	OriginKind        string
+	OriginAddress     string
+	OriginIdentity    string
+	Items             int32
+	ContentsEncrypted []byte
+}
+
 type JellyfinSignIn struct {
 	MediaSourceID  int64
 	TokenEncrypted []byte

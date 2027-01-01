@@ -199,6 +199,33 @@ type FalsePlay struct {
 	RealPlayedAt        *time.Time
 }
 
+// BackupOrigin identifies what a Backup was made of by details that outlive the Media Source.
+type BackupOrigin struct {
+	Kind    string
+	Address string
+	// Identity is the server's own ID, whatever its address. On Jellyfin it has the user's ID too.
+	Identity string
+}
+
+type NewBackup struct {
+	UserID  int64
+	MadeAt  time.Time
+	Trigger string
+	Origin  BackupOrigin
+	Items   int
+	// ContentsEncrypted is the sealed document.
+	ContentsEncrypted []byte
+}
+
+// Backup is a saved one without its contents.
+type Backup struct {
+	ID      int64
+	MadeAt  time.Time
+	Trigger string
+	Origin  BackupOrigin
+	Items   int
+}
+
 type TrackerStatus struct {
 	Username   string
 	Authorised bool
@@ -280,6 +307,11 @@ type Store interface {
 	ListMirrorRecords(ctx context.Context, userID int64) ([]MirrorRecord, error)
 	// ListFalsePlays returns the oldest first.
 	ListFalsePlays(ctx context.Context, userID int64) ([]FalsePlay, error)
+
+	InsertBackup(ctx context.Context, b NewBackup) (id int64, err error)
+	// ListBackups returns the newest first.
+	ListBackups(ctx context.Context, userID int64) ([]Backup, error)
+	DeleteBackup(ctx context.Context, id, userID int64) (deleted bool, err error)
 
 	UpsertTracker(ctx context.Context, userID int64, kind, username string) error
 	UpsertAuthorisedTracker(ctx context.Context, userID int64, kind, username string, tokenEncrypted []byte) error

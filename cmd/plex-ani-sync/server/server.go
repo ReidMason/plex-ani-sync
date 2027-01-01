@@ -154,6 +154,7 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 		Datasets:               httpadapter.NewDatasets(cfg.ExternalURLs.Fribb, cfg.ExternalURLs.AnimeLists),
 		CustomMappings:         cfg.CustomMappings,
 		Cache:                  cfg.Cache,
+		Box:                    box,
 		Clock:                  cfg.Clock,
 		Logger:                 cfg.Logger,
 		ScheduleLocation:       scheduleLoc,
