@@ -117,7 +117,9 @@ func TestMatchingAWatchedEpisodeWithAnUnplayedOneOnAnotherServer(t *testing.T) {
 		"same TMDB ID":                            {watched: "1x13 tmdb=1", unplayed: "2x1 tmdb=1", isMatch: true},
 		"same IMDB ID":                            {watched: "1x13 imdb=tt1", unplayed: "2x1 imdb=tt1", isMatch: true},
 		"one provider in common":                  {watched: "1x1 tvdb=1 tmdb=2", unplayed: "1x2 tvdb=1 imdb=tt3", isMatch: true},
-		"one ID the same and another different":   {watched: "1x1 tvdb=1 tmdb=2", unplayed: "1x1 tvdb=1 tmdb=3", skipped: "2: 1x1|" + conflicting},
+		"one ID the same and another different":   {watched: "1x1 tvdb=1 tmdb=2", unplayed: "1x1 tvdb=1 tmdb=3", isMatch: true},
+		"one ID the same, in another place":       {watched: "1x1 tvdb=1 tmdb=2", unplayed: "1x2 tvdb=1 tmdb=3", skipped: "2: 1x2|" + conflicting},
+		"specials with one ID the same":           {watched: "0x1 tvdb=1 tmdb=2", unplayed: "0x1 tvdb=1 tmdb=3", skipped: "2: 0x1|" + conflicting},
 		"different IDs for the same number":       {watched: "1x1 tvdb=1", unplayed: "1x1 tvdb=2", skipped: "2: 1x1|" + conflicting},
 		"different IDs and numbers":               {watched: "1x1 tvdb=1", unplayed: "1x2 tvdb=2"},
 		"the same value from different providers": {watched: "1x1 tvdb=1", unplayed: "1x2 tmdb=1"},
@@ -228,13 +230,27 @@ func TestMatchingWithinAWholeShow(t *testing.T) {
 			proposed: []string{"c"},
 			skipped:  []string{"2: 1x1|" + conflicting},
 		},
-		"a disagreeing ID on a third server puts the episode in doubt": {
+		"a wrong ID belonging to the next episode puts neither in doubt": {
+			servers: [][]media.Season{
+				{episode("a1", "1x12 tvdb=12 imdb=12", watched), episode("a2", "1x13 tvdb=13 imdb=13", watched)},
+				{episode("b1", "1x12 tvdb=12 imdb=13", unwatched), episode("b2", "1x13 tvdb=13 imdb=13", unwatched)},
+			},
+			proposed: []string{"b1", "b2"},
+		},
+		"a wrong ID belonging to a watched episode does not make an unwatched one watched": {
+			servers: [][]media.Season{
+				{episode("a1", "1x12 tvdb=12 imdb=12", unwatched), episode("a2", "1x13 tvdb=13 imdb=13", watched)},
+				{episode("b1", "1x12 tvdb=12 imdb=13", unwatched), episode("b2", "1x13 tvdb=13 imdb=13", unwatched)},
+			},
+			proposed: []string{"b2"},
+		},
+		"a disagreeing ID on a third server is outweighed by one that matches": {
 			servers: [][]media.Season{
 				{episode("a", "1x1 tvdb=1", watched)},
 				{episode("b", "1x1 tvdb=1 tmdb=2", watched)},
 				{episode("c", "1x1 tvdb=1 tmdb=3", unwatched)},
 			},
-			skipped: []string{"3: 1x1|" + conflicting},
+			proposed: []string{"c"},
 		},
 		"servers that share no provider are matched through one that has both": {
 			servers: [][]media.Season{
@@ -356,8 +372,8 @@ func TestMatchingWithinAWholeShow(t *testing.T) {
 		},
 		"an item sharing a file with one in doubt is skipped": {
 			servers: [][]media.Season{
-				{episode("a1", "1x5 tvdb=5", watched), episode("a2", "1x6 tvdb=6 tmdb=1", watched)},
-				{episode("b1", "1x5 tvdb=5", unwatched, "/f"), episode("b2", "1x6 tvdb=6 tmdb=2", unwatched, "/f")},
+				{episode("a1", "1x5 tvdb=5", watched), episode("a2", "1x6 tvdb=6", watched)},
+				{episode("b1", "1x5 tvdb=5", unwatched, "/f"), episode("b2", "1x6 tvdb=7", unwatched, "/f")},
 			},
 			skipped: []string{"2: 1x5|" + sharedFile, "2: 1x6|" + conflicting},
 		},

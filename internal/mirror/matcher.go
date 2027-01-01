@@ -45,6 +45,10 @@ func (e *heldEpisode) canMatchByNumber() bool {
 	return !e.unnumbered && e.at.season != specialsSeason
 }
 
+func hasSameNumber(a, b *heldEpisode) bool {
+	return a.canMatchByNumber() && b.canMatchByNumber() && a.at == b.at
+}
+
 type idComparison int
 
 const (
@@ -54,6 +58,7 @@ const (
 	conflictingIDs
 )
 
+// compareIDs ignores a differing ID when another is the same and so is the number, because a wrong ID on one server is likelier than two Episodes sharing both.
 func compareIDs(a, b *heldEpisode) idComparison {
 	var same, different bool
 	for _, x := range a.externalIDs() {
@@ -65,7 +70,7 @@ func compareIDs(a, b *heldEpisode) idComparison {
 		}
 	}
 	switch {
-	case same && different:
+	case same && different && !hasSameNumber(a, b):
 		return conflictingIDs
 	case same:
 		return sameIDs
@@ -181,7 +186,7 @@ func (m matcher) candidates(e *heldEpisode) []*heldEpisode {
 }
 
 func (m matcher) fitsByNumber(a, b *heldEpisode) bool {
-	return a.canMatchByNumber() && b.canMatchByNumber() && a.at == b.at &&
+	return hasSameNumber(a, b) &&
 		compareIDs(a, b) == noProviderInCommon && m.isNumberedAlike(a.source, b.source)
 }
 
@@ -219,6 +224,14 @@ func (m matcher) hasOtherNumberOn(server int, e *heldEpisode) bool {
 	})
 }
 
+// isPlacedDespite means e was found by ID and number on the server of the conflicting Episode, or on any other when that is its own server.
+func (m matcher) isPlacedDespite(conflicting, e *heldEpisode) bool {
+	return slices.ContainsFunc(m.candidates(e), func(c *heldEpisode) bool {
+		isRelevant := c.source == conflicting.source || conflicting.source == e.source
+		return c.source != e.source && isRelevant && hasSameNumber(e, c) && compareIDs(e, c) == sameIDs
+	})
+}
+
 func (m matcher) judge(e *heldEpisode) verdict {
 	if e.watched {
 		return verdict{isWatched: true}
@@ -229,6 +242,10 @@ func (m matcher) judge(e *heldEpisode) verdict {
 			continue
 		}
 		if compareIDs(e, c) == conflictingIDs {
+			// A wrong ID can be the one of a neighbouring Episode.
+			if m.isPlacedDespite(c, e) {
+				continue
+			}
 			return verdict{doubt: conflictReason(e, c)}
 		}
 		if m.isMatch(e, c) {

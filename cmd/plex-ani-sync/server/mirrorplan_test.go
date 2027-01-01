@@ -349,16 +349,16 @@ func TestAnEpisodeWhoseIDsDisagreeIsSkippedWithAReason(t *testing.T) {
 	t.Parallel()
 	_, b, first, second := twoMediaSources(t)
 	addEpisodes(first, "Frieren", 1, 1, 1, playedWithGUIDs("tvdb://1", "tmdb://10"))
-	addEpisodes(second, "Frieren", 1, 1, 1, withGUIDs("tvdb://1", "tmdb://11"))
+	addEpisodes(second, "Frieren", 1, 1, 1, withGUIDs("tvdb://3", "tmdb://11"))
 	addEpisodes(first, "Frieren", 1, 2, 2, playedWithGUIDs("tvdb://2", "tmdb://20"))
-	addEpisodes(second, "Frieren", 1, 2, 2, withGUIDs("tvdb://2", "imdb://tt2"))
+	addEpisodes(second, "Frieren", 1, 2, 2, withGUIDs("tvdb://2", "tmdb://21"))
 	selectFrierenOn(b, first, second)
 	b.includeAllInMirror()
 
 	plan := b.mustMakeMirrorPlan()
 
 	plan.assertProposed(t, second.URL, "Frieren 1x2")
-	plan.assertSkipped(t, "Frieren 1x1 on "+second.URL+": The TMDB IDs disagree with those on another server, though the TVDB IDs match")
+	plan.assertSkipped(t, "Frieren 1x1 on "+second.URL+": The TVDB and TMDB IDs disagree with those on another server")
 }
 
 func TestAFileHoldingSeveralEpisodesIsProposedOnlyOnceAllAreWatched(t *testing.T) {
