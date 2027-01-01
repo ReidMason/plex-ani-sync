@@ -58,7 +58,7 @@ func TestJellyfinPlayDetailsMatchTheRecordings(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			rec := jellyfinRecordingOf(t, name)
-			rec.Request.Query["fields"] = "ProviderIds,Path"
+			rec.Request.Query["fields"] = "ProviderIds,Path,MediaSourceCount"
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch {
 				case r.URL.Query().Get("includeItemTypes") == "Series":
@@ -83,6 +83,47 @@ func TestJellyfinPlayDetailsMatchTheRecordings(t *testing.T) {
 				t.Errorf("got %+v, %v, want %+v", got, err, want)
 			}
 		})
+	}
+}
+
+func TestJellyfinFilesOfEveryVersionMatchTheRecordings(t *testing.T) {
+	t.Parallel()
+	bulk := jellyfinRecordingOf(t, "episodes_version_count")
+	bulk.Request.Query["fields"] = "ProviderIds,Path,MediaSourceCount"
+	byID := jellyfinRecordingOf(t, "version_paths_by_id")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch q := r.URL.Query(); {
+		case q.Get("includeItemTypes") == "Series":
+			_, _ = w.Write([]byte(jellyfinItems(0)))
+		case bulk.matches(r.URL.Path, q):
+			_, _ = w.Write(bulk.Body)
+		case byID.matches(r.URL.Path, q):
+			_, _ = w.Write(byID.Body)
+		case q.Get("fields") == "ProviderIds":
+			_, _ = w.Write([]byte(jellyfinItems(1, jellyfinItem{"Id": q.Get("ids"), "Name": "Show 1", "Type": "Series"})))
+		default:
+			t.Errorf("no recording for %s", r.URL)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	shows, err := httpadapter.NewJellyfinServer("1.2.3").DetailedShows(context.Background(), srv.URL, recordedSignIn, recordedLibrary)
+
+	got := map[string][]string{}
+	for id, details := range detailsByItem(shows) {
+		got[id] = details.Files
+	}
+	season := "/media/Show 1/Season 01/Show 1 "
+	want := map[string][]string{
+		"00000000000000000000000000000403": {"/media/Show 1/Season 00/Show 1 S00E01.mkv"},
+		"00000000000000000000000000000405": {season + "S01E01.mkv"},
+		"00000000000000000000000000000406": {season + "S01E02 - 1080p.mkv", season + "S01E02 - 720p.mkv"},
+		"00000000000000000000000000000408": {season + "S01E03-E04.mkv"},
+		"00000000000000000000000000000409": {season + "S01E05 - Disc.mkv", season + "S01E05 - Web.mkv"},
+		"0000000000000000000000000000040b": {season + "S01E06.mkv"},
+	}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("got %q, %v, want %q", got, err, want)
 	}
 }
 
@@ -165,6 +206,48 @@ func TestPlexDetailsAreReadAgainWhenTheLibraryChangesBetweenPages(t *testing.T) 
 
 			if !errors.Is(err, c.want) || (err == nil && len(detailsByItem(shows)) != 250) {
 				t.Errorf("got %d episodes, %v, want %v", len(detailsByItem(shows)), err, c.want)
+			}
+		})
+	}
+}
+
+func TestJellyfinDetailsAreRefusedWhenTheVersionsCannotBeRead(t *testing.T) {
+	t.Parallel()
+	versions := jellyfinItem{"MediaSources": []jellyfinItem{{"Path": "/a.mkv"}, {"Path": "/b.mkv"}}}
+	first, second := jellyfinEpisode(1, versions), jellyfinEpisode(2, versions)
+	for name, c := range map[string]struct {
+		status int
+		body   string
+		want   error
+	}{
+		"rejected sign-in":     {401, "", jellyfin.ErrSignInRejected},
+		"server error":         {500, "", jellyfin.ErrNotJellyfin},
+		"an item left out":     {200, jellyfinItems(1, first), jellyfin.ErrNotJellyfin},
+		"another item instead": {200, jellyfinItems(2, first, jellyfinEpisode(3, versions)), jellyfin.ErrNotJellyfin},
+		"an extra item":        {200, jellyfinItems(3, first, second, jellyfinEpisode(3, versions)), jellyfin.ErrNotJellyfin},
+		"one item twice":       {200, jellyfinItems(2, first, first), jellyfin.ErrNotJellyfin},
+		"no versions":          {200, jellyfinItems(2, first, jellyfinEpisode(2, nil)), jellyfin.ErrNotJellyfin},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch q := r.URL.Query(); {
+				case q.Has("ids") && q.Get("fields") == "Path,MediaSources":
+					w.WriteHeader(c.status)
+					_, _ = w.Write([]byte(c.body))
+				case q.Get("includeItemTypes") == "Episode":
+					counted := jellyfinItem{"MediaSourceCount": 2}
+					_, _ = w.Write([]byte(jellyfinItems(2, jellyfinEpisode(1, counted), jellyfinEpisode(2, counted))))
+				default:
+					_, _ = w.Write([]byte(jellyfinItems(1, jellyfinItem{"Id": "series-1", "Name": "One Piece", "Type": "Series"})))
+				}
+			}))
+			t.Cleanup(srv.Close)
+
+			shows, err := httpadapter.NewJellyfinServer("1.2.3").DetailedShows(context.Background(), srv.URL, recordedSignIn, "1")
+
+			if !errors.Is(err, c.want) || shows != nil {
+				t.Errorf("got %+v, %v, want %v", shows, err, c.want)
 			}
 		})
 	}

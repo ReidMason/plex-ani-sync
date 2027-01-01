@@ -26,7 +26,9 @@ const (
 	maxJellyfinItems     = 1_000_000
 	// Jellyfin takes the end of a range from the file name, where a year or resolution can look like one.
 	maxEpisodesPerFile = 100
-	jellyfinTick       = 100 * time.Nanosecond
+	// Keeps the URL of a request by IDs well under the 8 KB that servers and proxies accept.
+	jellyfinIDsPerRequest = 100
+	jellyfinTick          = 100 * time.Nanosecond
 )
 
 type jellyfinItem struct {
@@ -38,6 +40,8 @@ type jellyfinItem struct {
 	SeriesID          string
 	SeriesName        string
 	Path              string
+	MediaSourceCount  int
+	MediaSources      []struct{ Path string }
 	ParentIndexNumber *int
 	IndexNumber       *int
 	IndexNumberEnd    *int
@@ -69,11 +73,24 @@ func (d *jellyfinUserData) lastPlayedAt() *time.Time {
 	return d.LastPlayedDate
 }
 
-func (i jellyfinItem) copyDetails() *media.CopyDetails {
-	out := &media.CopyDetails{}
-	if i.Path != "" {
-		out.Files = []string{i.Path}
+// files has the listed version's path first and the others sorted.
+func (i jellyfinItem) files() []string {
+	var others []string
+	for _, source := range i.MediaSources {
+		if source.Path != "" && source.Path != i.Path {
+			others = append(others, source.Path)
+		}
 	}
+	slices.Sort(others)
+	others = slices.Compact(others)
+	if i.Path == "" {
+		return others
+	}
+	return append([]string{i.Path}, others...)
+}
+
+func (i jellyfinItem) copyDetails() *media.CopyDetails {
+	out := &media.CopyDetails{Files: i.files()}
 	if i.UserData != nil {
 		out.LastPlayedAt, out.PlayCount = i.UserData.lastPlayedAt(), i.UserData.PlayCount
 		out.ResumePosition = time.Duration(i.UserData.PlaybackPositionTicks) * jellyfinTick
@@ -114,7 +131,7 @@ func (c *JellyfinServer) DetailedShows(ctx context.Context, serverURL string, s 
 func (c *JellyfinServer) shows(ctx context.Context, serverURL string, s jellyfin.SignIn, libraryKey string, detailed bool) ([]media.Show, error) {
 	episodeFields := "ProviderIds"
 	if detailed {
-		episodeFields += ",Path"
+		episodeFields += ",Path,MediaSourceCount"
 	}
 	var episodes, listed []jellyfinItem
 	g, gctx := errgroup.WithContext(ctx)
@@ -130,6 +147,9 @@ func (c *JellyfinServer) shows(ctx context.Context, serverURL string, s jellyfin
 		return nil, err
 	}
 	if detailed {
+		if err := c.readVersions(ctx, serverURL, s, episodes); err != nil {
+			return nil, err
+		}
 		for i := range episodes {
 			episodes[i].details = episodes[i].copyDetails()
 		}
@@ -149,6 +169,45 @@ func (c *JellyfinServer) shows(ctx context.Context, serverURL string, s jellyfin
 		}
 	}
 	return out, nil
+}
+
+// A bulk read with MediaSources is several times slower, so only items with several versions are asked for them.
+func (c *JellyfinServer) readVersions(ctx context.Context, serverURL string, s jellyfin.SignIn, items []jellyfinItem) error {
+	var ids []string
+	at := map[string]int{}
+	for i, item := range items {
+		if item.MediaSourceCount > 1 {
+			ids = append(ids, item.ID)
+			at[item.ID] = i
+		}
+	}
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(maxConcurrentPages)
+	for batch := range slices.Chunk(ids, jellyfinIDsPerRequest) {
+		g.Go(func() error {
+			found, err := c.items(gctx, serverURL, s, "/Items", url.Values{"ids": {strings.Join(batch, ",")}, "fields": {"Path,MediaSources"}})
+			if err != nil {
+				return err
+			}
+			returned := make([]string, len(found.Items))
+			for i, item := range found.Items {
+				returned[i] = item.ID
+			}
+			asked := slices.Sorted(slices.Values(batch))
+			slices.Sort(returned)
+			if !slices.Equal(asked, returned) {
+				return fmt.Errorf("%w: asked for %d items by ID and got %d, or others", jellyfin.ErrNotJellyfin, len(asked), len(returned))
+			}
+			for _, item := range found.Items {
+				if len(item.MediaSources) == 0 {
+					return fmt.Errorf("%w: an item with several versions was returned without them", jellyfin.ErrNotJellyfin)
+				}
+				items[at[item.ID]].MediaSources = item.MediaSources
+			}
+			return nil
+		})
+	}
+	return g.Wait()
 }
 
 // Jellyfin lists only one of a show's copies in a Library, so the others are looked up by ID. One that isn't found is left empty if allowed to be.
