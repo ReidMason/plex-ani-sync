@@ -136,7 +136,7 @@ describe("media server changes", () => {
   });
 
   it("says which episodes were marked as unwatched", async () => {
-    await openMirrorRecords([{ ...mirrorRecords[1], markedAs: "unwatched" }, mirrorRecords[0]]);
+    await openMirrorRecords([mirrorRecords[0], { ...mirrorRecords[1], markedAs: "unwatched" }]);
 
     const rows = within(await screen.findByRole("table", { name: "Media server changes" })).getAllByRole("row").slice(1);
     expect(rows.map((row) => within(row).getAllByRole("cell")[1].textContent)).toEqual(["Frieren · Mirror", "Frieren · Restore · Marked as unwatched"]);

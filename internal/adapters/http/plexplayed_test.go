@@ -37,11 +37,11 @@ func replaying(t *testing.T, name string) http.HandlerFunc {
 	}
 }
 
-// plexMarking answers a mark with one response and the read that follows with another.
+// plexMarking answers a mark as played or unplayed with one response and the read that follows with another.
 func plexMarking(t *testing.T, mark, read http.HandlerFunc) media.Connection {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/:/scrobble" {
+		if r.URL.Path == "/:/scrobble" || r.URL.Path == "/:/unscrobble" {
 			mark(w, r)
 			return
 		}

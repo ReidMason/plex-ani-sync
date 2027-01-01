@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"sync/atomic"
 	"testing"
@@ -15,20 +14,6 @@ import (
 	"github.com/ReidMason/plex-ani-sync/internal/media"
 	"github.com/ReidMason/plex-ani-sync/internal/plex"
 )
-
-// plexUnmarking answers a mark as unplayed with one response and the read that follows with another.
-func plexUnmarking(t *testing.T, unmark, read http.HandlerFunc) media.Connection {
-	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/:/unscrobble" {
-			unmark(w, r)
-			return
-		}
-		read(w, r)
-	}))
-	t.Cleanup(srv.Close)
-	return media.Connection{URL: srv.URL, Token: "tok"}
-}
 
 func TestMarkingAnEpisodeUnplayedOnPlexMatchesTheRecordings(t *testing.T) {
 	t.Parallel()
@@ -42,7 +27,7 @@ func TestMarkingAnEpisodeUnplayedOnPlexMatchesTheRecordings(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			conn := plexUnmarking(t, replaying(t, c.recording), replaying(t, c.state))
+			conn := plexMarking(t, replaying(t, c.recording), replaying(t, c.state))
 
 			err := httpadapter.NewPlexServer().Source("client-1").MarkUnplayed(context.Background(), conn, c.item)
 
@@ -55,7 +40,7 @@ func TestMarkingAnEpisodeUnplayedOnPlexMatchesTheRecordings(t *testing.T) {
 
 func TestMarkingAnEpisodeUnplayedThatPlexNoLongerHasSaysSo(t *testing.T) {
 	t.Parallel()
-	conn := plexUnmarking(t, replaying(t, "mark_unplayed_missing_item"), answering(404, ""))
+	conn := plexMarking(t, replaying(t, "mark_unplayed_missing_item"), answering(404, ""))
 
 	err := httpadapter.NewPlexServer().Source("client-1").MarkUnplayed(context.Background(), conn, "1004")
 
@@ -86,7 +71,7 @@ func TestPlexIsOnlyTakenToHaveMarkedAnEpisodeUnplayedWhenReadingItBackShowsSo(t 
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			err := httpadapter.NewPlexServer().Source("client-1").MarkUnplayed(context.Background(), plexUnmarking(t, c.unmark, c.read), "1001")
+			err := httpadapter.NewPlexServer().Source("client-1").MarkUnplayed(context.Background(), plexMarking(t, c.unmark, c.read), "1001")
 
 			if !errors.Is(err, c.want) || (c.want != media.ErrUnconfirmed && errors.Is(err, media.ErrUnconfirmed)) {
 				t.Errorf("err = %v, want %v", err, c.want)
@@ -98,7 +83,7 @@ func TestPlexIsOnlyTakenToHaveMarkedAnEpisodeUnplayedWhenReadingItBackShowsSo(t 
 func TestMarkingUnplayedThatPlexNeverAnswersIsNotSentAgainOnAConnectionInUse(t *testing.T) {
 	t.Parallel()
 	var sent atomic.Int32
-	conn := plexUnmarking(t, func(http.ResponseWriter, *http.Request) {
+	conn := plexMarking(t, func(http.ResponseWriter, *http.Request) {
 		sent.Add(1)
 		panic(http.ErrAbortHandler)
 	}, replaying(t, "mark_unplayed_before_state"))
