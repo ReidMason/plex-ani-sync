@@ -306,6 +306,8 @@ type Store interface {
 	Schedule(ctx context.Context, userID int64) (Schedule, error)
 	UpsertSchedule(ctx context.Context, userID int64, enabled bool, mode string, now time.Time) error
 	ListEnabledSchedules(ctx context.Context) ([]EnabledSchedule, error)
+	// EnabledSchedule returns ErrNotFound when the User's schedule is off or they have no Tracker.
+	EnabledSchedule(ctx context.Context, userID int64) (EnabledSchedule, error)
 	MarkScheduleSucceeded(ctx context.Context, userID int64, at time.Time) error
 
 	UpsertSyncPlan(ctx context.Context, p NewSyncPlan) error

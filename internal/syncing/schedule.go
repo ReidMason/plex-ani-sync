@@ -40,6 +40,42 @@ type ScheduleView struct {
 type scheduler struct {
 	loc  *time.Location
 	runs sync.WaitGroup
+
+	mu sync.Mutex
+	// checking has the Users being checked, and whether another check fell due meanwhile.
+	checking map[int64]bool
+}
+
+func newScheduler(loc *time.Location) *scheduler {
+	return &scheduler{loc: loc, checking: map[int64]bool{}}
+}
+
+// check runs fn in the background, never twice at once for a User. A call during a run makes it run once more afterwards.
+func (s *scheduler) check(userID int64, fn func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, running := s.checking[userID]; running {
+		s.checking[userID] = true
+		return
+	}
+	s.checking[userID] = false
+	s.runs.Go(func() {
+		fn()
+		for s.dueAgain(userID) {
+			fn()
+		}
+	})
+}
+
+func (s *scheduler) dueAgain(userID int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.checking[userID] {
+		s.checking[userID] = false
+		return true
+	}
+	delete(s.checking, userID)
+	return false
 }
 
 type schedule struct {
@@ -102,15 +138,29 @@ func (sc *schedule) runDueSyncs(ctx context.Context) {
 		sc.logger.Error("list scheduled syncs failed", "error", err)
 		return
 	}
-	midnight := sc.midnight(0)
 	for _, row := range rows {
-		enabledBefore := row.EnabledAt != nil && row.EnabledAt.Before(midnight)
-		ranSince := row.LastSucceededAt != nil && !row.LastSucceededAt.Before(midnight)
-		if enabledBefore && !ranSince && ctx.Err() == nil {
-			sc.scheduler.runs.Go(func() {
-				sc.runScheduled(ctx, row.UserID, row.Username, syncMode(row.Mode))
-			})
-		}
+		sc.scheduler.check(row.UserID, func() { sc.runDueSync(ctx, row.UserID) })
+	}
+}
+
+// runDueSync reads the schedule itself, as an earlier run may have succeeded since the check that called it began.
+func (sc *schedule) runDueSync(ctx context.Context, userID int64) {
+	if ctx.Err() != nil {
+		return
+	}
+	row, err := sc.db.EnabledSchedule(ctx, userID)
+	if errors.Is(err, store.ErrNotFound) {
+		return
+	}
+	if err != nil {
+		sc.logger.Error("read scheduled sync failed", "user_id", userID, "error", err)
+		return
+	}
+	midnight := sc.midnight(0)
+	enabledBefore := row.EnabledAt != nil && row.EnabledAt.Before(midnight)
+	ranSince := row.LastSucceededAt != nil && !row.LastSucceededAt.Before(midnight)
+	if enabledBefore && !ranSince {
+		sc.runScheduled(ctx, userID, row.Username, syncMode(row.Mode))
 	}
 }
 

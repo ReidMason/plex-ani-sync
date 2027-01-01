@@ -20,5 +20,11 @@ JOIN trackers t ON t.user_id = s.user_id AND t.kind = 'anilist'
 WHERE s.enabled
 ORDER BY s.user_id;
 
+-- name: GetEnabledScheduledSync :one
+SELECT s.user_id, t.username, s.mode, s.enabled_at, s.last_succeeded_at
+FROM scheduled_syncs s
+JOIN trackers t ON t.user_id = s.user_id AND t.kind = 'anilist'
+WHERE s.enabled AND s.user_id = $1;
+
 -- name: MarkScheduledSyncSucceeded :exec
 UPDATE scheduled_syncs SET last_succeeded_at = $2 WHERE user_id = $1;

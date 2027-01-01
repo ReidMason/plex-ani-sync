@@ -405,9 +405,18 @@ func (s *Store) ListEnabledSchedules(ctx context.Context) ([]store.EnabledSchedu
 	}
 	out := make([]store.EnabledSchedule, len(rows))
 	for i, r := range rows {
-		out[i] = store.EnabledSchedule{UserID: r.UserID, Username: r.Username, Mode: r.Mode, EnabledAt: timePtr(r.EnabledAt), LastSucceededAt: timePtr(r.LastSucceededAt)}
+		out[i] = enabledSchedule(dbgen.GetEnabledScheduledSyncRow(r))
 	}
 	return out, nil
+}
+
+func (s *Store) EnabledSchedule(ctx context.Context, userID int64) (store.EnabledSchedule, error) {
+	r, err := s.q.GetEnabledScheduledSync(ctx, userID)
+	return found(enabledSchedule(r), err)
+}
+
+func enabledSchedule(r dbgen.GetEnabledScheduledSyncRow) store.EnabledSchedule {
+	return store.EnabledSchedule{UserID: r.UserID, Username: r.Username, Mode: r.Mode, EnabledAt: timePtr(r.EnabledAt), LastSucceededAt: timePtr(r.LastSucceededAt)}
 }
 
 func (s *Store) MarkScheduleSucceeded(ctx context.Context, userID int64, at time.Time) error {

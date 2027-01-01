@@ -103,7 +103,7 @@ func New(ctx context.Context, o Options) (*Service, error) {
 	activity := newActivityPublisher(o.Clock.Now)
 	runCtx, stopRuns := context.WithCancel(ctx)
 	sy := &syncer{mediaSources: o.MediaSources, trackers: o.Trackers, aniListMetadata: metadata, aniListClient: o.AniListClient, lists: lists, shows: shows, showsVersions: &showsVersions{bySource: map[int64]int{}}, store: shared, datasets: datasets, coordinator: coordinator, activity: activity, runCtx: runCtx, db: o.Store, box: o.Box, failedBackups: newFailedBackups(), logger: o.Logger, now: o.Clock.Now}
-	sc := &schedule{sync: sy, trackers: o.Trackers, scheduler: &scheduler{loc: o.ScheduleLocation}, coordinator: coordinator, activity: activity, lists: lists, db: o.Store, logger: o.Logger, now: o.Clock.Now}
+	sc := &schedule{sync: sy, trackers: o.Trackers, scheduler: newScheduler(o.ScheduleLocation), coordinator: coordinator, activity: activity, lists: lists, db: o.Store, logger: o.Logger, now: o.Clock.Now}
 
 	stops.add(sc.scheduler.runs.Wait)
 	stops.add(o.Clock.Every(scheduleCheckInterval, func() { sc.runDueSyncs(runCtx) }))

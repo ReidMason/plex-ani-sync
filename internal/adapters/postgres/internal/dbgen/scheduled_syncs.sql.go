@@ -11,6 +11,34 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const getEnabledScheduledSync = `-- name: GetEnabledScheduledSync :one
+SELECT s.user_id, t.username, s.mode, s.enabled_at, s.last_succeeded_at
+FROM scheduled_syncs s
+JOIN trackers t ON t.user_id = s.user_id AND t.kind = 'anilist'
+WHERE s.enabled AND s.user_id = $1
+`
+
+type GetEnabledScheduledSyncRow struct {
+	UserID          int64
+	Username        string
+	Mode            string
+	EnabledAt       pgtype.Timestamptz
+	LastSucceededAt pgtype.Timestamptz
+}
+
+func (q *Queries) GetEnabledScheduledSync(ctx context.Context, userID int64) (GetEnabledScheduledSyncRow, error) {
+	row := q.db.QueryRow(ctx, getEnabledScheduledSync, userID)
+	var i GetEnabledScheduledSyncRow
+	err := row.Scan(
+		&i.UserID,
+		&i.Username,
+		&i.Mode,
+		&i.EnabledAt,
+		&i.LastSucceededAt,
+	)
+	return i, err
+}
+
 const getScheduledSync = `-- name: GetScheduledSync :one
 SELECT enabled, mode FROM scheduled_syncs WHERE user_id = $1
 `
