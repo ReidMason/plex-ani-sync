@@ -37,6 +37,7 @@ import {
   List,
   ListItem,
   PageHeader,
+  SearchInput,
   Skeleton,
   SwapFade,
   Text,
@@ -155,15 +156,32 @@ function Server({ show, server, rejections }: { show: ShowChanges; server: Serve
   );
 }
 
-function ShowsToChange({ shows, busy, marking, onApprove }: { shows: ShowChanges[]; busy: boolean; marking: boolean; onApprove: (changes: MirrorChange[]) => void }) {
+interface ShowsToChangeProps {
+  shows: ShowChanges[];
+  matches: (title: string) => boolean;
+  busy: boolean;
+  marking: boolean;
+  onApprove: (changes: MirrorChange[]) => void;
+}
+
+function ShowsToChange({ shows: all, matches, busy, marking, onApprove }: ShowsToChangeProps) {
   const [rejected, setAllRejected] = useState<Set<string>>(new Set());
   const rejections: Rejections = {
     rejected,
     setRejected: (ids, isRejected) => setAllRejected((prev) => new Set(isRejected ? [...prev, ...ids] : [...prev].filter((id) => !ids.includes(id)))),
     disabled: busy,
   };
+  const [markingShow, setMarkingShow] = useState<number | null>(null);
+  const shows = all.filter((show) => matches(show.title));
   const servers = shows.flatMap((show) => show.mediaSources);
-  const approved = servers.flatMap((server) => server.episodes.filter((e) => !rejected.has(changeId(server, e))).map((episode) => ({ server, episode })));
+  const tickedOn = (on: ServerChanges[]) =>
+    on.flatMap((server) => server.episodes.filter((e) => !rejected.has(changeId(server, e))).map((episode) => ({ server, episode })));
+  const approved = tickedOn(servers);
+  const approve = (ticked: typeof approved, show: number | null) => {
+    setMarkingShow(show);
+    onApprove(ticked.map(({ server, episode }) => ({ mediaSourceId: server.id, itemIds: episode.itemIds })));
+  };
+  if (shows.length === 0) return <Text tone="muted">No shows to change match your search.</Text>;
   return (
     <section className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -173,8 +191,8 @@ function ShowsToChange({ shows, busy, marking, onApprove }: { shows: ShowChanges
         <Button
           size="sm"
           disabled={busy || approved.length === 0}
-          loading={marking}
-          onClick={() => onApprove(approved.map(({ server, episode }) => ({ mediaSourceId: server.id, itemIds: episode.itemIds })))}
+          loading={marking && markingShow === null}
+          onClick={() => approve(approved, null)}
         >
           Mark {countOf(episodeCount(approved.map((a) => a.episode)), "episode")} as played
         </Button>
@@ -195,9 +213,19 @@ function ShowsToChange({ shows, busy, marking, onApprove }: { shows: ShowChanges
           <ListItem key={show.tvdbId} className="flex-col items-stretch gap-2">
             <div className="flex items-center gap-3">
               <GroupCheckbox servers={show.mediaSources} label={show.title} rejections={rejections} />
-              <Heading level={3} size={4}>
+              <Heading level={3} size={4} className="min-w-0 flex-1">
                 {show.title}
               </Heading>
+              <Button
+                size="sm"
+                variant="outline"
+                aria-label={`Mark ${show.title} as played`}
+                disabled={busy || tickedOn(show.mediaSources).length === 0}
+                loading={marking && markingShow === show.tvdbId}
+                onClick={() => approve(tickedOn(show.mediaSources), show.tvdbId)}
+              >
+                Mark
+              </Button>
             </div>
             <Accordion type="multiple">
               {show.mediaSources.map((server) => (
@@ -222,10 +250,10 @@ function NothingToChange({ plan }: { plan: MirrorPlan }) {
   );
 }
 
-function Skipped({ skipped }: { skipped: MirrorPlan["skipped"] }) {
+function Skipped({ skipped, searching }: { skipped: MirrorPlan["skipped"]; searching: boolean }) {
   if (skipped.length === 0) return null;
   return (
-    <Collapsible>
+    <Collapsible key={String(searching)} defaultOpen={searching}>
       <CollapsibleTrigger>Skipped ({skipped.length})</CollapsibleTrigger>
       <CollapsibleContent>
         <List>
@@ -282,11 +310,17 @@ interface PlanProps {
 }
 
 function Plan({ plan, outdated, ...approval }: PlanProps) {
+  const [query, setQuery] = useState("");
+  const searched = query.trim().toLowerCase();
+  const matches = (title: string) => title.toLowerCase().includes(searched);
   return (
     <SwapFade swapKey={plan.madeAt} className="flex flex-col gap-6">
       {!outdated && <PlanNotices plan={plan} />}
-      {plan.shows.length > 0 && <ShowsToChange key={plan.madeAt} shows={plan.shows} {...approval} />}
-      <Skipped skipped={plan.skipped} />
+      {(plan.shows.length > 0 || plan.skipped.length > 0) && (
+        <SearchInput aria-label="Search shows" placeholder="Search shows" value={query} onChange={(e) => setQuery(e.target.value)} />
+      )}
+      {plan.shows.length > 0 && <ShowsToChange key={plan.madeAt} shows={plan.shows} matches={matches} {...approval} />}
+      <Skipped skipped={plan.skipped.filter((s) => matches(s.title))} searching={searched !== ""} />
     </SwapFade>
   );
 }

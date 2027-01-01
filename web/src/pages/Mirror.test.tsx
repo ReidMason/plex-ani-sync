@@ -54,7 +54,7 @@ describe("Mirror page", () => {
     const { user } = await openMirror();
 
     const frieren = await serversOf("Frieren");
-    expect(frieren.getAllByRole("button")).toHaveLength(2);
+    expect(frieren.getAllByRole("button", { name: /http/ })).toHaveLength(2);
     expect(frieren.getByRole("button", { name: /Plex.*plex\.local.*1 episode$/ })).toBeVisible();
     expect(screen.queryByText(/It Didn't Have to Be Magic/)).not.toBeInTheDocument();
 
@@ -62,7 +62,7 @@ describe("Mirror page", () => {
 
     const episodes = await frieren.findAllByRole("listitem");
     expect(episodes.map((e) => e.textContent)).toEqual(["Season 1, episode 2: It Didn't Have to Be Magic", "Season 2, episode 1: Shall We Go, Then?"]);
-    expect((await serversOf("Bleach")).getAllByRole("button")).toHaveLength(1);
+    expect((await serversOf("Bleach")).getAllByRole("button", { name: /http/ })).toHaveLength(1);
   });
 
   it("names specials, files holding several episodes and episodes without a number", async () => {
@@ -345,6 +345,42 @@ describe("Mirror page", () => {
     expect(all).toBeChecked();
     await user.click(screen.getByRole("button", { name: /^Mark 3 episodes/ }));
     await waitFor(async () => expect(await sentTo(api)).toHaveLength(3));
+  });
+
+  it("limits what is listed, selected and marked to shows matching the search", async () => {
+    const { api, user } = await openMirror({ "GET /api/mirror/plan": bothOnJellyfin, "POST /api/mirror/plan/apply": applied });
+
+    await user.type(await screen.findByRole("searchbox", { name: "Search shows" }), "blea");
+
+    expect(screen.queryByRole("heading", { name: "Frieren" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: "Select all" }));
+    expect(screen.getByRole("button", { name: /^Mark 0 episodes/ })).toBeDisabled();
+    await user.click(screen.getByRole("checkbox", { name: "Select all" }));
+    await user.click(screen.getByRole("button", { name: /^Mark 1 episode / }));
+
+    await waitFor(async () => expect(await sentTo(api)).toEqual([{ mediaSourceId: 2, itemIds: ["1-5-Enemy"] }]));
+  });
+
+  it("opens the skipped episodes a search finds", async () => {
+    const skipped = [
+      { title: "86 EIGHTY-SIX", mediaSource: jellyfin, reason: "The IMDB IDs disagree", episodes: [episode(1, 12, "Welcome")] },
+      { title: "Baki", mediaSource: jellyfin, reason: "Another reason", episodes: [episode(1, 1, "Synchronicity")] },
+    ];
+    const { user } = await openMirror({ "GET /api/mirror/plan": { ...bothOnJellyfin, skipped } });
+
+    await user.type(await screen.findByRole("searchbox", { name: "Search shows" }), "eighty");
+
+    expect(await screen.findByText("The IMDB IDs disagree")).toBeVisible();
+    expect(screen.getByText("No shows to change match your search.")).toBeVisible();
+    expect(screen.queryByText("Baki")).not.toBeInTheDocument();
+  });
+
+  it("marks a single show from its own button", async () => {
+    const { api, user } = await openMirror({ "GET /api/mirror/plan": bothOnJellyfin, "POST /api/mirror/plan/apply": applied });
+
+    await user.click(await screen.findByRole("button", { name: "Mark Bleach as played" }));
+
+    await waitFor(async () => expect(await sentTo(api)).toEqual([{ mediaSourceId: 2, itemIds: ["1-5-Enemy"] }]));
   });
 
   it("marks episodes on Plex too, and says which date Plex will show", async () => {
