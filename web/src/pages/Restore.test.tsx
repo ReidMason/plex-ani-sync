@@ -131,15 +131,32 @@ describe("Restore page", () => {
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   });
 
-  it("shows removals without letting them be ticked or approved", async () => {
-    const { user } = await openRestore();
-
+  it("marks as unwatched only what was ticked, apart from what adds history", async () => {
+    const plan = planOf();
+    const failure = "It was played again during the restore";
+    const left = { ...plan, mediaSource: { ...plan.mediaSource, removals: [{ ...changes.removals[0], episodes: [{ ...changes.removals[0].episodes[0], failure }] }] } };
+    let attempts = 0;
+    const applied = { backup: { ...backup, id: 8, trigger: "before_restore" }, notNeeded: 0 };
+    const { api, user } = await openRestore({
+      "GET /api/restore/plan": plan,
+      "POST /api/restore/plan/apply": () =>
+        attempts++ === 0 ? { ...applied, plan: left, written: 0, failed: 1 } : { ...applied, plan: { ...plan, mediaSource: { ...plan.mediaSource, removals: [] } }, written: 1, failed: 0 },
+    });
     const removals = await removing();
-    await user.click(removals.getByRole("button", { name: /Frieren/ }));
-    await removals.findByRole("checkbox", { name: /Aura/ });
-    for (const checkbox of removals.getAllByRole("checkbox")) expect(checkbox).toBeDisabled();
-    expect(removals.getByText(/isn't possible yet/)).toBeVisible();
-    expect(removals.queryByRole("button", { name: /^Mark/ })).not.toBeInTheDocument();
+    expect(removals.getByText(/play dates, play counts and resume positions/)).toBeVisible();
+    expect(removals.getByRole("button", { name: "Mark 0 episodes as unwatched" })).toBeDisabled();
+
+    await user.click(removals.getByRole("checkbox", { name: "Frieren" }));
+    await user.click(removals.getByRole("button", { name: "Mark 1 episode as unwatched" }));
+
+    expect(await screen.findByText("1 episode could not be marked")).toBeVisible();
+    expect((await removing()).getByText(new RegExp(failure))).toBeVisible();
+    expect(await api.requestsTo("POST", "/api/restore/plan/apply")[0].json()).toEqual({ planMadeAt: plan.madeAt, removals: ["f9"] });
+
+    await user.click((await removing()).getByRole("button", { name: "Mark 1 episode as unwatched" }));
+
+    expect(await screen.findByText("Marked 1 episode as unwatched")).toBeVisible();
+    expect(screen.queryByRole("region", { name: /Mark as unwatched/ })).not.toBeInTheDocument();
   });
 
   it("restores only what is ticked, and leaves what failed in the plan with its reason", async () => {
@@ -205,7 +222,7 @@ describe("Restore page", () => {
       "GET /api/restore/run": () => (ended ? null : { kind: "apply", startedAt: hoursAgo(1) }),
     });
 
-    expect(await screen.findByText(/Backing up the server, then marking episodes as watched\./)).toBeVisible();
+    expect(await screen.findByText(/Backing up the server, then marking the episodes you chose\./)).toBeVisible();
     expect((await adding()).getByRole("button", { name: /^Mark/ })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Make a new plan" })).toBeDisabled();
     ended = true;

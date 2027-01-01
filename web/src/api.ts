@@ -554,10 +554,11 @@ export function applyMirrorPlan(changes: MirrorChange[]): Promise<MirrorApplied>
   return requestJSON("/api/mirror/plan/apply", { method: "POST", body: { changes }, failure, explain: explainWith(mirrorErrors, failure) });
 }
 
-/** One attempt by Mirror or a restore to mark a file on a server as played. The server may have been removed since. */
+/** One attempt by Mirror or a restore to mark a file on a server. The server may have been removed since. */
 export interface MirrorRecord {
   id: number;
   writtenBy: "mirror" | "restore";
+  markedAs: "watched" | "unwatched";
   attemptedAt: string;
   showTitle: string;
   episode: MirrorEpisode;
@@ -817,7 +818,8 @@ export function makeRestorePlan(backupId: number): Promise<RestorePlan> {
 /** Names the plan the User saw, as the same episode can be in another one too. */
 export interface RestoreApproval {
   planMadeAt: string;
-  additions: string[];
+  additions?: string[];
+  removals?: string[];
 }
 
 /** Counts are of episodes. Failed ones are still in the plan. */
