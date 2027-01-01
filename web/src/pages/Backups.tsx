@@ -7,10 +7,12 @@ import {
   backupFileURL,
   deleteBackup,
   makeBackups,
+  setDailyBackups,
   uploadBackup,
   useAniListStatus,
   useBackupStatus,
   useBackups,
+  useDailyBackups,
   useMediaSources,
   useRestorePlan,
 } from "@/api";
@@ -20,7 +22,7 @@ import { type RecordColumn, RecordTable } from "@/components/RecordTable";
 import { Time } from "@/components/Time";
 import { countOf } from "@/format";
 import { refreshSignIn } from "@/refresh";
-import { Alert, Badge, Button, Card, CardContent, ConfirmDialog, DialogTrigger, Heading, PageHeader, Text } from "@reidmason/ui";
+import { Alert, Badge, Button, Card, CardContent, ConfirmDialog, DialogTrigger, Heading, PageHeader, Text, Toggle } from "@reidmason/ui";
 
 const triggers: Record<Backup["trigger"], string> = {
   manual: "By hand",
@@ -156,7 +158,7 @@ interface BackUpOneProps {
   name: string;
   disabled: boolean;
   onBackUp: () => void;
-  failure?: string;
+  failure?: { reason: string; failedAt?: string };
   fix?: ReactNode;
   children?: ReactNode;
 }
@@ -174,7 +176,13 @@ function BackUpOne({ origin, name, disabled, onBackUp, failure, fix, children }:
       {failure && (
         <Alert variant="warning">
           <span>
-            The last backup was not made. {failure}. {fix}
+            The last backup
+            {failure.failedAt && (
+              <>
+                , tried <Time value={failure.failedAt} />,
+              </>
+            )}{" "}
+            was not made. {failure.reason}. {fix}
           </span>
         </Alert>
       )}
@@ -238,7 +246,7 @@ function BackUpNow() {
                 name={source.url}
                 disabled={disabled}
                 onBackUp={() => make.mutate({ mediaSourceId: source.id })}
-                failure={failed?.reason}
+                failure={failed}
                 fix={failed?.needsSignIn && source.needsSignIn && <AppLink to="/media-sources">Sign in again</AppLink>}
               />
             );
@@ -249,7 +257,7 @@ function BackUpNow() {
               name="AniList"
               disabled={disabled}
               onBackUp={() => make.mutate({ tracker: "anilist" })}
-              failure={aniListFailure?.reason}
+              failure={aniListFailure}
             >
               {!aniList.authorised && (
                 <Text size="sm" tone="muted">
@@ -259,6 +267,44 @@ function BackUpNow() {
             </BackUpOne>
           )}
         </ul>
+      </CardContent>
+    </Card>
+  );
+}
+
+function DailyBackups() {
+  const queryClient = useQueryClient();
+  const daily = useDailyBackups();
+  const save = useMutation({
+    mutationFn: setDailyBackups,
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["daily-backups"] }),
+  });
+
+  return (
+    <Card size="sm">
+      <CardContent className="flex flex-col gap-4">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <Heading level={2} size={3}>
+            Daily backups
+          </Heading>
+          <Text tone="muted">
+            Backs up everything after midnight{daily.data && ` (${daily.data.timezone})`}, before that day's scheduled sync. What failed or was missed is tried
+            again every hour. Daily backups, and those made before a Restore, are deleted after 30 days, but the newest of each server and list is always
+            kept, and so is the newest that isn't incomplete.
+          </Text>
+        </div>
+        {daily.data && (
+          <label className="flex w-fit cursor-pointer items-center gap-3 text-sm has-[:disabled]:cursor-not-allowed">
+            <Toggle
+              checked={save.isPending ? save.variables : daily.data.enabled}
+              disabled={save.isPending}
+              onCheckedChange={(enabled) => save.mutate(enabled)}
+            />
+            Make daily backups
+          </label>
+        )}
+        {daily.isError && <Alert variant="destructive">{daily.error.message}</Alert>}
+        {save.isError && <Alert variant="destructive">{save.error.message}</Alert>}
       </CardContent>
     </Card>
   );
@@ -323,6 +369,7 @@ export function Backups() {
     <div className="flex flex-col gap-6">
       <PageHeader title="Backups" description="Copies of what you've watched and of your AniList list, kept in case either is lost." />
       <BackUpNow />
+      <DailyBackups />
       <UploadBackup />
       <StoredRestorePlan />
       <RecordTable name="Backups" records={useBackups()} columns={columns} empty="No backups yet." loadError="Could not load your backups" />
