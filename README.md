@@ -88,6 +88,8 @@ If `pg_dump` can't connect, wait a few seconds and try again. If it says the dat
 | `ANILIST_CLIENT_SECRET` | AniList API client secret. Optional, but must be set together with `ANILIST_CLIENT_ID` |
 | `SCHEDULE_TIMEZONE` | IANA timezone whose midnight starts each day of daily Backups and Scheduled Syncs, default `UTC` |
 | `ANILIST_REQUESTS_PER_MINUTE` | Cap on requests to AniList, default `30` (AniList documents 90 but has lowered it before) |
+| `LOG_LEVEL` | `debug`, `info`, `warn` or `error`, default `info`. See [Mirror](#mirror) for what `debug` adds |
+| `LOG_FORMAT` | `json` for JSON logs, otherwise plain text. Not passed on by compose |
 
 ## Authentik setup
 
@@ -105,6 +107,12 @@ Each User connects their own servers, during setup or later on the media sources
   - **Username and password**: the password is used once to sign in and never stored.
 
 Addresses must be reachable from inside the container, so not `localhost`.
+
+## Mirror
+
+Mirror marks Episodes watched on one media server as played on the others. A plan only shows what it would change. **Mirror now** reads the servers again and makes every change it finds, without asking.
+
+Each plan and run has its own `run_id` on all its log lines. They show what started it, how long each server took to read, and the changes and skips by reason. To also log each Episode changed or skipped, set `LOG_LEVEL=debug` in `.env` and run `docker compose up -d`. These lines then hold show titles, but never tokens, server addresses or file paths.
 
 ## Backups
 

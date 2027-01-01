@@ -63,15 +63,15 @@ An Episode state: the User has played it at least once on any of their Media Sou
 _Avoid_: Seen, viewed, completed
 
 **Mirror**:
-Marking an Episode as played on a Media Source because it is Watched on another. Only the Mirrored Libraries of Media Sources the User has enabled for it take part: their Watched Episodes are pooled, and each is brought up to date with the pool. Media Sources that reach one server as the same account count once, while different accounts on it stay separate. It never marks an Episode unwatched, and the play date it creates on a server is not a real one, so it never counts as when the Episode was last played.
+Marking an Episode as played on a Media Source because it is Watched on another. Only the Mirrored Libraries of Media Sources the User has enabled for it take part: their Watched Episodes are pooled, and each is brought up to date with the pool, without the User approving each change. What the last one did is kept until the next. Media Sources that reach one server as the same account count once, while different accounts on it stay separate. It never marks an Episode unwatched, and the play date it creates on a server is not a real one, so it never counts as when the Episode was last played.
 _Avoid_: Sync (that is writing to a Tracker), copy, two-way sync
 
 **Mirror Plan**:
-The Episodes a Mirror would mark as played, and on which Media Source, plus those skipped and why. The User approves which to write; one left unapproved is proposed again by the next plan.
+The Episodes a Mirror would mark as played, and on which Media Source, plus those skipped and why, as they were when it was made. It is a dry run: nothing on it is approved or applied, and a Mirror reads the Media Sources afresh without using or changing it. The latest one is kept until another is made.
 _Avoid_: Sync Plan
 
 **Mirror Record**:
-A permanent note of one attempt to mark an Episode as played on a Media Source: which User, Episode and server, whether it worked, the play date the server then showed and the real one, if known. Kept after the Media Source is removed, so a date Mirror created is never taken for a real one. A Restore keeps the same note of each Episode it marks as played or unplayed, saying that it was a Restore.
+A permanent note of one attempt to mark an Episode as played on a Media Source: which User, Episode and server, whether it worked, the play date the server then showed and the real one, if known. Kept after the Media Source is removed, so a date Mirror created is never taken for a real one. The User doesn't approve what a Mirror changes, so this is where they can review it. A Restore keeps the same note of each Episode it marks as played or unplayed, saying that it was a Restore.
 _Avoid_: Audit Record (that is a change on a Tracker)
 
 **False Play**:
@@ -122,7 +122,7 @@ A run the project makes for a User every day at midnight, once enabled. It alway
 _Avoid_: Auto sync, background sync
 
 **Dry run**:
-A Scheduled Sync mode that only replaces the latest Sync Plan and changes nothing on the Tracker. Also what an Apply run falls back to while the Tracker is not Authorised.
+A Scheduled Sync mode that only replaces the latest Sync Plan and changes nothing on the Tracker. Making a Mirror Plan is one for Mirror. Also what an Apply run falls back to while the Tracker is not Authorised.
 
 **Apply**:
 A Scheduled Sync mode that also Syncs every change in the plan.
