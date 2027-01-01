@@ -4,7 +4,7 @@ Syncs the anime you watch in Plex or Jellyfin to the sites where you track it. G
 
 ## Run
 
-Set up the OIDC provider first (see [Authentik setup](#authentik-setup)). Copy `.env.example` to `.env` (git-ignored) and fill it in. Generate the encryption key once and keep it (losing it means everyone has to sign in to Plex and Jellyfin, and authorise AniList, again):
+Set up the OIDC provider first (see [Authentik setup](#authentik-setup)). Copy `.env.example` to `.env` (git-ignored) and fill it in. Generate the encryption key once and keep it (losing it means everyone has to sign in to Plex and Jellyfin, and authorise AniList, again, and the Backups in the database can't be read):
 
 ```sh
 openssl rand -base64 32
@@ -20,6 +20,59 @@ docker compose up --build
 
 Open <http://localhost:8080>.
 
+The database is kept in the named volume `postgres-data`, which stays when the containers are removed. `docker compose down -v` deletes it, along with every Backup.
+
+### Moving an existing install to the named volume
+
+Before the named volume, the database was in a volume without a name. **If you start the new `docker-compose.yml` without following these steps, the app starts with an empty database.** Your data is still in the old volume then, and can be [brought back](#if-the-app-already-started-empty).
+
+Until you have checked the result, don't run `docker compose down`, `docker volume prune` or `docker system prune`. Run the steps one at a time, and stop if one fails.
+
+1. Stop the app but not the database, so that nothing changes while it is copied:
+
+   ```sh
+   docker compose stop plex-ani-sync
+   docker compose start postgres
+   ```
+
+2. Save the database to a file, and check that the list this prints has lines with `TABLE DATA`:
+
+   ```sh
+   docker compose exec postgres pg_dump -U plex-ani-sync -Fc -f /tmp/plex-ani-sync.dump plex-ani-sync
+   docker compose exec postgres pg_restore --list /tmp/plex-ani-sync.dump
+   docker compose cp postgres:/tmp/plex-ani-sync.dump plex-ani-sync.dump
+   ```
+
+3. Get the new `docker-compose.yml`, if you haven't yet, and start only the database. It starts empty, in the named volume:
+
+   ```sh
+   docker compose up -d --wait postgres
+   ```
+
+4. Load the file into it:
+
+   ```sh
+   docker compose cp plex-ani-sync.dump postgres:/tmp/plex-ani-sync.dump
+   docker compose exec postgres pg_restore --clean --if-exists --single-transaction --exit-on-error -U plex-ani-sync -d plex-ani-sync /tmp/plex-ani-sync.dump
+   ```
+
+5. Start the app with `docker compose up -d --build`, sign in and check that your media sources are there.
+
+The old volume isn't deleted by any of this. `plex-ani-sync.dump` holds everything in the database, so keep it private, and delete it once you no longer need it.
+
+#### If the app already started empty
+
+Run `docker compose stop plex-ani-sync`. Find the old volume with `docker volume ls -f dangling=true`; `docker volume inspect <volume>` says when each was created. Then save its database to a file:
+
+```sh
+docker run -d --name old-postgres -v <volume>:/var/lib/postgresql/data postgres:17-alpine
+docker exec old-postgres pg_dump -U plex-ani-sync -Fc -f /tmp/plex-ani-sync.dump plex-ani-sync
+docker cp old-postgres:/tmp/plex-ani-sync.dump plex-ani-sync.dump
+docker rm -f old-postgres
+```
+
+If `pg_dump` can't connect, wait a few seconds and try again. If it says the database or role doesn't exist, that volume belongs to something else: run the last command and try another. Once you have the file, carry on from step 4, which replaces everything in the new database.
+
 ## Configuration
 
 | Variable | Description |
@@ -29,7 +82,7 @@ Open <http://localhost:8080>.
 | `OIDC_ISSUER_URL` | OIDC issuer URL; discovery runs at startup and the app exits if it fails (required). It must be reachable from inside the container, so not `localhost` |
 | `OIDC_CLIENT_ID` | OIDC client ID (required) |
 | `OIDC_CLIENT_SECRET` | OIDC client secret (required) |
-| `APP_ENCRYPTION_KEY` | Base64 of 32 random bytes; encrypts Plex, Jellyfin and AniList tokens at rest (required). Losing it means everyone has to sign in to Plex and Jellyfin, and authorise AniList, again |
+| `APP_ENCRYPTION_KEY` | Base64 of 32 random bytes; encrypts Plex, Jellyfin and AniList tokens and the contents of Backups at rest (required). Losing it means everyone has to sign in to Plex and Jellyfin, and authorise AniList, again, and existing Backups can't be read |
 | `LISTEN_ADDR` | Listen address, default `:8080` |
 | `ANILIST_CLIENT_ID` | AniList API client ID. Optional, but must be set together with `ANILIST_CLIENT_SECRET`; enables authorising Trackers on AniList. See [AniList setup](#anilist-setup) |
 | `ANILIST_CLIENT_SECRET` | AniList API client secret. Optional, but must be set together with `ANILIST_CLIENT_ID` |
@@ -52,6 +105,10 @@ Each User connects their own servers, during setup or later on the media sources
   - **Username and password**: the password is used once to sign in and never stored.
 
 Addresses must be reachable from inside the container, so not `localhost`.
+
+## Backups
+
+The Backups page saves what each User has watched on a media server: the watched state, last played date, play count and resume position of every Episode in every show library. They are kept when the server is removed from the app. They don't protect against losing the app's own database, so back that up too.
 
 ## AniList setup
 

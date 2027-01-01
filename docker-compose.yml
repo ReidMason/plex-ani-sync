@@ -5,6 +5,8 @@ services:
       POSTGRES_USER: plex-ani-sync
       POSTGRES_PASSWORD: plex-ani-sync
       POSTGRES_DB: plex-ani-sync
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
     ports:
       - 127.0.0.1:5432:5432
     healthcheck:
@@ -30,3 +32,6 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+
+volumes:
+  postgres-data:

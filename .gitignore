@@ -7,3 +7,4 @@ web/dist/*
 /plex-ani-sync
 web/tsconfig.tsbuildinfo
 node_modules/
+*.dump
