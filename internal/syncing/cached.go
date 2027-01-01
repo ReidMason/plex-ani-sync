@@ -10,6 +10,7 @@ import (
 
 	"github.com/ReidMason/plex-ani-sync/internal/anilist"
 	"github.com/ReidMason/plex-ani-sync/internal/cache"
+	"github.com/ReidMason/plex-ani-sync/internal/logging"
 	"github.com/ReidMason/plex-ani-sync/internal/media"
 )
 
@@ -65,7 +66,7 @@ func (sy *syncer) dropCachedShows(ctx context.Context, sel selection, signInID s
 
 func (c *cached[T]) invalidate(ctx context.Context, key string) {
 	if err := c.store.Delete(ctx, key); err != nil {
-		c.logger.Warn(c.name+" cache invalidation failed", "error", err)
+		logging.From(ctx, c.logger).Warn(c.name+" cache invalidation failed", "error", err)
 	}
 }
 

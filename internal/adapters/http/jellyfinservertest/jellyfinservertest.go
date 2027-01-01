@@ -38,6 +38,7 @@ type Server struct {
 	held            *heldResponses
 	failingMarks    map[string]bool
 	refusedMarks    []string
+	onMark          func()
 
 	goesDownOnMark, carriesOutLastMark bool
 }
@@ -239,8 +240,11 @@ func (s *Server) record(next http.Handler) http.Handler {
 		r.Body = io.NopCloser(bytes.NewReader(body))
 		s.mu.Lock()
 		s.requests = append(s.requests, Request{Method: r.Method, URL: r.URL.String(), Header: r.Header.Clone(), Body: string(body)})
-		down, garbled, held := s.down, s.garbled, s.held
+		down, garbled, held, onMark := s.down, s.garbled, s.held, s.onMark
 		s.mu.Unlock()
+		if onMark != nil && strings.HasPrefix(r.URL.Path, markPath) {
+			onMark()
+		}
 		if down {
 			panic(http.ErrAbortHandler)
 		}

@@ -10,11 +10,16 @@ import (
 	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
 
-type mirrorPlanContent struct {
-	mirror.Plan
+// mirrorPoolJSON says what each Media Source in the pool brought to a Mirror Plan or a run, unless it was simply read.
+type mirrorPoolJSON struct {
 	Unavailable      []unavailableJSON `json:"unavailableMediaSources"`
 	WithoutLibraries []mediaSourceJSON `json:"mediaSourcesWithoutLibraries,omitempty"`
 	SameServers      []sameServerJSON  `json:"sameServers,omitempty"`
+}
+
+type mirrorPlanContent struct {
+	mirror.Plan
+	mirrorPoolJSON
 }
 
 // sameServerJSON is a Media Source left out because SameAs reaches the same server and account.
@@ -42,45 +47,51 @@ func (sy *syncer) MirrorPlan(ctx context.Context, userID int64) (MirrorPlan, err
 	return plan, err
 }
 
-// MirrorRun returns nil when no Mirror Plan is being made or applied for the User.
-func (sy *syncer) MirrorRun(userID int64) *MirrorRun { return sy.coordinator.reported(userID).mirror }
+// ActiveMirror returns nil when the User has no Mirror Plan being made and no Mirror running.
+func (sy *syncer) ActiveMirror(userID int64) *ActiveMirror {
+	return sy.coordinator.reported(userID).mirror
+}
 
-// MakeMirrorPlan replaces the User's Mirror Plan with one made from a fresh read of the Media Sources included in Mirror. It returns
+// MakeMirrorPlan replaces the User's Mirror Plan with one made from a fresh read of the Media Sources included in Mirror, and changes nothing on them. It returns
 // ErrMirrorPoolTooSmall, ErrMirrorPoolSameServer, a TooFewReachableError, or ErrSyncInProgress while another run is active, and then keeps the earlier plan.
 func (sy *syncer) MakeMirrorPlan(userID int64) (MirrorPlan, error) {
-	release, ok := sy.coordinator.exclusive(userID, reportedRun{mirror: &MirrorRun{Kind: MirrorRunPlan, StartedAt: sy.now()}})
+	release, ok := sy.coordinator.exclusive(userID, reportedRun{mirror: &ActiveMirror{Kind: ActiveMirrorPlan, StartedAt: sy.now()}})
 	if !ok {
+		sy.logger.Info("mirror plan refused, another run is active", "user_id", userID)
 		return MirrorPlan{}, ErrSyncInProgress
 	}
 	defer release()
 	// A User who leaves the page midway still gets the plan.
-	ctx := sy.runCtx
-	content, err := sy.computeMirrorPlan(ctx, userID)
+	ctx := sy.startMirrorLog(sy.runCtx, userID, ActiveMirrorPlan, triggerManual)
+	plan, err := sy.makeMirrorPlan(ctx, userID)
+	if err != nil {
+		sy.logMirrorFailure(ctx, err)
+		return MirrorPlan{}, err
+	}
+	sy.logPlannedMirror(ctx, plan.mirrorPlanContent)
+	return plan, nil
+}
+
+func (sy *syncer) makeMirrorPlan(ctx context.Context, userID int64) (MirrorPlan, error) {
+	_, content, err := sy.workOutMirror(ctx, userID)
+	if err != nil {
+		return MirrorPlan{}, err
+	}
+	raw, err := json.Marshal(content)
 	if err != nil {
 		return MirrorPlan{}, err
 	}
 	plan := MirrorPlan{mirrorPlanContent: content, MadeAt: sy.now()}
-	if err := sy.saveMirrorPlan(ctx, userID, plan); err != nil {
-		return MirrorPlan{}, err
-	}
-	sy.logger.Info("mirror plan made", "user_id", userID, "shows", len(plan.Shows), "skipped", len(plan.Skipped), "unavailable_media_sources", len(plan.Unavailable))
-	return plan, nil
+	return plan, sy.db.SaveMirrorPlan(ctx, userID, store.MirrorPlan{Plan: raw, MadeAt: plan.MadeAt})
 }
 
-func (sy *syncer) saveMirrorPlan(ctx context.Context, userID int64, plan MirrorPlan) error {
-	raw, err := json.Marshal(plan.mirrorPlanContent)
-	if err != nil {
-		return err
-	}
-	return sy.db.SaveMirrorPlan(ctx, userID, store.MirrorPlan{Plan: raw, MadeAt: plan.MadeAt})
-}
-
-func (sy *syncer) computeMirrorPlan(ctx context.Context, userID int64) (mirrorPlanContent, error) {
+// workOutMirror reads the pool afresh. It fails like readMirrorPool.
+func (sy *syncer) workOutMirror(ctx context.Context, userID int64) (mirrorPoolRead, mirrorPlanContent, error) {
 	pool, err := sy.readMirrorPool(ctx, userID)
 	if err != nil {
-		return mirrorPlanContent{}, err
+		return mirrorPoolRead{}, mirrorPlanContent{}, err
 	}
-	content := mirrorPlanContent{Plan: mirror.NewPlan(pool.sources), Unavailable: toUnavailableJSON(pool.unavailable)}
+	content := mirrorPlanContent{Plan: mirror.NewPlan(pool.sources), mirrorPoolJSON: mirrorPoolJSON{Unavailable: toUnavailableJSON(pool.unavailable)}}
 	for _, read := range pool.reads {
 		for _, source := range read.sameAs {
 			content.SameServers = append(content.SameServers, sameServerJSON{mediaSourceJSON: toMediaSourceJSON(source), SameAs: toMediaSourceJSON(read.source)})
@@ -89,5 +100,5 @@ func (sy *syncer) computeMirrorPlan(ctx context.Context, userID int64) (mirrorPl
 			content.WithoutLibraries = append(content.WithoutLibraries, toMediaSourceJSON(read.source))
 		}
 	}
-	return content, nil
+	return pool, content, nil
 }

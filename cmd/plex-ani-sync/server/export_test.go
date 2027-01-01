@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	MaxApplyBodyBytes       = httpadapter.MaxApplyBodyBytes
-	MaxBackupFileBytes      = backup.MaxEncodedBytes
-	MaxMirrorApplyBodyBytes = httpadapter.MaxMirrorApplyBodyBytes
+	MaxApplyBodyBytes        = httpadapter.MaxApplyBodyBytes
+	MaxBackupFileBytes       = backup.MaxEncodedBytes
+	MaxRestoreApplyBodyBytes = httpadapter.MaxRestoreApplyBodyBytes
 )

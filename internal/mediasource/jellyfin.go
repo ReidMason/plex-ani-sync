@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ReidMason/plex-ani-sync/internal/jellyfin"
+	"github.com/ReidMason/plex-ani-sync/internal/logging"
 	"github.com/ReidMason/plex-ani-sync/internal/media"
 	"github.com/ReidMason/plex-ani-sync/internal/secretbox"
 	"github.com/ReidMason/plex-ani-sync/internal/store"
@@ -280,7 +281,7 @@ func (o openJellyfin) recordAndConvertError(ctx context.Context, readErr error) 
 	}
 	// A read of another Library can fail first and cancel this one.
 	if err := o.connector.db.SetJellyfinSignInRejected(context.WithoutCancel(ctx), o.source.ID, o.signIn.DeviceID, rejected); err != nil {
-		o.connector.logger.Warn("jellyfin sign-in status not saved", "media_source_id", o.source.ID, "error", err)
+		logging.From(ctx, o.connector.logger).Warn("jellyfin sign-in status not saved", "media_source_id", o.source.ID, "error", err)
 	}
 	if rejected {
 		return SignInError{readErr}

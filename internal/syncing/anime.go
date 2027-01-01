@@ -179,7 +179,7 @@ func (sy *syncer) readSources(ctx context.Context, userID int64, selections []se
 func (sy *syncer) splitUnavailable(ctx context.Context, userID int64, reads []sourceRead) (readable []sourceRead, unavailable []unavailableSource, err error) {
 	for _, r := range reads {
 		if r.unavailableCause != nil {
-			sy.logger.Warn("media source unavailable", "user_id", userID, "media_source_id", r.source.ID, "error", r.unavailableCause)
+			sy.log(ctx).Warn("media source unavailable", "user_id", userID, "media_source_id", r.source.ID, "error", r.unavailableCause)
 			unavailable = append(unavailable, unavailableSource{source: r.source, cause: r.unavailableCause})
 			continue
 		}
@@ -193,6 +193,8 @@ func (sy *syncer) splitUnavailable(ctx context.Context, userID int64, reads []so
 
 type sourceRead struct {
 	selection
+	// opened is what it was read with.
+	opened           mediasource.OpenSource
 	shows            []media.Show
 	unavailableCause error
 }
@@ -208,17 +210,27 @@ func (sy *syncer) readSource(ctx context.Context, userID int64, sel selection, r
 	if ctx.Err() != nil {
 		return sourceRead{}, ctx.Err()
 	}
-	sy.logger.Info("media source read", "user_id", userID, "media_source_id", sel.source.ID, "shows", len(shows), "duration", time.Since(started).Round(time.Millisecond))
+	sy.log(ctx).Info("media source read", "user_id", userID, "media_source_id", sel.source.ID, "shows", len(shows), "episodes", countEpisodes(shows), "duration", time.Since(started).Round(time.Millisecond))
 	if err == nil && sel.identity == "" {
 		sel.identity = sy.identityIfKnown(ctx, userID, sel.source.ID, opened)
 	}
-	return sourceRead{selection: sel, shows: shows, unavailableCause: err}, nil
+	return sourceRead{selection: sel, opened: opened, shows: shows, unavailableCause: err}, nil
+}
+
+func countEpisodes(shows []media.Show) int {
+	total := 0
+	for _, s := range shows {
+		for _, season := range s.Seasons {
+			total += len(season.Episodes)
+		}
+	}
+	return total
 }
 
 func (sy *syncer) identityIfKnown(ctx context.Context, userID, sourceID int64, opened mediasource.OpenSource) string {
 	identity, err := opened.Identity(ctx)
 	if err != nil {
-		sy.logger.Warn("media source could not be identified", "user_id", userID, "media_source_id", sourceID, "error", err)
+		sy.log(ctx).Warn("media source could not be identified", "user_id", userID, "media_source_id", sourceID, "error", err)
 		return ""
 	}
 	return identity

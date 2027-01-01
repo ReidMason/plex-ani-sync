@@ -12,7 +12,7 @@ func TestOversizedJSONBodiesAreRejectedOnEveryJSONEndpoint(t *testing.T) {
 	t.Parallel()
 	p := startApp(t)
 	b := p.signedIn("sub-alice", "Alice")
-	oversized := `{"pad":"` + strings.Repeat("a", server.MaxMirrorApplyBodyBytes+1) + `"}`
+	oversized := `{"pad":"` + strings.Repeat("a", server.MaxRestoreApplyBodyBytes+1) + `"}`
 
 	for _, e := range []struct{ method, path string }{
 		{http.MethodPost, "/api/sync/apply"},
@@ -28,7 +28,6 @@ func TestOversizedJSONBodiesAreRejectedOnEveryJSONEndpoint(t *testing.T) {
 		{http.MethodPut, "/api/media-sources/1/anime-libraries"},
 		{http.MethodPut, "/api/media-sources/1/mirror-libraries"},
 		{http.MethodPut, "/api/media-sources/1/mirror"},
-		{http.MethodPost, "/api/mirror/plan/apply"},
 		{http.MethodPost, "/api/backups"},
 		{http.MethodPost, "/api/restore/plan/apply"},
 	} {

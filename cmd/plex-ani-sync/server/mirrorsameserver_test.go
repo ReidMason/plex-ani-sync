@@ -49,10 +49,10 @@ func TestAServerIncludedUnderTwoAddressesIsMarkedOnce(t *testing.T) {
 		b.includeAllInMirror()
 
 		plan := b.mustMakeMirrorPlan()
-		applied := b.mustApplyMirrorPlan(plan.changesOn(plex.URL, otherAddress(plex.URL))...)
+		run := b.mustMirror()
 
 		assertSameServers(t, plan, otherAddress(plex.URL)+" is "+plex.URL)
-		applied.assertCounts(t, 2, 0, 0)
+		run.assertCounts(t, 2, 0, 0)
 		assertPlayedOnce(t, plex, 0, 1)
 	})
 	t.Run("jellyfin", func(t *testing.T) {
@@ -62,10 +62,10 @@ func TestAServerIncludedUnderTwoAddressesIsMarkedOnce(t *testing.T) {
 		b.includeAllInMirror()
 
 		plan := b.mustMakeMirrorPlan()
-		applied := b.mustApplyMirrorPlan(plan.changesOn(second.URL, otherAddress(second.URL))...)
+		run := b.mustMirror()
 
 		assertSameServers(t, plan, otherAddress(second.URL)+" is "+second.URL)
-		applied.assertCounts(t, 1, 0, 0)
+		run.assertCounts(t, 1, 0, 0)
 		if got := second.PlaysOf(jellyfinItem(0), "alice"); got.Count != 1 || len(second.Marks()[jellyfinItem(0)]) != 1 {
 			t.Errorf("plays %+v, marks %q, want one", got, second.Marks())
 		}
@@ -100,7 +100,7 @@ func TestTwoAccountsOnOneJellyfinServerAreMirroredToEachOther(t *testing.T) {
 
 	assertSameServers(t, plan)
 	plan.assertProposed(t, bobs.URL, "Frieren 1x1")
-	b.mustApplyMirrorPlan(plan.changesOn(bobs.URL)...).assertCounts(t, 1, 0, 0)
+	b.mustMirror().assertCounts(t, 1, 0, 0)
 	if got := srv.PlaysOf(jellyfinItem(0), "bob"); got.Count != 1 || !got.Last.Equal(playedDaysAgo(1)) {
 		t.Errorf("bob's plays %+v", got)
 	}
@@ -115,7 +115,7 @@ func TestTheAnimeLibrariesChosenAtEitherAddressAreMirrored(t *testing.T) {
 	b.selectAnimeLibraries(b.mustAdd(otherAddress(plex.URL)).ID, []string{"2", "3"})
 	b.includeAllInMirror()
 
-	b.mirrorTo(plex.URL).assertCounts(t, 2, 0, 0)
+	b.mustMirror().assertCounts(t, 2, 0, 0)
 
 	assertPlayedOnce(t, plex, 0, 1)
 	if got := plex.PlaysOf("3-episode-0"); got.Count != 1 {
@@ -137,49 +137,16 @@ func TestAServerWhoseIdentityCannotBeReadIsUnavailableAndNeverMarked(t *testing.
 
 	plan := b.mustMakeMirrorPlan()
 	plex.SetMachineIdentifier(func(string) string { return "" })
-	applied := b.mustApplyMirrorPlan(plan.changesOn(plex.URL)...)
+	status, run := b.mirrorNow()
 
 	assertUnavailable(t, plan.Unavailable, other.URL)
 	plan.assertProposed(t, other.URL)
-	applied.assertCounts(t, 0, 0, 2)
-	assertFailures(t, applied.Plan, "1x1: Not tried, because this server could not be read", "1x2: Not tried, because this server could not be read")
+	if status != http.StatusBadGateway || run.Error != "too_few_reachable" {
+		t.Errorf("mirroring: status %d %+v", status, run)
+	}
 	if got := plex.Marks(); len(got) != 0 {
 		t.Errorf("marked %q", got)
 	}
-}
-
-func TestAPlanMadeBeforeTwoAddressesWereKnownToBeOneServerMarksEachEpisodeOnce(t *testing.T) {
-	t.Parallel()
-	_, b, _, plex := droppedToPlex(t, playedByAlice(60))
-	b.addPlexAnimeAt(otherAddress(plex.URL))
-	b.includeAllInMirror()
-	plex.SetMachineIdentifier(func(host string) string { return host })
-	changes := b.mustMakeMirrorPlan().changesOn(plex.URL, otherAddress(plex.URL))
-	plex.SetMachineIdentifier(func(string) string { return "machine-1" })
-
-	applied := b.mustApplyMirrorPlan(changes...)
-
-	if len(changes) != 4 {
-		t.Fatalf("changes %+v, want both addresses in the plan", changes)
-	}
-	applied.assertCounts(t, 2, 2, 0)
-	assertPlayedOnce(t, plex, 0, 1)
-}
-
-func TestAChangeStillAppliesOnceItsServerIsAlsoIncludedUnderAnEarlierAddress(t *testing.T) {
-	t.Parallel()
-	_, b, _, plex := droppedToPlex(t, playedByAlice(60))
-	first := b.mediaSources()[1]
-	other := b.addPlexAnimeAt(otherAddress(plex.URL))
-	b.includeAllInMirror()
-	b.setIncludedInMirror(first.ID, false)
-	changes := b.mustMakeMirrorPlan().changesOn(other.URL)
-	b.setIncludedInMirror(first.ID, true)
-
-	applied := b.mustApplyMirrorPlan(changes...)
-
-	applied.assertCounts(t, 2, 0, 0)
-	assertPlayedOnce(t, plex, 0, 1)
 }
 
 func TestMarksShowAtEveryAddressOfTheServer(t *testing.T) {
@@ -189,7 +156,7 @@ func TestMarksShowAtEveryAddressOfTheServer(t *testing.T) {
 	b.includeAllInMirror()
 	b.anime()
 
-	b.mirrorTo(second.URL).assertCounts(t, 1, 0, 0)
+	b.mustMirror().assertCounts(t, 1, 0, 0)
 	b.removeServer(watchedOn.URL)
 	b.removeServer(second.URL)
 
@@ -206,12 +173,12 @@ func TestAServerIsStillMirroredThroughItsOtherAddressWhenOneSignInIsRejected(t *
 	b.includeInMirror(other, jellyfinAnime)
 
 	plan := b.mustMakeMirrorPlan()
-	applied := b.mustApplyMirrorPlan(plan.changesOn(other.URL)...)
+	run := b.mustMirror()
 
 	if got := plan.Unavailable; len(got) != 1 || got[0].URL != second.URL || !got[0].NeedsSignIn {
 		t.Errorf("unavailable %+v, want only the rejected address", got)
 	}
-	applied.assertCounts(t, 1, 0, 0)
+	run.assertCounts(t, 1, 0, 0)
 	if got := len(second.Marks()[jellyfinItem(0)]); got != 1 {
 		t.Errorf("marked %d times, want once", got)
 	}

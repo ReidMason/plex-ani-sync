@@ -15,6 +15,8 @@ import (
 )
 
 var (
+	// ErrChangesNotInPlan means a chosen change isn't in the stored plan, such as when a newer one replaced it.
+	ErrChangesNotInPlan = errors.New("chosen changes are not in the stored plan")
 	// ErrRestoreAccountChanged means the server isn't certainly read with the account the plan was made for.
 	ErrRestoreAccountChanged = errors.New("the account the restore plan was made for could not be confirmed")
 )
@@ -40,7 +42,7 @@ type RestoreApplied struct {
 type approvedEpisode struct {
 	show   restore.ShowChanges
 	change *restore.EpisodeChange
-	write  *approvedCopy
+	write  *copyToMark
 	// shownPlayedAt is the date the server gave when it was backed up.
 	shownPlayedAt *time.Time
 }
@@ -118,7 +120,7 @@ func findApprovedEpisodes(shows []restore.ShowChanges, itemIDs []string) ([]*app
 			return nil, ErrChangesNotInPlan
 		}
 		if a.write == nil {
-			a.write = &approvedCopy{itemID: id}
+			a.write = &copyToMark{itemID: id}
 			out = append(out, a)
 		}
 	}
