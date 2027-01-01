@@ -121,6 +121,23 @@ func (b *browser) assertSameHistory(before, after backup) {
 	}
 }
 
+func TestAnEpisodeWithoutANumberOrIDsKeepsItsRealDateInBackupsAfterARestore(t *testing.T) {
+	t.Parallel()
+	p := startApp(t)
+	b, srv := animeSetup(t, p)
+	srv.SetClock(p.clock.Now)
+	srv.AddEpisode("2", plexservertest.Episode{Show: "Frieren", Season: 1, WithoutNumber: true, Title: "Recap", ViewCount: 1, LastViewedAt: playedDaysAgo(40).Unix()})
+	srv.AddEpisode("2", plexservertest.Episode{Show: "Frieren", Season: 1, WithoutNumber: true, Title: "Preview", ViewCount: 1, LastViewedAt: playedDaysAgo(9).Unix()})
+	b.mustAdd(srv.URL)
+	before := b.mustBackUpAll().Backups[0]
+	srv.Unwatch(plexItem(0))
+	srv.Unwatch(plexItem(1))
+
+	b.mustRestore(b.mustMakeRestorePlan(before.ID)).assertCounts(t, 2, 0, 0)
+
+	b.assertSameHistory(before, b.mustBackUpAll().Backups[0])
+}
+
 func TestRestoringAllThatWasUnwatchedLeavesPlexAsItWas(t *testing.T) {
 	t.Parallel()
 	p := startApp(t)

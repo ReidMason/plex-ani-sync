@@ -230,6 +230,7 @@ type FalsePlay struct {
 	MediaSourceIdentity string
 	ItemID              string
 	Episode             MirroredEpisode
+	EpisodeTitle        string
 	AttemptedAt         time.Time
 	ShownPlayedAt       *time.Time
 	RealPlayedAt        *time.Time
