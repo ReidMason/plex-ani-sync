@@ -7,7 +7,7 @@ import (
 	"github.com/ReidMason/plex-ani-sync/internal/media"
 )
 
-// A mark the server didn't confirm can have been carried out late, or by a clock that is off. An Episode started after it takes longer than this to play.
+// A mark the server didn't confirm can have been carried out late, or by a clock that is off. An Episode started there after it takes longer than this to play.
 const undatedTolerance = 10 * time.Minute
 
 // FalsePlay is a play a Mirror or a Restore put on a server. ShownPlayedAt is nil when its date couldn't be read back, and then it may not exist.
@@ -59,7 +59,7 @@ func (f FalsePlays) Correct(serverIdentity string, tvdbID int64, seasons []media
 			corrected := false
 			for n := range e.Copies {
 				if realPlayedAt, found := f.find(readCopy{serverIdentity: serverIdentity, tvdbID: tvdbID, season: season.Number, episode: *e, Copy: e.Copies[n]}); found {
-					e.Copies[n].LastWatchedAt, e.Copies[n].Mirrored, corrected = realPlayedAt, true, true
+					e.Copies[n].FalseWatchedAt, e.Copies[n].LastWatchedAt, e.Copies[n].Mirrored, corrected = e.Copies[n].LastWatchedAt, realPlayedAt, true, true
 				}
 			}
 			if !corrected {
@@ -110,7 +110,7 @@ func (f FalsePlays) find(c readCopy) (realPlayedAt *time.Time, found bool) {
 	}
 	if best == unrelated {
 		for _, p := range f.undated {
-			if c.LastWatchedAt.Sub(p.AttemptedAt).Abs() <= undatedTolerance {
+			if p.mayBeOn(c.serverIdentity) && c.LastWatchedAt.Sub(p.AttemptedAt).Abs() <= undatedTolerance {
 				consider(p)
 			}
 		}
@@ -121,22 +121,29 @@ func (f FalsePlays) find(c readCopy) (realPlayedAt *time.Time, found bool) {
 	return realPlayedAt, best != unrelated
 }
 
+// mayBeOn is also true when either server isn't known.
+func (p FalsePlay) mayBeOn(serverIdentity string) bool {
+	return p.ServerIdentity == serverIdentity || p.ServerIdentity == "" || serverIdentity == ""
+}
+
 func (p FalsePlay) likenessTo(c readCopy) likeness {
 	isSameServer := p.ServerIdentity != "" && p.ServerIdentity == c.serverIdentity
-	isUnknownServer := p.ServerIdentity == "" || c.serverIdentity == ""
 	// Item IDs repeat across servers.
-	isSameItem := p.ItemID == c.ItemID && (isSameServer || isUnknownServer)
+	isSameItem := p.ItemID == c.ItemID && p.mayBeOn(c.serverIdentity)
 	isSameShow := p.TVDBID == c.tvdbID
 	if p.TVDBID == 0 || c.tvdbID == 0 {
 		isSameShow = isSameItem && isSameServer
 	}
 	if isSameShow {
 		switch compareIDs(&heldEpisode{ids: p.ExternalIDs}, &heldEpisode{ids: c.ExternalIDs}) {
-		case sameIDs:
+		case sameEpisode:
 			return sameID
 		case conflictingIDs:
 			return doubtful
-		case noProviderInCommon:
+		case nothingInCommon:
+			if isSameItem && isSameServer && p.isSameWithoutNumber(c.season, c.episode) {
+				return samePlace
+			}
 			if !p.holds(c.season, c.episode) {
 				break
 			}
@@ -158,4 +165,9 @@ func (r EpisodeRef) holds(season int, e media.Episode) bool {
 		return false
 	}
 	return e.Number >= *r.Number && e.Number < *r.Number+r.Count()
+}
+
+// isSameWithoutNumber is for an item with the same ID, which can have been identified as another Episode since.
+func (r EpisodeRef) isSameWithoutNumber(season int, e media.Episode) bool {
+	return r.Season == season && r.Number == nil && e.Unnumbered && r.Title != "" && r.Title == e.Title
 }

@@ -15,6 +15,7 @@ type mirrorRecord struct {
 	ID          int64         `json:"id"`
 	AttemptedAt time.Time     `json:"attemptedAt"`
 	WrittenBy   string        `json:"writtenBy"`
+	Trigger     string        `json:"trigger"`
 	MarkedAs    string        `json:"markedAs"`
 	ShowTitle   string        `json:"showTitle"`
 	Episode     mirrorEpisode `json:"episode"`
@@ -58,19 +59,24 @@ func assertRecords(t *testing.T, records []mirrorRecord, want ...string) {
 
 func TestEveryMirrorWriteIsListedNewestFirst(t *testing.T) {
 	t.Parallel()
-	p, b, _, jellyfin := plexToJellyfin(t)
-	changes := b.mustMakeMirrorPlan().changesOn(jellyfin.URL)
-	jellyfin.RefuseMarks(jellyfinItem(1))
+	p, b, plex, jellyfin := plexToJellyfin(t)
+	addJellyfinEpisodes(jellyfin, "Frieren", "77", 4, 4, nil)
+	jellyfin.RefuseMarks(jellyfinItem(3))
+	b.mustMirror()
+	addEpisodes(plex, "Frieren", 1, 4, 4, played(1))
 
-	b.mustApplyMirrorPlan(changes[0])
 	p.clock.Advance(time.Hour)
-	b.mustApplyMirrorPlan(changes[1])
+	b.mustMirror()
 	jellyfin.RefuseMarks()
 	p.clock.Advance(time.Hour)
-	b.mustApplyMirrorPlan(changes[1])
+	b.mustMirror()
 
-	records := b.mirrorRecords()
-	assertRecords(t, records, "Frieren 1x2 succeeded", "Frieren 1x2 failed: The server refused to mark it", "Frieren 1x1 succeeded")
+	all := b.mirrorRecords()
+	if len(all) != 5 {
+		t.Fatalf("records %q, want those of every run", summaries(all))
+	}
+	records := all[:3]
+	assertRecords(t, records[:2], "Frieren 1x4 succeeded", "Frieren 1x4 failed: The server refused to mark it")
 	for i, r := range records {
 		if want := testStart.Add(time.Duration(2-i) * time.Hour); !r.AttemptedAt.Equal(want) {
 			t.Errorf("record %d attempted at %s, want %s", i, r.AttemptedAt, want)
@@ -86,7 +92,7 @@ func TestAnUnansweredWriteIsListedAsUnconfirmed(t *testing.T) {
 	_, b, _, second := jellyfinPair(t, playedByAlice(1))
 	second.GoDownOnMark(true)
 
-	b.mustApplyMirrorPlan(b.mustMakeMirrorPlan().changesOn(second.URL)...)
+	b.mustMirror()
 
 	assertRecords(t, b.mirrorRecords(), "Frieren 1x1 unconfirmed: The server gave no clear answer, so it may or may not have been marked")
 }
@@ -97,7 +103,7 @@ func TestEachCopyAndAFileHoldingSeveralEpisodesHaveTheirOwnRecord(t *testing.T) 
 	addJellyfinEpisodes(jellyfin, "Frieren", "77", 1, 1, nil)
 	jellyfin.AddEpisode(jellyfinAnime, jellyfinservertest.Episode{Show: "Frieren", Season: 1, Number: 2, NumberEnd: 3, Title: "x"})
 
-	b.mustApplyMirrorPlan(b.mustMakeMirrorPlan().changesOn(jellyfin.URL)...)
+	b.mustMirror()
 
 	got := summaries(b.mirrorRecords())
 	slices.Sort(got)
@@ -111,7 +117,7 @@ func TestMirrorRecordsAreUnchangedOnceTheMediaSourceIsRemoved(t *testing.T) {
 	t.Parallel()
 	p, b, _, jellyfin := plexToJellyfin(t)
 	jellyfin.FailMarks(jellyfinItem(1))
-	b.mustApplyMirrorPlan(b.mustMakeMirrorPlan().changesOn(jellyfin.URL)[:2]...)
+	b.mustMirror()
 	before := b.mirrorRecords()
 
 	for _, src := range b.mediaSources() {
@@ -120,7 +126,7 @@ func TestMirrorRecordsAreUnchangedOnceTheMediaSourceIsRemoved(t *testing.T) {
 	p.clock.Advance(time.Hour)
 
 	after := b.mirrorRecords()
-	if len(after) != 2 || !slices.Equal(summaries(after), summaries(before)) {
+	if len(after) != 3 || !slices.Equal(summaries(after), summaries(before)) {
 		t.Errorf("records %q, want still %q", summaries(after), summaries(before))
 	}
 	for _, r := range after {
@@ -139,8 +145,8 @@ func TestMirrorWritesAndAniListChangesAreListedApart(t *testing.T) {
 		t.Errorf("an AniList change is in the mirror records: %+v", got)
 	}
 
-	_, mirrored, _, jellyfin := plexToJellyfin(t)
-	mirrored.mustApplyMirrorPlan(mirrored.mustMakeMirrorPlan().changesOn(jellyfin.URL)...)
+	_, mirrored, _, _ := plexToJellyfin(t)
+	mirrored.mustMirror()
 	if _, got := mirrored.auditRecords(); len(got) != 0 {
 		t.Errorf("a mirror write is in the audit records: %+v", got)
 	}
@@ -148,8 +154,8 @@ func TestMirrorWritesAndAniListChangesAreListedApart(t *testing.T) {
 
 func TestMirrorRecordsBelongToTheUserWhoMirrored(t *testing.T) {
 	t.Parallel()
-	p, alice, _, jellyfin := plexToJellyfin(t)
-	alice.mustApplyMirrorPlan(alice.mustMakeMirrorPlan().changesOn(jellyfin.URL)...)
+	p, alice, _, _ := plexToJellyfin(t)
+	alice.mustMirror()
 
 	if got := p.signedIn("sub-bob", "Bob").mirrorRecords(); len(got) != 0 {
 		t.Errorf("bob sees %+v", got)

@@ -295,6 +295,7 @@ func TestUnwatchingStopsOnceTheServerStopsAnswering(t *testing.T) {
 func mirroredThenUnwatched(t *testing.T, prepare func(*plexservertest.Server)) (*app, *browser, *plexservertest.Server) {
 	t.Helper()
 	p, b, _, plex := droppedToPlex(t, playedByAlice(60))
+	playedSecond(plex)
 	var made backup
 	for _, each := range b.mustBackUpAll().Backups {
 		if each.Origin.Kind == "plex" {
@@ -302,7 +303,7 @@ func mirroredThenUnwatched(t *testing.T, prepare func(*plexservertest.Server)) (
 		}
 	}
 	prepare(plex)
-	b.mustApplyMirrorPlan(b.mustMakeMirrorPlan().changesOn(plex.URL)[0])
+	b.mustMirror()
 	plex.SetDown(false)
 	if plex.PlaysOf(plexItem(0)).Count != 1 {
 		t.Fatal("want the Episode mirrored")
@@ -332,8 +333,9 @@ func TestUnwatchingAMirroredEpisodeEndsItsFalsePlay(t *testing.T) {
 			t.Run("until it is mirrored again", func(t *testing.T) {
 				t.Parallel()
 				_, b, plex := mirroredThenUnwatched(t, prepare)
+				b.startAgainInMirror(plex.URL)
 
-				b.mustApplyMirrorPlan(b.mustMakeMirrorPlan().changesOn(plex.URL)[0]).assertCounts(t, 1, 0, 0)
+				b.mustMirror().assertCounts(t, 1, 0, 0)
 
 				assertPlayedOnce(t, plex, 0)
 				b.assertLastWatched(map[string]int{"Frieren": 60})
@@ -369,9 +371,7 @@ func TestAMirrorNeverUnwatchesWhatARestoreDid(t *testing.T) {
 	_, b, plex := mirroredThenUnwatched(t, func(*plexservertest.Server) {})
 	before := plex.Unmarks()
 
-	plan := b.mustMakeMirrorPlan()
-	plan.assertProposed(t, plex.URL, "Frieren 1x1", "Frieren 1x2")
-	b.mustApplyMirrorPlan(plan.changesOn(plex.URL)...).assertCounts(t, 2, 0, 0)
+	b.mustMirror().assertCounts(t, 0, 0, 0)
 
 	if after := plex.Unmarks(); !slices.Equal(after, before) {
 		t.Errorf("unmarked %v, want only what the Restore did %v", after, before)

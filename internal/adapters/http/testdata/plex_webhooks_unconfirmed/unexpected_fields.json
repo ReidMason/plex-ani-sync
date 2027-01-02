@@ -1,0 +1,46 @@
+{
+  "unconfirmed": "Made up, not recorded from Plex. Fields of other types than in any sample, and new ones.",
+  "payload": {
+    "event": "media.scrobble",
+    "user": "yes",
+    "owner": true,
+    "Account": {
+      "id": "1",
+      "title": [
+        "test-user"
+      ]
+    },
+    "Server": {
+      "title": "test-server",
+      "uuid": "0000000000000000000000000000000000000001"
+    },
+    "Player": null,
+    "Metadata": {
+      "librarySectionType": "show",
+      "ratingKey": 1021,
+      "key": "/library/metadata/1021",
+      "parentRatingKey": "1011",
+      "grandparentRatingKey": 1010,
+      "guid": "plex://episode/000000000000000000000021",
+      "type": "episode",
+      "title": "Example Episode",
+      "grandparentTitle": "Example Show",
+      "parentTitle": "Season 1",
+      "index": 1,
+      "parentIndex": 1,
+      "viewCount": "1",
+      "lastViewedAt": 1798779664,
+      "Guid": [
+        {
+          "id": "tvdb://1"
+        }
+      ]
+    },
+    "New": {
+      "field": [
+        1,
+        2
+      ]
+    }
+  }
+}

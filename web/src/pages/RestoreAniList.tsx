@@ -4,7 +4,7 @@ import type { AniListRestorePlan, EntryChange, RestoreApproval } from "@/api";
 import { AppLink } from "@/components/AppLink";
 import { entryFieldLabels, entryFieldText, heldFields } from "@/entryValues";
 import { countOf } from "@/format";
-import { tickOf } from "@/pages/Mirror";
+import { tickOf } from "@/ticks";
 import {
   Alert,
   Button,

@@ -29,6 +29,7 @@ services:
       # Optional, set both or neither. Redirect URI to register: <PUBLIC_BASE_URL>/auth/anilist/callback
       ANILIST_CLIENT_ID: ${ANILIST_CLIENT_ID:-}
       ANILIST_CLIENT_SECRET: ${ANILIST_CLIENT_SECRET:-}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
     depends_on:
       postgres:
         condition: service_healthy

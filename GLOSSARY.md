@@ -24,6 +24,10 @@ _Avoid_: Jellyfin Account, API key
 A User's connection to one server that holds their watch history, such as a Plex or Jellyfin server at a given address. A User can have several, of any mix of kinds. A Plex one uses the User's Plex Account; a Jellyfin one has its own Jellyfin Sign-in.
 _Avoid_: Integration, server connection
 
+**Webhook Address**:
+The secret address one Media Source's server sends messages to when something happens on it. A message is only a hint that an Episode may have changed, and is never taken as what is Watched.
+_Avoid_: Webhook URL, callback
+
 **Unavailable**:
 A Media Source state: it could not be read when its watch history was needed, for a run or to list Shows on the mappings page, because the server is down, its sign-in no longer works or its response is unreadable. The read continues with the other Media Sources, and fails only if all are Unavailable.
 _Avoid_: Offline, broken
@@ -45,7 +49,7 @@ A Library a User has chosen as holding anime. Only Anime Libraries are synced to
 _Avoid_: Synced library, enabled library
 
 **Mirrored Library**:
-A Library a User has chosen to take part in Mirror. It is chosen separately from Anime Libraries, so it can hold any shows, and only counts while its Media Source is included in Mirror.
+A Library a User has chosen to take part in Mirror. It is chosen separately from Anime Libraries, so it can hold any shows, and only counts while the Mirror choice of its Media Source isn't Off.
 _Avoid_: Mirror source, synced library
 
 **Show**:
@@ -63,19 +67,31 @@ An Episode state: the User has played it at least once on any of their Media Sou
 _Avoid_: Seen, viewed, completed
 
 **Mirror**:
-Marking an Episode as played on a Media Source because it is Watched on another. Only the Mirrored Libraries of Media Sources the User has enabled for it take part: their Watched Episodes are pooled, and each is brought up to date with the pool. Media Sources that reach one server as the same account count once, while different accounts on it stay separate. It never marks an Episode unwatched, and the play date it creates on a server is not a real one, so it never counts as when the Episode was last played.
-_Avoid_: Sync (that is writing to a Tracker), copy, two-way sync
+Marking an Episode as played on a Media Source because it is Watched on another, or as unwatched because of an Unwatch. The User sets each Media Source to Off, Both ways, Copy from only or Copy to only. Watched Episodes are pooled from the Mirrored Libraries of those that can be copied from, and those that can be copied to are brought up to date with the pool, without the User approving each change. One that is only copied to gives nothing to the others, and one that is only copied from is never changed. What the last one did is kept until the next. Media Sources that reach one server as the same account count as one that does whatever either allows, while different accounts on it stay separate. A Media Source is backed up just before anything on it is marked unwatched, and nothing is if that fails. The play date a Mirror creates on a server is not a real one, so it never counts as when the Episode was last played. It never changes a Tracker.
+_Avoid_: Sync (that is writing to a Tracker), two-way sync
+
+**Unwatch**:
+The User, or a Restore, marking an Episode unwatched on a Media Source that can be copied from, where a Mirror last saw it Watched. The next Mirror carries it out on every other Media Source holding the Episode that can be copied to, and it waits for those it can't change yet, during which the Episode isn't marked as played again. It finishes without those that are only copied from: the play one still shows no longer counts, and is cleared if Mirror can copy to it later. A later play on a Media Source that can be copied from, or a Restore of the Episode as played on any server, cancels it. An item holding several Episodes is only marked unwatched once all of them were, and a later play or a Restore of any Episode in a file cancels the Unwatch of the whole file. An Episode missing, or added again, is not an Unwatch.
+_Avoid_: Unplay, removal (that is in a Restore Plan)
 
 **Mirror Plan**:
-The Episodes a Mirror would mark as played, and on which Media Source, plus those skipped and why. The User approves which to write; one left unapproved is proposed again by the next plan.
+The Episodes a Mirror would mark as played or unwatched, and on which Media Source, plus those skipped and why, as they were when it was made. It is a dry run: nothing on it is approved or applied, and a Mirror reads the Media Sources afresh without using or changing it. The latest one is kept until the User starts making another, and is gone even if that fails.
 _Avoid_: Sync Plan
 
+**Scheduled Mirror**:
+A Mirror the project makes for a User every day at midnight, once enabled, after the Daily Backup and before the Scheduled Sync. It applies every change unattended, like one the User starts, and leaves the Mirror Plan alone. Turning it on changes no Media Source, but remembers what is Watched, so that an Unwatch before the first run is noticed. One that couldn't happen or was cut short is tried again every hour; one that only missed an Unavailable Media Source, or failed some changes, counts as done. A User who enabled it after the most recent midnight waits for the next.
+_Avoid_: Auto mirror, background mirror
+
+**Webhook Mirror**:
+A Mirror of only the Shows that messages to a Webhook Address are about, once enabled, which is separate from enabling the Scheduled Mirror. It reads those Shows from every Media Source in Mirror once no message has come for 30 seconds, or five minutes after the first, and applies every change unattended. It leaves the Mirror Plan, the last run and what is remembered of other Shows alone, and never tries a change again: that is left to the next Mirror of everything. The last change that failed is shown until a later Mirror succeeds for its Show. Turning it on remembers what is Watched, as for the Scheduled Mirror.
+_Avoid_: Instant mirror, live mirror, webhook sync
+
 **Mirror Record**:
-A permanent note of one attempt to mark an Episode as played on a Media Source: which User, Episode and server, whether it worked, the play date the server then showed and the real one, if known. Kept after the Media Source is removed, so a date Mirror created is never taken for a real one. A Restore keeps the same note of each Episode it marks as played or unplayed, saying that it was a Restore.
+A permanent note of one attempt to mark an Episode as played or unwatched on a Media Source: which User, Episode and server, which of the two, whether a Scheduled Mirror, a Webhook Mirror or the User started it, whether it worked, and for a play the play date the server then showed and the real one, if known. Kept after the Media Source is removed, so a date Mirror created is never taken for a real one. The User doesn't approve what a Mirror changes, so this is where they can review it. A Restore keeps the same note of each Episode it marks, saying that it was a Restore.
 _Avoid_: Audit Record (that is a change on a Tracker)
 
 **False Play**:
-A play Mirror or a Restore put on a server that carries a date the User didn't watch on, or may do because the server didn't confirm it. Its date is replaced by the real one, or by none if that isn't known, before it is used. A later play of the Episode is a real one, and so is any after a Restore marks it unwatched.
+A play Mirror or a Restore put on a server that carries a date the User didn't watch on, or may do because the server didn't confirm it. Its date is replaced by the real one, or by none if that isn't known, before it is used. A later play of the Episode is a real one, and so is any after a Mirror or a Restore marks it unwatched.
 _Avoid_: Fake play, mirrored date
 
 **Tracker**:
@@ -122,7 +138,7 @@ A run the project makes for a User every day at midnight, once enabled. It alway
 _Avoid_: Auto sync, background sync
 
 **Dry run**:
-A Scheduled Sync mode that only replaces the latest Sync Plan and changes nothing on the Tracker. Also what an Apply run falls back to while the Tracker is not Authorised.
+A Scheduled Sync mode that only replaces the latest Sync Plan and changes nothing on the Tracker. Making a Mirror Plan is one for Mirror. Also what an Apply run falls back to while the Tracker is not Authorised.
 
 **Apply**:
 A Scheduled Sync mode that also Syncs every change in the plan.
@@ -137,11 +153,11 @@ A copy of one Media Source's watched state, or of one Tracker's list, as it was 
 _Avoid_: Snapshot, export, archive
 
 **Daily Backup**:
-A Backup the project makes of each Media Source and Tracker that has none from that day yet, after midnight and before the Scheduled Sync. On for every User until they switch it off. It is deleted after 30 days, unless it is the newest of its Media Source or Tracker, or the newest that isn't incomplete.
+A Backup the project makes of each Media Source and Tracker that has none from that day yet, after midnight and before the Scheduled Mirror and the Scheduled Sync. On for every User until they switch it off. It is deleted after 30 days, unless it is the newest of its Media Source or Tracker, or the newest that isn't incomplete.
 _Avoid_: Scheduled backup, auto backup
 
 **Restore**:
-Bringing a Media Source or Tracker back towards a Backup by writing chosen changes from a Restore Plan. A Media Source's Backup can go to any of the User's Media Sources, of either kind. What it writes to is backed up just before, and nothing is written if that fails. It is the only thing that marks an Episode unwatched, which also clears its play count and resume position on the server.
+Bringing a Media Source or Tracker back towards a Backup by writing chosen changes from a Restore Plan. A Media Source's Backup can go to any of the User's Media Sources, of either kind. What it writes to is backed up just before, and nothing is written if that fails. Marking an Episode unwatched also clears its play count and resume position on the server. A Mirror then carries either over to the other Media Sources, like the User's own change.
 _Avoid_: Import, rollback, revert
 
 **Restore Plan**:

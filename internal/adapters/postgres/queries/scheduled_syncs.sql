@@ -15,7 +15,10 @@ ON CONFLICT (user_id) DO UPDATE SET
 
 -- name: ListUsersWithDailyWork :many
 SELECT u.id FROM users u
-WHERE u.daily_backups OR EXISTS (SELECT 1 FROM scheduled_syncs s WHERE s.user_id = u.id AND s.enabled)
+WHERE u.daily_backups
+    OR EXISTS (SELECT 1 FROM scheduled_syncs s WHERE s.user_id = u.id AND s.enabled)
+    OR EXISTS (SELECT 1 FROM scheduled_mirrors m WHERE m.user_id = u.id AND m.enabled)
+    OR EXISTS (SELECT 1 FROM webhook_mirrors w WHERE w.user_id = u.id AND w.needs_starting_point)
 ORDER BY u.id;
 
 -- name: GetEnabledScheduledSync :one

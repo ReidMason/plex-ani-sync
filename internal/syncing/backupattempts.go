@@ -169,14 +169,14 @@ func (sy *syncer) saveAndRecord(ctx context.Context, userID int64, of backupSubj
 	if err != nil {
 		return nil, nil, err
 	}
-	sy.logger.Info("backup made", "user_id", userID, "backup_id", row.ID, of.logged, "trigger", trigger, "items", row.Items, "whole", row.IncompleteReason == "")
+	sy.log(ctx).Info("backup made", "user_id", userID, "backup_id", row.ID, of.logged, "trigger", trigger, "items", row.Items, "whole", row.IncompleteReason == "")
 	// How it went is kept even when time ran out.
 	return &row, nil, of.recordMade(context.WithoutCancel(ctx), row.MadeAt)
 }
 
 func (sy *syncer) logAndRecordFailure(ctx context.Context, userID int64, of backupSubject, level slog.Level, failure backupFailure, cause error) (failedAt time.Time, err error) {
 	failedAt = sy.now()
-	sy.logger.Log(ctx, level, of.name+" could not be backed up", "user_id", userID, of.logged, "error", cause)
+	sy.log(ctx).Log(ctx, level, of.name+" could not be backed up", "user_id", userID, of.logged, "error", cause)
 	// How it went is kept even when time ran out.
 	return failedAt, of.recordFailed(context.WithoutCancel(ctx), failure, failedAt)
 }

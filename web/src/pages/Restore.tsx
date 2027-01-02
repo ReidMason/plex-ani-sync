@@ -21,11 +21,13 @@ import {
 } from "@/api";
 import { AppLink } from "@/components/AppLink";
 import { MediaSourceKind, kindNames } from "@/components/MediaSourceKind";
+import { Place } from "@/components/Place";
 import { Time } from "@/components/Time";
 import { countOf } from "@/format";
-import { Failures, Place, episodeCount, tickOf } from "@/pages/Mirror";
+import { episodeCount } from "@/pages/Mirror";
 import { AniListPlan, NotAuthorised, aniListPlanSummary } from "@/pages/RestoreAniList";
 import { refreshSignIn } from "@/refresh";
+import { tickOf } from "@/ticks";
 import { useRunFromElsewhere } from "@/useRunFromElsewhere";
 import {
   Accordion,
@@ -73,6 +75,15 @@ function useTicks({ additions, removals, account }: ServerRestorePlan["mediaSour
       setUnticked((prev) => (ticked ? new Set([...prev].filter((id) => !changed.has(id))) : new Set([...prev, ...changed])));
     },
   };
+}
+
+function Failures({ episodes }: { episodes: RestoreEpisode[] }) {
+  const reasons = [...new Set(episodes.flatMap((e) => e.failure ?? []))];
+  return reasons.map((reason) => (
+    <Text key={reason} size="sm" className="pb-2 text-destructive">
+      {countOf(episodeCount(episodes.filter((e) => e.failure === reason)), "episode")} not marked: {reason}
+    </Text>
+  ));
 }
 
 function Show({ show, value, ticks, disabled }: { show: RestoreShow; value: string; ticks: Ticks; disabled: boolean }) {
@@ -297,7 +308,7 @@ function Plan({ plan, applying, onApprove }: PlanProps) {
       />
       <Changes
         title="Mark as unwatched"
-        description={`${sameServer ? "Watched since the backup." : "Watched on this server, but not in the backup of the other one, so it may be this server's own history."} Marking these as unwatched also clears their play dates, play counts and resume positions on the server.`}
+        description={`${sameServer ? "Watched since the backup." : "Watched on this server, but not in the backup of the other one, so it may be this server's own history."} Marking these as unwatched also clears their play dates, play counts and resume positions on the server. If Mirror copies from this server, its next run also marks them as unwatched on the others.`}
         shows={removals}
         matches={matches}
         ticks={ticks}

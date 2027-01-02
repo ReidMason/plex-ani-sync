@@ -26,6 +26,7 @@ type JellyfinServer struct {
 	http    *http.Client
 	library *http.Client
 	version string
+	turns   readTurns
 }
 
 var _ jellyfin.Client = (*JellyfinServer)(nil)

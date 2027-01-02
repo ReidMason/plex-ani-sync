@@ -275,7 +275,7 @@ func (s *Store) PlexAccountToken(ctx context.Context, userID int64) ([]byte, err
 }
 
 func mediaSourceOf(r dbgen.GetMediaSourceRow) store.MediaSource {
-	return store.MediaSource{ID: r.ID, URL: r.Url, Kind: r.Kind, IncludedInMirror: r.IncludedInMirror}
+	return store.MediaSource{ID: r.ID, URL: r.Url, Kind: r.Kind, MirrorDirection: store.MirrorDirection(r.MirrorDirection)}
 }
 
 func (s *Store) InsertMediaSource(ctx context.Context, userID int64, url, kind string) (store.MediaSource, error) {
@@ -295,8 +295,8 @@ func (s *Store) ListMediaSources(ctx context.Context, userID int64) ([]store.Med
 	return out, nil
 }
 
-func (s *Store) SetIncludedInMirror(ctx context.Context, id, userID int64, included bool) (bool, error) {
-	n, err := s.q.SetIncludedInMirror(ctx, dbgen.SetIncludedInMirrorParams{ID: id, UserID: userID, IncludedInMirror: included})
+func (s *Store) SetMirrorDirection(ctx context.Context, id, userID int64, direction store.MirrorDirection) (bool, error) {
+	n, err := s.q.SetMirrorDirection(ctx, dbgen.SetMirrorDirectionParams{ID: id, UserID: userID, MirrorDirection: string(direction)})
 	return n > 0, err
 }
 
@@ -349,8 +349,8 @@ func (s *Store) ListSelectedLibraries(ctx context.Context, mediaSourceID int64) 
 	return selectedLibraries(rows), err
 }
 
-func (s *Store) ClearAnimeLibraries(ctx context.Context, mediaSourceID int64) error {
-	return s.q.ClearAnimeLibraries(ctx, mediaSourceID)
+func (s *Store) ClearAnimeLibrariesExcept(ctx context.Context, mediaSourceID int64, keys []string) error {
+	return s.q.ClearAnimeLibrariesExcept(ctx, dbgen.ClearAnimeLibrariesExceptParams{MediaSourceID: mediaSourceID, LibraryKeys: notNull(keys)})
 }
 
 func (s *Store) AddAnimeLibraries(ctx context.Context, mediaSourceID int64, libraries []store.SelectedLibrary) error {
@@ -379,8 +379,8 @@ func (s *Store) ListMirrorLibraries(ctx context.Context, mediaSourceID int64) ([
 	return selectedLibraries(rows), err
 }
 
-func (s *Store) ClearMirrorLibraries(ctx context.Context, mediaSourceID int64) error {
-	return s.q.ClearMirrorLibraries(ctx, mediaSourceID)
+func (s *Store) ClearMirrorLibrariesExcept(ctx context.Context, mediaSourceID int64, keys []string) error {
+	return s.q.ClearMirrorLibrariesExcept(ctx, dbgen.ClearMirrorLibrariesExceptParams{MediaSourceID: mediaSourceID, LibraryKeys: notNull(keys)})
 }
 
 func (s *Store) AddMirrorLibraries(ctx context.Context, mediaSourceID int64, libraries []store.SelectedLibrary) error {
@@ -411,6 +411,49 @@ func (s *Store) Schedule(ctx context.Context, userID int64) (store.Schedule, err
 
 func (s *Store) UpsertSchedule(ctx context.Context, userID int64, enabled bool, mode string, now time.Time) error {
 	return s.q.UpsertScheduledSync(ctx, dbgen.UpsertScheduledSyncParams{UserID: userID, Enabled: enabled, Mode: mode, Now: ts(now)})
+}
+
+func (s *Store) ScheduledMirror(ctx context.Context, userID int64) (store.ScheduledMirror, error) {
+	r, err := s.q.GetScheduledMirror(ctx, userID)
+	return found(store.ScheduledMirror{Enabled: r.Enabled, EnabledAt: timePtr(r.EnabledAt), LastSucceededAt: timePtr(r.LastSucceededAt), NeedsStartingPoint: r.NeedsStartingPoint}, err)
+}
+
+func (s *Store) SetScheduledMirror(ctx context.Context, userID int64, enabled bool, now time.Time) (bool, error) {
+	return s.q.UpsertScheduledMirror(ctx, dbgen.UpsertScheduledMirrorParams{UserID: userID, Enabled: enabled, Now: ts(now)})
+}
+
+func (s *Store) FinishStartingPoint(ctx context.Context, userID int64, enabledAt time.Time) error {
+	return s.q.FinishStartingPoint(ctx, dbgen.FinishStartingPointParams{UserID: userID, EnabledAt: ts(enabledAt)})
+}
+
+func (s *Store) MarkScheduledMirrorSucceeded(ctx context.Context, userID int64, at time.Time) error {
+	return s.q.MarkScheduledMirrorSucceeded(ctx, dbgen.MarkScheduledMirrorSucceededParams{UserID: userID, LastSucceededAt: ts(at)})
+}
+
+func (s *Store) WebhookMirror(ctx context.Context, userID int64) (store.WebhookMirror, error) {
+	r, err := s.q.GetWebhookMirror(ctx, userID)
+	return found(store.WebhookMirror{Enabled: r.Enabled, EnabledAt: timePtr(r.EnabledAt), NeedsStartingPoint: r.NeedsStartingPoint}, err)
+}
+
+func (s *Store) SetWebhookMirror(ctx context.Context, userID int64, enabled bool, now time.Time) (bool, error) {
+	return s.q.UpsertWebhookMirror(ctx, dbgen.UpsertWebhookMirrorParams{UserID: userID, Enabled: enabled, Now: ts(now)})
+}
+
+func (s *Store) FinishWebhookStartingPoint(ctx context.Context, userID int64, enabledAt time.Time) error {
+	return s.q.FinishWebhookStartingPoint(ctx, dbgen.FinishWebhookStartingPointParams{UserID: userID, EnabledAt: ts(enabledAt)})
+}
+
+func (s *Store) SaveWebhookFailure(ctx context.Context, userID int64, f store.WebhookFailure) error {
+	return s.q.UpsertWebhookFailure(ctx, dbgen.UpsertWebhookFailureParams{UserID: userID, Failure: f.Failure, FailedAt: ts(f.FailedAt)})
+}
+
+func (s *Store) WebhookFailure(ctx context.Context, userID int64) (store.WebhookFailure, error) {
+	r, err := s.q.GetWebhookFailure(ctx, userID)
+	return found(store.WebhookFailure{Failure: r.Failure, FailedAt: r.FailedAt.Time}, err)
+}
+
+func (s *Store) DeleteWebhookFailure(ctx context.Context, userID int64) error {
+	return s.q.DeleteWebhookFailure(ctx, userID)
 }
 
 func (s *Store) ListUsersWithDailyWork(ctx context.Context) ([]int64, error) {
@@ -465,15 +508,28 @@ func (s *Store) SaveMirrorPlan(ctx context.Context, userID int64, p store.Mirror
 	return s.q.UpsertMirrorPlan(ctx, dbgen.UpsertMirrorPlanParams{UserID: userID, Plan: p.Plan, MadeAt: ts(p.MadeAt)})
 }
 
+func (s *Store) DeleteMirrorPlan(ctx context.Context, userID int64) error {
+	return s.q.DeleteMirrorPlan(ctx, userID)
+}
+
 func (s *Store) MirrorPlan(ctx context.Context, userID int64) (store.MirrorPlan, error) {
 	r, err := s.q.GetMirrorPlan(ctx, userID)
 	return found(store.MirrorPlan{Plan: r.Plan, MadeAt: r.MadeAt.Time}, err)
 }
 
+func (s *Store) SaveMirrorRun(ctx context.Context, userID int64, r store.MirrorRun) error {
+	return s.q.UpsertMirrorRun(ctx, dbgen.UpsertMirrorRunParams{UserID: userID, Run: r.Run, RanAt: ts(r.RanAt)})
+}
+
+func (s *Store) LastMirrorRun(ctx context.Context, userID int64) (store.MirrorRun, error) {
+	r, err := s.q.GetMirrorRun(ctx, userID)
+	return found(store.MirrorRun{Run: r.Run, RanAt: r.RanAt.Time}, err)
+}
+
 func (s *Store) InsertMirrorRecord(ctx context.Context, r store.MirrorRecord) (int64, error) {
 	e := r.Episode
 	return s.q.InsertMirrorRecord(ctx, dbgen.InsertMirrorRecordParams{
-		UserID: r.UserID, WrittenBy: string(r.WrittenBy), MarkedAs: string(r.MarkedAs), AttemptedAt: ts(r.AttemptedAt), MediaSourceUrl: r.MediaSourceURL, MediaSourceKind: r.MediaSourceKind, ItemID: r.ItemID,
+		UserID: r.UserID, WrittenBy: string(r.WrittenBy), Trigger: r.Trigger, MarkedAs: string(r.MarkedAs), AttemptedAt: ts(r.AttemptedAt), MediaSourceUrl: r.MediaSourceURL, MediaSourceKind: r.MediaSourceKind, ItemID: r.ItemID,
 		ShowTvdbID: e.ShowTVDBID, ShowTitle: r.ShowTitle, Season: int32(e.Season), EpisodeNumber: int4(e.Number), LastEpisodeNumber: int4(e.LastNumber),
 		EpisodeTitle: r.EpisodeTitle, EpisodeTvdbID: e.TVDBID, EpisodeTmdbID: e.TMDBID, EpisodeImdbID: e.IMDBID,
 		RealPlayedAt: tsOrNull(r.RealPlayedAt), Outcome: string(r.Result.Outcome), Failure: r.Result.Failure, MediaSourceIdentity: r.MediaSourceIdentity,
@@ -494,7 +550,7 @@ func (s *Store) ListMirrorRecords(ctx context.Context, userID int64) ([]store.Mi
 	out := make([]store.MirrorRecord, len(rows))
 	for i, r := range rows {
 		out[i] = store.MirrorRecord{
-			ID: r.ID, UserID: userID, WrittenBy: store.MirrorWriter(r.WrittenBy), MarkedAs: store.MarkedAs(r.MarkedAs), AttemptedAt: r.AttemptedAt.Time, MediaSourceURL: r.MediaSourceUrl, MediaSourceKind: r.MediaSourceKind,
+			ID: r.ID, UserID: userID, WrittenBy: store.MirrorWriter(r.WrittenBy), Trigger: r.Trigger, MarkedAs: store.MarkedAs(r.MarkedAs), AttemptedAt: r.AttemptedAt.Time, MediaSourceURL: r.MediaSourceUrl, MediaSourceKind: r.MediaSourceKind,
 			ShowTitle: r.ShowTitle, EpisodeTitle: r.EpisodeTitle,
 			Episode: store.MirroredEpisode{Season: int(r.Season), Number: intPtr(r.EpisodeNumber), LastNumber: intPtr(r.LastEpisodeNumber)},
 			Result:  store.MirrorResult{Outcome: store.MirrorOutcome(r.Outcome), Failure: r.Failure},
@@ -516,7 +572,25 @@ func (s *Store) ListFalsePlays(ctx context.Context, userID int64) ([]store.False
 				ShowTVDBID: r.ShowTvdbID, Season: int(r.Season), Number: intPtr(r.EpisodeNumber), LastNumber: intPtr(r.LastEpisodeNumber),
 				TVDBID: r.EpisodeTvdbID, TMDBID: r.EpisodeTmdbID, IMDBID: r.EpisodeImdbID,
 			},
-			ShownPlayedAt: timePtr(r.ShownPlayedAt), RealPlayedAt: timePtr(r.RealPlayedAt), UnwatchedAt: timePtr(r.UnwatchedAt),
+			EpisodeTitle: r.EpisodeTitle, ShownPlayedAt: timePtr(r.ShownPlayedAt), RealPlayedAt: timePtr(r.RealPlayedAt), UnwatchedAt: timePtr(r.UnwatchedAt),
+		}
+	}
+	return out, nil
+}
+
+func (s *Store) ListRestoredPlays(ctx context.Context, userID int64) ([]store.RestoredPlay, error) {
+	rows, err := s.q.ListRestoredPlays(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.RestoredPlay, len(rows))
+	for i, r := range rows {
+		out[i] = store.RestoredPlay{
+			MediaSourceIdentity: r.MediaSourceIdentity, ItemID: r.ItemID, AttemptedAt: r.AttemptedAt.Time,
+			Episode: store.MirroredEpisode{
+				ShowTVDBID: r.ShowTvdbID, Season: int(r.Season), Number: intPtr(r.EpisodeNumber), LastNumber: intPtr(r.LastEpisodeNumber),
+				TVDBID: r.EpisodeTvdbID, TMDBID: r.EpisodeTmdbID, IMDBID: r.EpisodeImdbID,
+			},
 		}
 	}
 	return out, nil
@@ -639,4 +713,29 @@ func (s *Store) TrackerToken(ctx context.Context, userID int64, kind string) ([]
 
 func (s *Store) DeleteTracker(ctx context.Context, userID int64, kind string) error {
 	return s.q.DeleteTracker(ctx, dbgen.DeleteTrackerParams{UserID: userID, Kind: kind})
+}
+
+func (s *Store) InsertWebhookAddressIfMissing(ctx context.Context, mediaSourceID, userID int64, hash, encrypted []byte) error {
+	return s.q.InsertWebhookAddressIfMissing(ctx, dbgen.InsertWebhookAddressIfMissingParams{MediaSourceID: mediaSourceID, UserID: userID, AddressHash: hash, AddressEncrypted: encrypted})
+}
+
+func (s *Store) ReplaceWebhookAddress(ctx context.Context, mediaSourceID, userID int64, hash, encrypted []byte) (bool, error) {
+	n, err := s.q.ReplaceWebhookAddress(ctx, dbgen.ReplaceWebhookAddressParams{MediaSourceID: mediaSourceID, UserID: userID, AddressHash: hash, AddressEncrypted: encrypted})
+	return n > 0, err
+}
+
+func (s *Store) WebhookAddress(ctx context.Context, mediaSourceID, userID int64) (store.WebhookAddress, error) {
+	r, err := s.q.GetWebhookAddress(ctx, dbgen.GetWebhookAddressParams{MediaSourceID: mediaSourceID, UserID: userID})
+	return found(store.WebhookAddress{Encrypted: r.AddressEncrypted, LastMessageAt: timePtr(r.LastMessageAt)}, err)
+}
+
+func (s *Store) MediaSourceByWebhookAddress(ctx context.Context, hash []byte) (store.OwnedMediaSource, error) {
+	r, err := s.q.FindWebhookSource(ctx, hash)
+	src := store.MediaSource{ID: r.ID, URL: r.Url, Kind: r.Kind, MirrorDirection: store.MirrorDirection(r.MirrorDirection)}
+	return found(store.OwnedMediaSource{MediaSource: src, UserID: r.UserID}, err)
+}
+
+func (s *Store) RecordWebhookMessage(ctx context.Context, hash []byte, arrivedAt time.Time) (bool, error) {
+	n, err := s.q.RecordWebhookMessage(ctx, dbgen.RecordWebhookMessageParams{AddressHash: hash, ArrivedAt: ts(arrivedAt)})
+	return n > 0, err
 }

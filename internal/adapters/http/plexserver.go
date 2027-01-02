@@ -25,6 +25,7 @@ type PlexServer struct {
 	library *http.Client
 	// sendOnce is for requests that must not be repeated.
 	sendOnce *http.Client
+	turns    readTurns
 }
 
 func NewPlexServer() *PlexServer {
@@ -125,6 +126,7 @@ type leaf struct {
 	ViewCount            int    `json:"viewCount"`
 	LastViewedAt         int64  `json:"lastViewedAt"`
 	ViewOffsetMs         int64  `json:"viewOffset"`
+	AddedAt              int64  `json:"addedAt"`
 	plexGUIDs
 	Media []struct {
 		Part []struct {
@@ -154,11 +156,13 @@ func (l leaf) files() []string {
 	return out
 }
 
-func (l leaf) lastPlayedAt() *time.Time {
-	if l.LastViewedAt <= 0 {
+func (l leaf) lastPlayedAt() *time.Time { return plexTime(l.LastViewedAt) }
+
+func plexTime(unix int64) *time.Time {
+	if unix <= 0 {
 		return nil
 	}
-	t := time.Unix(l.LastViewedAt, 0).UTC()
+	t := time.Unix(unix, 0).UTC()
 	return &t
 }
 
@@ -167,7 +171,7 @@ func (l leaf) copyDetails() *media.CopyDetails {
 }
 
 func (l leaf) episode() media.Episode {
-	held := media.Copy{ItemID: l.RatingKey, Files: l.files(), ExternalIDs: l.externalIDs(), Watched: l.ViewCount > 0, Details: l.details}
+	held := media.Copy{ItemID: l.RatingKey, Files: l.files(), ExternalIDs: l.externalIDs(), AddedAt: plexTime(l.AddedAt), Watched: l.ViewCount > 0, Details: l.details}
 	if held.Watched {
 		held.LastWatchedAt = l.lastPlayedAt()
 	}
@@ -182,18 +186,63 @@ func (s *Source) Shows(ctx context.Context, conn media.Connection, libraryKey st
 	return s.showsOf(ctx, conn, libraryKey, pageThrough[leaf])
 }
 
+// ShowsWithFiles is Shows, as Plex always returns the files and added dates.
+func (s *Source) ShowsWithFiles(ctx context.Context, conn media.Connection, libraryKey string) ([]media.Show, error) {
+	return s.Shows(ctx, conn, libraryKey)
+}
+
 func (s *Source) DetailedShows(ctx context.Context, conn media.Connection, libraryKey string) ([]media.Show, error) {
 	return s.showsOf(ctx, conn, libraryKey, unchangedLeaves)
+}
+
+func (s *Source) ListShows(ctx context.Context, conn media.Connection, libraryKey string) ([]media.Show, error) {
+	metas, err := unchangedItems[showMeta](ctx, s, conn, showsPath(libraryKey))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]media.Show, len(metas))
+	for i, m := range metas {
+		out[i] = media.Show{ID: m.RatingKey, Title: m.Title, ExternalIDs: m.externalIDs()}
+	}
+	return out, nil
+}
+
+func (s *Source) ShowWithFiles(ctx context.Context, conn media.Connection, listed media.Show) ([]media.Show, error) {
+	leaves, err := unchangedItems[leaf](ctx, s, conn, "/library/metadata/"+url.PathEscape(listed.ID)+"/allLeaves?includeGuids=1")
+	if err != nil {
+		return nil, err
+	}
+	if slices.ContainsFunc(leaves, func(l leaf) bool { return l.GrandparentRatingKey != listed.ID }) {
+		return nil, fmt.Errorf("%w: asked for the episodes of one show and got others", plex.ErrNotPlexServer)
+	}
+	shows := groupLeaves(leaves, map[string]media.ExternalIDs{listed.ID: listed.ExternalIDs})
+	for i := range shows {
+		shows[i].ID = listed.ID
+	}
+	return shows, nil
+}
+
+func showsPath(libraryKey string) string {
+	return "/library/sections/" + url.PathEscape(libraryKey) + "/all?type=2&includeGuids=1"
 }
 
 type leavesReader func(ctx context.Context, s *Source, conn media.Connection, path string) ([]leaf, error)
 
 var errPlexItemsChanged = errors.New("items changed while they were read")
 
-// unchangedLeaves also gives the details of each. When a Library changes midway, items can move to a page that was already read.
+// unchangedLeaves also gives the details of each.
 func unchangedLeaves(ctx context.Context, s *Source, conn media.Connection, path string) ([]leaf, error) {
+	leaves, err := unchangedItems[leaf](ctx, s, conn, path)
+	for i := range leaves {
+		leaves[i].details = leaves[i].copyDetails()
+	}
+	return leaves, err
+}
+
+// unchangedItems reads again when a Library changes midway, as items can then move to a page that was already read.
+func unchangedItems[T interface{ ratingKey() string }](ctx context.Context, s *Source, conn media.Connection, path string) ([]T, error) {
 	for range plexReadAttempts {
-		leaves, err := pagesOf[leaf](ctx, s, conn, path, true)
+		items, err := pagesOf[T](ctx, s, conn, path, true)
 		if errors.Is(err, errPlexItemsChanged) {
 			continue
 		}
@@ -201,18 +250,22 @@ func unchangedLeaves(ctx context.Context, s *Source, conn media.Connection, path
 			return nil, err
 		}
 		seen := map[string]bool{}
-		for i := range leaves {
-			seen[leaves[i].RatingKey] = true
-			leaves[i].details = leaves[i].copyDetails()
+		for _, item := range items {
+			seen[item.ratingKey()] = true
 		}
-		if len(seen) == len(leaves) {
-			return leaves, nil
+		if len(seen) == len(items) {
+			return items, nil
 		}
 	}
 	return nil, fmt.Errorf("%w: %w", plex.ErrNotPlexServer, errPlexItemsChanged)
 }
 
 func (s *Source) showsOf(ctx context.Context, conn media.Connection, libraryKey string, readLeaves leavesReader) ([]media.Show, error) {
+	done, err := s.client.turns.take(ctx, conn.URL)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	path := "/library/sections/" + url.PathEscape(libraryKey)
 	var leaves []leaf
 	var metas []showMeta
@@ -222,7 +275,7 @@ func (s *Source) showsOf(ctx context.Context, conn media.Connection, libraryKey 
 		return err
 	})
 	g.Go(func() (err error) {
-		metas, err = pageThrough[showMeta](gctx, s, conn, path+"/all?type=2&includeGuids=1")
+		metas, err = pageThrough[showMeta](gctx, s, conn, showsPath(libraryKey))
 		return err
 	})
 	if err := g.Wait(); err != nil {
@@ -235,8 +288,13 @@ func (s *Source) showsOf(ctx context.Context, conn media.Connection, libraryKey 
 	return groupLeaves(leaves, ids), nil
 }
 
+func (l leaf) ratingKey() string { return l.RatingKey }
+
+func (m showMeta) ratingKey() string { return m.RatingKey }
+
 type showMeta struct {
 	RatingKey string `json:"ratingKey"`
+	Title     string `json:"title"`
 	plexGUIDs
 }
 

@@ -21,6 +21,7 @@ const (
 	backupManual        backupTrigger = "manual"
 	backupDaily         backupTrigger = "daily"
 	backupBeforeRestore backupTrigger = "before_restore"
+	backupBeforeMirror  backupTrigger = "before_mirror"
 )
 
 // ErrNothingToBackUp means the User has no Media Source or Tracker that can be backed up.
@@ -242,7 +243,7 @@ func (sy *syncer) readDocument(ctx context.Context, userID int64, source store.M
 func (sy *syncer) accountIDIfKnown(ctx context.Context, userID, sourceID int64, opened mediasource.OpenSource) string {
 	id, err := opened.AccountID(ctx)
 	if err != nil {
-		sy.logger.Warn("account of media source could not be identified", "user_id", userID, "media_source_id", sourceID, "error", err)
+		sy.log(ctx).Warn("account of media source could not be identified", "user_id", userID, "media_source_id", sourceID, "error", err)
 	}
 	return id
 }

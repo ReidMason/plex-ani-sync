@@ -31,10 +31,8 @@ func droppedToPlex(t *testing.T, playedBy map[string]time.Time) (p *app, b *brow
 	return p, b, jellyfin, plex
 }
 
-func (b *browser) mirrorTo(servers ...string) mirrorApplied {
-	b.t.Helper()
-	return b.mustApplyMirrorPlan(b.mustMakeMirrorPlan().changesOn(servers...)...)
-}
+// playedSecond leaves only Episode 1 to mirror in droppedToPlex.
+func playedSecond(plex *plexservertest.Server) { plex.PlayAt(plexItem(1), playedDaysAgo(60)) }
 
 func (b *browser) removeServer(url string) {
 	b.t.Helper()
@@ -98,7 +96,7 @@ func TestMirroringAnOldPlayToPlexLeavesADroppedShowDropped(t *testing.T) {
 			p, b, jellyfin, plex := droppedToPlex(t, playedByAlice(60))
 			mirroredAt := p.clock.Now()
 
-			b.mirrorTo(plex.URL).assertCounts(t, 2, 0, 0)
+			b.mustMirror().assertCounts(t, 2, 0, 0)
 			after(b, jellyfin, plex)
 
 			if got := plex.PlaysOf(plexItem(0)); got.Count != 1 || !got.Last.Equal(mirroredAt) {
@@ -112,13 +110,13 @@ func TestMirroringAnOldPlayToPlexLeavesADroppedShowDropped(t *testing.T) {
 
 func TestADateMirrorHadTheServerCreateIsShownAsUnknown(t *testing.T) {
 	t.Parallel()
-	_, b, first, plex := droppedToPlex(t, map[string]time.Time{"alice": {}})
+	_, b, first, _ := droppedToPlex(t, map[string]time.Time{"alice": {}})
 	second := newJellyfinWithAnime(t)
 	addJellyfinEpisodes(second, "Frieren", "77", 1, 3, nil)
 	b.addJellyfinAnime(second)
 	b.includeAllInMirror()
 
-	b.mirrorTo(plex.URL, second.URL)
+	b.mustMirror()
 	b.removeServer(first.URL)
 
 	_, shows := b.anime()
@@ -132,7 +130,7 @@ func TestADateMirrorHadTheServerCreateIsShownAsUnknown(t *testing.T) {
 func TestARealPlayOnPlexAfterAMirrorCounts(t *testing.T) {
 	t.Parallel()
 	p, b, _, plex := droppedToPlex(t, playedByAlice(60))
-	b.mirrorTo(plex.URL)
+	b.mustMirror()
 	p.clock.Advance(24 * time.Hour)
 
 	plex.PlayAt(plexItem(0), p.clock.Now())
@@ -143,7 +141,7 @@ func TestARealPlayOnPlexAfterAMirrorCounts(t *testing.T) {
 func TestARealPlayInTheSameSecondAsAMirroredOneOfAnotherEpisodeCounts(t *testing.T) {
 	t.Parallel()
 	_, b, _, plex := droppedToPlex(t, playedByAlice(60))
-	b.mirrorTo(plex.URL)
+	b.mustMirror()
 
 	plex.PlayAt(plexItem(2), plex.PlaysOf(plexItem(0)).Last)
 
@@ -158,9 +156,9 @@ func TestAMarkThatLandedButCouldNotBeReadBackDoesNotAffectAniList(t *testing.T) 
 			p, b, jellyfin, plex := droppedToPlex(t, playedByAlice(60))
 			plex.SetClock(func() time.Time { return p.clock.Now().Add(clockOffset) })
 			plex.GoDownOnMark(true)
-			first := b.mustMakeMirrorPlan().changesOn(plex.URL)[0]
+			playedSecond(plex)
 
-			b.mustApplyMirrorPlan(first).assertCounts(t, 0, 0, 1)
+			b.mustMirror().assertCounts(t, 0, 0, 1)
 			plex.SetDown(false)
 			b.removeServer(jellyfin.URL)
 
@@ -178,9 +176,10 @@ func TestAMarkThatLandedButCouldNotBeReadBackDoesNotAffectAniList(t *testing.T) 
 func TestAMarkThatLandsAfterPlexAnsweredWithAnErrorDoesNotAffectAniList(t *testing.T) {
 	t.Parallel()
 	p, b, jellyfin, plex := droppedToPlex(t, playedByAlice(60))
+	playedSecond(plex)
 	plex.FailMarks(plexItem(0))
 
-	b.mustApplyMirrorPlan(b.mustMakeMirrorPlan().changesOn(plex.URL)[0]).assertCounts(t, 0, 0, 1)
+	b.mustMirror().assertCounts(t, 0, 0, 1)
 	p.clock.Advance(5 * time.Second)
 	plex.PlayAt(plexItem(0), p.clock.Now())
 	b.removeServer(jellyfin.URL)
@@ -191,8 +190,9 @@ func TestAMarkThatLandsAfterPlexAnsweredWithAnErrorDoesNotAffectAniList(t *testi
 func TestARealPlayCountsAfterAMarkThatNeverLanded(t *testing.T) {
 	t.Parallel()
 	p, b, _, plex := droppedToPlex(t, playedByAlice(60))
+	playedSecond(plex)
 	plex.GoDownOnMark(false)
-	b.mustApplyMirrorPlan(b.mustMakeMirrorPlan().changesOn(plex.URL)[0]).assertCounts(t, 0, 0, 1)
+	b.mustMirror().assertCounts(t, 0, 0, 1)
 	plex.SetDown(false)
 	p.clock.Advance(20 * time.Minute)
 
@@ -207,11 +207,11 @@ func TestADatePlexStampedIsNeverSentOn(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			_, b, first, plex := droppedToPlex(t, playedByAlice(60))
-			change := b.mustMakeMirrorPlan().changesOn(plex.URL)[0]
+			playedSecond(plex)
 			if unanswered {
 				plex.GoDownOnMark(true)
 			}
-			b.mustApplyMirrorPlan(change)
+			b.mustMirror()
 			plex.SetDown(false)
 			b.removeServer(first.URL)
 			second := newJellyfinWithAnime(t)
@@ -219,7 +219,7 @@ func TestADatePlexStampedIsNeverSentOn(t *testing.T) {
 			b.addJellyfinAnime(second)
 			b.includeAllInMirror()
 
-			b.mirrorTo(second.URL)
+			b.mustMirror()
 
 			assertMarks(t, second, map[string][]string{jellyfinItem(0): {dateSent(60)}})
 		})
@@ -229,14 +229,14 @@ func TestADatePlexStampedIsNeverSentOn(t *testing.T) {
 func TestARewatchThenAnotherMirrorKeepsTheRewatchDate(t *testing.T) {
 	t.Parallel()
 	p, b, jellyfin, plex := droppedToPlex(t, playedByAlice(60))
-	b.mirrorTo(plex.URL)
+	b.mustMirror()
 	p.clock.Advance(24 * time.Hour)
 	rewatchedAt := p.clock.Now()
 	jellyfin.PlayAt(jellyfinItem(0), "alice", rewatchedAt)
 	p.clock.Advance(24 * time.Hour)
 	plex.Unwatch(plexItem(0))
 
-	b.mirrorTo(plex.URL).assertCounts(t, 1, 0, 0)
+	b.mustMirror().assertCounts(t, 1, 0, 0)
 	b.removeServer(jellyfin.URL)
 
 	_, shows := b.anime()
@@ -256,7 +256,7 @@ func TestTheSameEpisodeMirroredToTwoPlexServersStaysDropped(t *testing.T) {
 	selectFrierenOn(b, second)
 	b.includeAllInMirror()
 
-	b.mirrorTo(first.URL, second.URL).assertCounts(t, 4, 0, 0)
+	b.mustMirror().assertCounts(t, 4, 0, 0)
 	b.removeServer(jellyfin.URL)
 
 	assertPlayedOnce(t, first, 0, 1)
@@ -264,35 +264,21 @@ func TestTheSameEpisodeMirroredToTwoPlexServersStaysDropped(t *testing.T) {
 	b.assertStaysDropped()
 }
 
-func TestAnEpisodePlayedOnPlexSinceThePlanIsNotMarkedAgain(t *testing.T) {
-	t.Parallel()
-	_, b, _, plex := droppedToPlex(t, playedByAlice(60))
-	changes := b.mustMakeMirrorPlan().changesOn(plex.URL)
-	plex.PlayAt(plexItem(0), testStart)
-
-	b.mustApplyMirrorPlan(changes...).assertCounts(t, 1, 1, 0)
-
-	assertPlayedOnce(t, plex, 0, 1)
-	if got := plex.Marks(); !slices.Equal(got, []string{plexItem(1)}) {
-		t.Errorf("marked %q", got)
-	}
-	b.assertBackToWatching()
-}
-
-func TestAnEpisodePlayedOnPlexWhileOthersAreBeingMarkedIsNotMarkedAgain(t *testing.T) {
+func TestAnEpisodePlayedOnPlexWhileOthersAreBeingMarkedIsNotMarkedAgainNorAnyInItsFile(t *testing.T) {
 	t.Parallel()
 	p := startApp(t)
 	b, plex := animeSetup(t, p)
 	jellyfin := newJellyfinWithAnime(t)
-	addJellyfinEpisodes(jellyfin, "Frieren", "77", 1, 20, playedByAlice(60))
+	addJellyfinEpisodes(jellyfin, "Frieren", "77", 1, 21, playedByAlice(60))
 	b.addJellyfinAnime(jellyfin)
-	addEpisodes(plex, "Frieren", 1, 1, 20, nil)
+	addEpisodes(plex, "Frieren", 1, 1, 19, nil)
+	addEpisodes(plex, "Frieren", 1, 20, 21, inFile("/media/both.mkv"))
 	selectFrierenOn(b, plex)
 	b.includeAllInMirror()
 	var once sync.Once
 	plex.OnMark(func(string) { once.Do(func() { plex.PlayAt(plexItem(19), testStart.Add(time.Minute)) }) })
 
-	b.mirrorTo(plex.URL).assertCounts(t, 19, 1, 0)
+	b.mustMirror().assertCounts(t, 19, 2, 0)
 
 	if got := plex.PlaysOf(plexItem(19)); got.Count != 1 || !got.Last.Equal(testStart.Add(time.Minute)) {
 		t.Errorf("plays %+v, want the user's own only", got)
@@ -307,12 +293,12 @@ func TestAPlexEpisodeThatFailedCanBeTriedAgain(t *testing.T) {
 	_, b, _, plex := droppedToPlex(t, playedByAlice(60))
 	plex.FailMarks(plexItem(1))
 
-	applied := b.mirrorTo(plex.URL)
+	run := b.mustMirror()
 	plex.FailMarks()
 
-	applied.assertCounts(t, 1, 0, 1)
-	assertFailures(t, applied.Plan, "1x2: The server gave no clear answer, so it may or may not have been marked")
-	b.mustApplyMirrorPlan(applied.Plan.changesOn(plex.URL)...).assertCounts(t, 1, 0, 0)
+	run.assertCounts(t, 1, 0, 1)
+	run.assertFailed(t, "Frieren 1x2 on "+plex.URL+": The server gave no clear answer, so it may or may not have been marked")
+	b.mustMirror().assertCounts(t, 1, 0, 0)
 	assertPlayedOnce(t, plex, 0, 1)
 	assertRecords(t, b.mirrorRecords()[:1], "Frieren 1x2 succeeded")
 }
@@ -332,13 +318,17 @@ func TestARejectedPlexAccountStopsTheWritesAndAsksToSignInAgain(t *testing.T) {
 		plex.Reject("tok-a")
 	})
 
-	applied := b.mirrorTo(plex.URL)
+	run := b.mustMirror()
 
-	applied.assertCounts(t, 0, 0, 40)
-	for _, failure := range applied.Plan.failures()[4:] {
-		if !strings.HasSuffix(failure, ": The server rejected its sign-in. Sign in to it again") {
-			t.Errorf("failure %q", failure)
+	run.assertCounts(t, 0, 0, 40)
+	rejected := 0
+	for _, failure := range run.Failed.lines() {
+		if strings.HasSuffix(failure, ": The server rejected its sign-in. Sign in to it again") {
+			rejected++
 		}
+	}
+	if rejected < 36 {
+		t.Errorf("failures %q", run.Failed.lines())
 	}
 	if got := len(plex.Marks()); got > 4 {
 		t.Errorf("%d episodes were tried with a rejected sign-in", got)
@@ -367,18 +357,11 @@ func sharedFileOnPlex(t *testing.T) (p *app, b *browser, jellyfin *jellyfinserve
 
 var plexMarksWholeFiles = map[string]bool{"Plex marks one": false, "Plex marks all": true}
 
-func TestEpisodesSharingAPlexFileCanOnlyBeApprovedTogether(t *testing.T) {
+func TestThePlanSaysWhichEpisodesShareAPlexFile(t *testing.T) {
 	t.Parallel()
-	_, b, _, plex := sharedFileOnPlex(t)
-	plan := b.mustMakeMirrorPlan()
-	changes := plan.changesOn(plex.URL)
+	_, b, _, _ := sharedFileOnPlex(t)
 
-	for _, part := range [][]mirrorChange{changes[:1], changes[1:]} {
-		if status, refused := b.applyMirrorPlan(part...); status != 422 || refused.Error != "shared_file_split" {
-			t.Errorf("approving %+v: status %d %+v", part, status, refused)
-		}
-	}
-	b.mustApplyMirrorPlan(changes[2]).assertCounts(t, 1, 0, 0)
+	plan := b.mustMakeMirrorPlan()
 
 	var shared []int
 	for _, e := range plan.Shows[0].MediaSources[0].Episodes {
@@ -386,9 +369,6 @@ func TestEpisodesSharingAPlexFileCanOnlyBeApprovedTogether(t *testing.T) {
 	}
 	if !slices.Equal(shared, []int{1, 1, 0}) {
 		t.Errorf("shared files %v", shared)
-	}
-	if got := plex.Marks(); !slices.Equal(got, []string{plexItem(2)}) {
-		t.Errorf("marked %q", got)
 	}
 }
 
@@ -402,10 +382,10 @@ func TestEveryEpisodeSharingAPlexFileIsPlayedOnceWithoutAffectingAniList(t *test
 				plex.MarkWholeFiles()
 			}
 
-			applied := b.mirrorTo(plex.URL)
+			run := b.mustMirror()
 			b.removeServer(jellyfin.URL)
 
-			applied.assertCounts(t, 3, 0, 0)
+			run.assertCounts(t, 3, 0, 0)
 			assertPlayedOnce(t, plex, 0, 1, 2)
 			if got := b.mirrorRecords(); len(got) != 3 || got[0].Outcome != "succeeded" || got[1].Outcome != "succeeded" || got[2].Outcome != "succeeded" {
 				t.Errorf("records %q", summaries(got))
@@ -424,21 +404,19 @@ func TestAnUnansweredMarkInASharedPlexFileNeverAffectsAniList(t *testing.T) {
 			if wholeFiles {
 				plex.MarkWholeFiles()
 			}
-			changes := b.mustMakeMirrorPlan().changesOn(plex.URL)
+			plex.PlayAt(plexItem(2), playedDaysAgo(60))
 			plex.GoDownOnMark(true)
 
-			applied := b.mustApplyMirrorPlan(changes[:2]...)
+			run := b.mustMirror()
 			plex.SetDown(false)
-			applied.assertCounts(t, 0, 0, 2)
+			run.assertCounts(t, 0, 0, 2)
 			b.assertStaysDropped()
 
-			retried := b.mustApplyMirrorPlan(applied.Plan.changesOn(plex.URL)[:2]...)
-			retried.assertCounts(t, 0, 2, 0)
-			if !wholeFiles {
-				left := b.mustMakeMirrorPlan()
-				left.assertProposed(t, plex.URL, "Frieren 1x2", "Frieren 1x3")
-				b.mustApplyMirrorPlan(left.changesOn(plex.URL)[0]).assertCounts(t, 1, 0, 0)
+			left := 1
+			if wholeFiles {
+				left = 0
 			}
+			b.mustMirror().assertCounts(t, left, 0, 0)
 			b.removeServer(jellyfin.URL)
 			assertPlayedOnce(t, plex, 0, 1)
 			b.assertStaysDropped()
@@ -446,34 +424,31 @@ func TestAnUnansweredMarkInASharedPlexFileNeverAffectsAniList(t *testing.T) {
 	}
 }
 
-func TestAFailedEpisodeInASharedPlexFileCanBeTriedAgainOnItsOwn(t *testing.T) {
+func TestAFailedEpisodeInASharedPlexFileIsTriedAgainOnItsOwn(t *testing.T) {
 	t.Parallel()
 	_, b, _, plex := sharedFileOnPlex(t)
-	changes := b.mustMakeMirrorPlan().changesOn(plex.URL)
 	plex.FailMarks(plexItem(1))
 
-	applied := b.mustApplyMirrorPlan(changes[:2]...)
+	b.mustMirror().assertCounts(t, 2, 0, 1)
 	plex.FailMarks()
-	b.mustMakeMirrorPlan().assertProposed(t, plex.URL, "Frieren 1x2", "Frieren 1x3")
-	retried := b.mustApplyMirrorPlan(applied.Plan.changesOn(plex.URL)[0])
+	b.mustMirror().assertCounts(t, 1, 0, 0)
 
-	applied.assertCounts(t, 1, 0, 1)
-	retried.assertCounts(t, 1, 0, 0)
-	assertPlayedOnce(t, plex, 0, 1)
+	assertPlayedOnce(t, plex, 0, 1, 2)
 }
 
 func TestAnEpisodeSharingAPlexFileWithOneTheUserPlayedIsNotMarked(t *testing.T) {
 	t.Parallel()
 	_, b, _, plex := sharedFileOnPlex(t)
-	changes := b.mustMakeMirrorPlan().changesOn(plex.URL)
 	plex.PlayAt(plexItem(0), testStart)
 
-	b.mustApplyMirrorPlan(changes[:2]...).assertCounts(t, 0, 2, 0)
-	plan := b.mustMakeMirrorPlan()
+	run := b.mustMirror()
 
-	plan.assertProposed(t, plex.URL, "Frieren 1x3")
-	plan.assertSkipped(t, "Frieren 1x2 on "+plex.URL+": It shares a file with an episode already played on this server, which marking it could play again")
-	if got := plex.Marks(); len(got) != 0 {
+	run.assertCounts(t, 1, 0, 0)
+	want := []string{"Frieren 1x2 on " + plex.URL + ": It shares a file with an episode already played on this server, which marking it could play again"}
+	if got := run.Skipped.lines(); !slices.Equal(got, want) {
+		t.Errorf("skipped %q, want %q", got, want)
+	}
+	if got := plex.Marks(); !slices.Equal(got, []string{plexItem(2)}) {
 		t.Errorf("marked %q", got)
 	}
 }

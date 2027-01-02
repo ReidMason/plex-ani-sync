@@ -72,10 +72,40 @@ type TMDBLink struct {
 }
 
 type MediaSource struct {
-	ID               int64
-	URL              string
-	Kind             string
-	IncludedInMirror bool
+	ID              int64
+	URL             string
+	Kind            string
+	MirrorDirection MirrorDirection
+}
+
+// MirrorDirection is which way watches go between a Media Source and the others in a Mirror.
+type MirrorDirection string
+
+const (
+	MirrorOff      MirrorDirection = "off"
+	MirrorBothWays MirrorDirection = "both_ways"
+	MirrorCopyFrom MirrorDirection = "copy_from"
+	MirrorCopyTo   MirrorDirection = "copy_to"
+)
+
+func (d MirrorDirection) IsKnown() bool { return d == MirrorOff || d.CanCopyFrom() || d.CanCopyTo() }
+
+func (d MirrorDirection) CanCopyFrom() bool { return d == MirrorBothWays || d == MirrorCopyFrom }
+
+func (d MirrorDirection) CanCopyTo() bool { return d == MirrorBothWays || d == MirrorCopyTo }
+
+// With allows whatever either does.
+func (d MirrorDirection) With(other MirrorDirection) MirrorDirection {
+	canCopyFrom, canCopyTo := d.CanCopyFrom() || other.CanCopyFrom(), d.CanCopyTo() || other.CanCopyTo()
+	switch {
+	case canCopyFrom && canCopyTo:
+		return MirrorBothWays
+	case canCopyFrom:
+		return MirrorCopyFrom
+	case canCopyTo:
+		return MirrorCopyTo
+	}
+	return MirrorOff
 }
 
 type JellyfinSignIn struct {
@@ -110,6 +140,31 @@ type EnabledSchedule struct {
 	Mode            string
 	EnabledAt       *time.Time
 	LastSucceededAt *time.Time
+}
+
+// ScheduledMirror is one User's setting.
+type ScheduledMirror struct {
+	Enabled bool
+	// EnabledAt is nil while it is off.
+	EnabledAt       *time.Time
+	LastSucceededAt *time.Time
+	// NeedsStartingPoint is true from when it is turned on until the servers were read for it.
+	NeedsStartingPoint bool
+}
+
+// WebhookFailure is the last change from a webhook message that failed.
+type WebhookFailure struct {
+	Failure  []byte
+	FailedAt time.Time
+}
+
+// WebhookMirror is one User's setting.
+type WebhookMirror struct {
+	Enabled bool
+	// EnabledAt is nil while it is off.
+	EnabledAt *time.Time
+	// NeedsStartingPoint is as for a ScheduledMirror.
+	NeedsStartingPoint bool
 }
 
 type SyncPlan struct {
@@ -154,6 +209,67 @@ type MirrorPlan struct {
 	MadeAt time.Time
 }
 
+type MirrorRun struct {
+	Run   []byte
+	RanAt time.Time
+}
+
+// MirrorItemKey is an item as listed in one Library of a Media Source.
+type MirrorItemKey struct {
+	MediaSourceID int64
+	LibraryKey    string
+	ItemID        string
+}
+
+// MirrorItem is what a Mirror remembers of an item.
+type MirrorItem struct {
+	MediaSourceID int64
+	MirrorItemOwner
+	MirrorItemState
+}
+
+// MirrorItemOwner is whose watched state was read, and on which server.
+type MirrorItemOwner struct {
+	ServerIdentity string
+	// AccountID is empty for kinds whose ServerIdentity already names the user.
+	AccountID string
+}
+
+type MirrorItemState struct {
+	LibraryKey string
+	ItemID     string
+	Watched    bool
+	// CopiedFrom means its server could be copied from then, without which a later unwatch says nothing.
+	CopiedFrom bool
+	// AddedAt is nil when the server gave none.
+	AddedAt *time.Time
+	ReadAt  time.Time
+	// UnwatchedSince is when it was last seen Watched, if the User has unwatched it since and that is waiting to be mirrored.
+	UnwatchedSince *time.Time
+	// WaitingEpisodes is JSON with the Episodes it holds, while an unwatch is waiting or outstanding.
+	WaitingEpisodes []byte
+	// OutstandingSince is when an Episode unwatched elsewhere was last seen Watched there, if this item still shows an earlier play of it.
+	OutstandingSince *time.Time
+	// ShowTVDBID is 0 when the Show had none, or the item was remembered before this was kept.
+	ShowTVDBID int64
+	// Episodes is JSON that says which Episodes it holds. It is nil when the item was remembered before this was kept.
+	Episodes []byte
+	// ShownPlayedAt is the date its server gave by its own clock, even of a FalsePlay, or nil when it isn't known.
+	ShownPlayedAt *time.Time
+	// PlayNoticedAt is when a run first read that play, by the app's clock. It is nil when the play was there from the start, or a Mirror made it.
+	PlayNoticedAt *time.Time
+}
+
+// MirrorMark is a mark a server carried out, or may have.
+type MirrorMark struct {
+	MediaSourceIdentity string
+	ItemID              string
+	MarkedAs            MarkedAs
+	AttemptedAt         time.Time
+	// ShownPlayedAt and RealPlayedAt are as in a FalsePlay. A server can have been given the real one without confirming it.
+	ShownPlayedAt, RealPlayedAt *time.Time
+}
+
 // RestorePlan is sealed, as it can hold private notes.
 type RestorePlan struct {
 	PlanEncrypted []byte
@@ -172,16 +288,17 @@ const (
 type MarkedAs string
 
 const (
-	MarkedAsWatched MarkedAs = "watched"
-	// MarkedAsUnwatched is only ever done by a Restore.
+	MarkedAsWatched   MarkedAs = "watched"
 	MarkedAsUnwatched MarkedAs = "unwatched"
 )
 
 // MirrorRecord is one attempt by a Mirror or a Restore to mark an item on a Media Source, which may since have been removed.
 type MirrorRecord struct {
-	ID              int64
-	UserID          int64
-	WrittenBy       MirrorWriter
+	ID        int64
+	UserID    int64
+	WrittenBy MirrorWriter
+	// Trigger is what started it, "manual", "scheduled" or "webhook".
+	Trigger         string
 	MarkedAs        MarkedAs
 	AttemptedAt     time.Time
 	MediaSourceURL  string
@@ -230,11 +347,20 @@ type FalsePlay struct {
 	MediaSourceIdentity string
 	ItemID              string
 	Episode             MirroredEpisode
+	EpisodeTitle        string
 	AttemptedAt         time.Time
 	ShownPlayedAt       *time.Time
 	RealPlayedAt        *time.Time
-	// UnwatchedAt is when a Restore next marked the item as unwatched, or nil when none has.
+	// UnwatchedAt is when a Mirror or a Restore next marked the item as unwatched, or nil when none has.
 	UnwatchedAt *time.Time
+}
+
+// RestoredPlay is a play a Restore put on a server, or may have. Nothing recorded has marked the item as unwatched since.
+type RestoredPlay struct {
+	MediaSourceIdentity string
+	ItemID              string
+	Episode             MirroredEpisode
+	AttemptedAt         time.Time
 }
 
 // BackupOrigin identifies what a Backup was made of by details that outlive the Media Source or Tracker.
@@ -293,6 +419,18 @@ type TrackerStatus struct {
 	Authorised bool
 }
 
+// WebhookAddress is the secret part of one, sealed.
+type WebhookAddress struct {
+	Encrypted []byte
+	// LastMessageAt is nil until a message from the right server arrives.
+	LastMessageAt *time.Time
+}
+
+type OwnedMediaSource struct {
+	MediaSource
+	UserID int64
+}
+
 // Store reads and writes everything the app persists. Lookups of a single row return ErrNotFound when it is absent.
 type Store interface {
 	Ping(ctx context.Context) error
@@ -329,7 +467,7 @@ type Store interface {
 	// InsertMediaSource returns ErrNotFound when the user already has a source with that URL.
 	InsertMediaSource(ctx context.Context, userID int64, url, kind string) (MediaSource, error)
 	ListMediaSources(ctx context.Context, userID int64) ([]MediaSource, error)
-	SetIncludedInMirror(ctx context.Context, id, userID int64, included bool) (updated bool, err error)
+	SetMirrorDirection(ctx context.Context, id, userID int64, direction MirrorDirection) (updated bool, err error)
 	DeleteMediaSource(ctx context.Context, id, userID int64) (deleted bool, err error)
 	MediaSource(ctx context.Context, id, userID int64) (MediaSource, error)
 	// LockMediaSource is MediaSource that also makes other callers of it wait until the transaction ends.
@@ -340,18 +478,47 @@ type Store interface {
 	// SetJellyfinSignInRejected changes nothing once the Media Source has a sign-in with another device ID.
 	SetJellyfinSignInRejected(ctx context.Context, mediaSourceID int64, deviceID string, rejected bool) error
 	ListSelectedLibraries(ctx context.Context, mediaSourceID int64) ([]SelectedLibrary, error)
-	ClearAnimeLibraries(ctx context.Context, mediaSourceID int64) error
+	ClearAnimeLibrariesExcept(ctx context.Context, mediaSourceID int64, keys []string) error
+	// AddAnimeLibraries updates the title of one that is already there, and so does AddMirrorLibraries.
 	AddAnimeLibraries(ctx context.Context, mediaSourceID int64, libraries []SelectedLibrary) error
 	ListMirrorLibraries(ctx context.Context, mediaSourceID int64) ([]SelectedLibrary, error)
-	ClearMirrorLibraries(ctx context.Context, mediaSourceID int64) error
+	// ClearMirrorLibrariesExcept also forgets the Mirror items of those it removes.
+	ClearMirrorLibrariesExcept(ctx context.Context, mediaSourceID int64, keys []string) error
 	AddMirrorLibraries(ctx context.Context, mediaSourceID int64, libraries []SelectedLibrary) error
 	// MirrorLibraryKeys is keyed by Media Source ID.
 	MirrorLibraryKeys(ctx context.Context, userID int64) (map[int64][]string, error)
 	ListAnimeLibrariesForUser(ctx context.Context, userID int64) ([]AnimeLibrary, error)
 
+	// InsertWebhookAddressIfMissing and ReplaceWebhookAddress do nothing when the Media Source is not the user's.
+	InsertWebhookAddressIfMissing(ctx context.Context, mediaSourceID, userID int64, hash, encrypted []byte) error
+	// ReplaceWebhookAddress also forgets when the last message arrived.
+	ReplaceWebhookAddress(ctx context.Context, mediaSourceID, userID int64, hash, encrypted []byte) (replaced bool, err error)
+	WebhookAddress(ctx context.Context, mediaSourceID, userID int64) (WebhookAddress, error)
+	MediaSourceByWebhookAddress(ctx context.Context, hash []byte) (OwnedMediaSource, error)
+	// RecordWebhookMessage reports false once the address has been replaced or removed.
+	RecordWebhookMessage(ctx context.Context, hash []byte, arrivedAt time.Time) (recorded bool, err error)
+
 	Schedule(ctx context.Context, userID int64) (Schedule, error)
 	UpsertSchedule(ctx context.Context, userID int64, enabled bool, mode string, now time.Time) error
-	// ListUsersWithDailyWork returns the IDs of Users with daily Backups or the Scheduled Sync switched on.
+	// ScheduledMirror returns ErrNotFound when the User has never turned it on or off.
+	ScheduledMirror(ctx context.Context, userID int64) (ScheduledMirror, error)
+	// SetScheduledMirror says whether a starting point is needed, which turning on one that is already on doesn't change.
+	SetScheduledMirror(ctx context.Context, userID int64, enabled bool, now time.Time) (needsStartingPoint bool, err error)
+	// FinishStartingPoint does nothing when the setting was turned on again since enabledAt.
+	FinishStartingPoint(ctx context.Context, userID int64, enabledAt time.Time) error
+	MarkScheduledMirrorSucceeded(ctx context.Context, userID int64, at time.Time) error
+	// WebhookMirror returns ErrNotFound when the User has never turned it on or off.
+	WebhookMirror(ctx context.Context, userID int64) (WebhookMirror, error)
+	// SetWebhookMirror says the same as SetScheduledMirror.
+	SetWebhookMirror(ctx context.Context, userID int64, enabled bool, now time.Time) (needsStartingPoint bool, err error)
+	// FinishWebhookStartingPoint does for the Webhook Mirror what FinishStartingPoint does for the Scheduled Mirror.
+	FinishWebhookStartingPoint(ctx context.Context, userID int64, enabledAt time.Time) error
+	// SaveWebhookFailure replaces the user's earlier one.
+	SaveWebhookFailure(ctx context.Context, userID int64, f WebhookFailure) error
+	// WebhookFailure returns ErrNotFound when there is none.
+	WebhookFailure(ctx context.Context, userID int64) (WebhookFailure, error)
+	DeleteWebhookFailure(ctx context.Context, userID int64) error
+	// ListUsersWithDailyWork returns the IDs of Users with daily Backups, the Scheduled Mirror or the Scheduled Sync switched on, or a Webhook Mirror still without its starting point.
 	ListUsersWithDailyWork(ctx context.Context) ([]int64, error)
 	// EnabledSchedule returns ErrNotFound when the User's schedule is off or they have no Tracker.
 	EnabledSchedule(ctx context.Context, userID int64) (EnabledSchedule, error)
@@ -366,13 +533,29 @@ type Store interface {
 
 	// SaveMirrorPlan replaces the user's earlier plan.
 	SaveMirrorPlan(ctx context.Context, userID int64, p MirrorPlan) error
+	DeleteMirrorPlan(ctx context.Context, userID int64) error
 	MirrorPlan(ctx context.Context, userID int64) (MirrorPlan, error)
+	// SaveMirrorRun replaces the user's earlier run.
+	SaveMirrorRun(ctx context.Context, userID int64, r MirrorRun) error
+	LastMirrorRun(ctx context.Context, userID int64) (MirrorRun, error)
+	ListMirrorItems(ctx context.Context, userID int64) ([]MirrorItem, error)
+	// ListMirrorMarksSinceRead has what was marked after the item was last remembered, oldest first, apart from what a Restore marked as unwatched.
+	ListMirrorMarksSinceRead(ctx context.Context, userID int64) ([]MirrorMark, error)
+	// SaveMirrorItems keeps what was read from one server through any of these Media Sources, for each that still mirrors the item's Library. One that can't be copied
+	// from now keeps no unwatches, whatever it allowed when it was read.
+	SaveMirrorItems(ctx context.Context, owner MirrorItemOwner, mediaSourceIDs []int64, items []MirrorItemState) error
+	ForgetMirrorItems(ctx context.Context, items []MirrorItemKey) error
+	// StopCopyingFrom gives its items a new starting point for unwatches there, and keeps those made elsewhere that are outstanding on them.
+	StopCopyingFrom(ctx context.Context, mediaSourceID int64) error
+	ForgetMirrorItemsOf(ctx context.Context, mediaSourceID int64) error
 	InsertMirrorRecord(ctx context.Context, r MirrorRecord) (id int64, err error)
 	FinishMirrorRecord(ctx context.Context, id int64, result MirrorResult) error
 	// ListMirrorRecords returns the newest first, with only what is needed to show them.
 	ListMirrorRecords(ctx context.Context, userID int64) ([]MirrorRecord, error)
 	// ListFalsePlays returns the oldest first.
 	ListFalsePlays(ctx context.Context, userID int64) ([]FalsePlay, error)
+	// ListRestoredPlays returns them oldest first.
+	ListRestoredPlays(ctx context.Context, userID int64) ([]RestoredPlay, error)
 
 	InsertBackup(ctx context.Context, b NewBackup) (id int64, err error)
 	// ListBackups returns the newest first.
@@ -380,7 +563,7 @@ type Store interface {
 	BackupContents(ctx context.Context, id, userID int64) (BackupContents, error)
 	DeleteBackup(ctx context.Context, id, userID int64) (deleted bool, err error)
 
-	// DeleteExpiredBackups deletes daily Backups and those made before a Restore, of any User, that are older than madeBefore.
+	// DeleteExpiredBackups deletes daily Backups and those made before a Restore or a Mirror, of any User, that are older than madeBefore.
 	// It keeps the newest and the newest whole one of each origin.
 	DeleteExpiredBackups(ctx context.Context, madeBefore, now time.Time) ([]DeletedBackup, error)
 

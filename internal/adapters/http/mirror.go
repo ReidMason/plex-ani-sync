@@ -10,6 +10,16 @@ import (
 
 func (h *handlers) makeMirrorPlan(w http.ResponseWriter, _ *http.Request, s store.SessionUser) {
 	plan, err := h.Sync.MakeMirrorPlan(s.UserID)
+	writeMirrored(w, plan, err)
+}
+
+func (h *handlers) mirrorNow(w http.ResponseWriter, _ *http.Request, s store.SessionUser) {
+	run, err := h.Sync.MirrorNow(s.UserID)
+	writeMirrored(w, run, err)
+}
+
+// writeMirrored leaves logging an unexpected error to the run, which does so with its ID.
+func writeMirrored(w http.ResponseWriter, result any, err error) {
 	var tooFew syncing.TooFewReachableError
 	switch {
 	case errors.Is(err, syncing.ErrSyncInProgress):
@@ -18,12 +28,16 @@ func (h *handlers) makeMirrorPlan(w http.ResponseWriter, _ *http.Request, s stor
 		writeErrorBody(w, http.StatusBadGateway, map[string]any{"error": codeTooFewReachable, "unavailableMediaSources": tooFew.Unavailable})
 	case errors.Is(err, syncing.ErrMirrorPoolSameServer):
 		writeError(w, http.StatusConflict, codeMirrorSameServer)
-	case errors.Is(err, syncing.ErrMirrorPoolTooSmall):
-		writeError(w, http.StatusConflict, codeMirrorPoolTooSmall)
+	case errors.Is(err, syncing.ErrMirrorAllOff):
+		writeError(w, http.StatusConflict, codeMirrorAllOff)
+	case errors.Is(err, syncing.ErrNothingToCopyFrom):
+		writeError(w, http.StatusConflict, codeMirrorNothingToCopyFrom)
+	case errors.Is(err, syncing.ErrNothingToCopyTo):
+		writeError(w, http.StatusConflict, codeMirrorNothingToCopyTo)
 	case err != nil:
-		internalError(w, h.Logger, err)
+		writeError(w, http.StatusInternalServerError, codeInternal)
 	default:
-		writeJSON(w, plan)
+		writeJSON(w, result)
 	}
 }
 
@@ -32,34 +46,17 @@ func (h *handlers) storedMirrorPlan(w http.ResponseWriter, r *http.Request, s st
 	h.writeStoredPlan(w, plan, err)
 }
 
-func (h *handlers) mirrorRun(w http.ResponseWriter, _ *http.Request, s store.SessionUser) {
-	writeJSON(w, h.Sync.MirrorRun(s.UserID))
-}
-
-func (h *handlers) applyMirrorPlan(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
-	var body struct {
-		Changes []syncing.MirrorChange `json:"changes"`
-	}
-	if !decodeJSON(w, r, &body, MaxMirrorApplyBodyBytes, codeInvalidItems) {
+func (h *handlers) lastMirrorRun(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
+	run, err := h.Sync.LastMirrorRun(r.Context(), s.UserID)
+	if err != nil {
+		internalError(w, h.Logger, err)
 		return
 	}
-	applied, err := h.Sync.ApplyMirrorPlan(s.UserID, body.Changes)
-	switch {
-	case errors.Is(err, syncing.ErrInvalidItems):
-		writeError(w, http.StatusBadRequest, codeInvalidItems)
-	case errors.Is(err, syncing.ErrNoPlan):
-		writeError(w, http.StatusNotFound, codeNoPlan)
-	case errors.Is(err, syncing.ErrChangesNotInPlan):
-		writeError(w, http.StatusConflict, codeChangesNotInPlan)
-	case errors.Is(err, syncing.ErrSharedFileSplit):
-		writeError(w, http.StatusUnprocessableEntity, codeSharedFileSplit)
-	case errors.Is(err, syncing.ErrSyncInProgress):
-		writeError(w, http.StatusConflict, codeSyncInProgress)
-	case err != nil:
-		internalError(w, h.Logger, err)
-	default:
-		writeJSON(w, applied)
-	}
+	writeJSON(w, run)
+}
+
+func (h *handlers) activeMirror(w http.ResponseWriter, _ *http.Request, s store.SessionUser) {
+	writeJSON(w, h.Sync.ActiveMirror(s.UserID))
 }
 
 func (h *handlers) listMirrorRecords(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
@@ -69,4 +66,43 @@ func (h *handlers) listMirrorRecords(w http.ResponseWriter, r *http.Request, s s
 		return
 	}
 	writeJSON(w, records)
+}
+
+func (h *handlers) scheduledMirror(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
+	scheduled, err := h.Sync.ScheduledMirror(r.Context(), s.UserID)
+	if err != nil {
+		internalError(w, h.Logger, err)
+		return
+	}
+	writeJSON(w, scheduled)
+}
+
+func (h *handlers) setScheduledMirror(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
+	if enabled, ok := decodeSwitch(w, r); ok {
+		h.noContent(w, h.Sync.SetScheduledMirror(r.Context(), s.UserID, enabled))
+	}
+}
+
+func (h *handlers) webhookMirror(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
+	setting, err := h.Sync.WebhookMirror(r.Context(), s.UserID)
+	if err != nil {
+		internalError(w, h.Logger, err)
+		return
+	}
+	writeJSON(w, setting)
+}
+
+func (h *handlers) setWebhookMirror(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
+	if enabled, ok := decodeSwitch(w, r); ok {
+		h.noContent(w, h.Sync.SetWebhookMirror(r.Context(), s.UserID, enabled))
+	}
+}
+
+func (h *handlers) lastWebhookFailure(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
+	failure, err := h.Sync.LastWebhookFailure(r.Context(), s.UserID)
+	if err != nil {
+		internalError(w, h.Logger, err)
+		return
+	}
+	writeJSON(w, failure)
 }

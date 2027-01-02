@@ -13,6 +13,7 @@ import (
 
 	"github.com/ReidMason/plex-ani-sync/internal/jellyfin"
 	"github.com/ReidMason/plex-ani-sync/internal/media"
+	"github.com/ReidMason/plex-ani-sync/internal/plex"
 	"github.com/ReidMason/plex-ani-sync/internal/plexaccount"
 	"github.com/ReidMason/plex-ani-sync/internal/secretbox"
 	"github.com/ReidMason/plex-ani-sync/internal/store"
@@ -37,10 +38,13 @@ func (e UnknownKindError) Error() string { return fmt.Sprintf("unknown media sou
 
 type connector interface {
 	open(ctx context.Context, userID int64, src store.MediaSource) (OpenSource, error)
-	openToRestore(ctx context.Context, userID int64, src store.MediaSource) (RestorableSource, error)
+	openToUnwatch(ctx context.Context, userID int64, src store.MediaSource) (UnwatchingSource, error)
 	signInsNeeded(ctx context.Context, userID int64, sources []store.MediaSource) (map[int64]bool, error)
 	recheckSignIns(ctx context.Context, userID int64, rejected []store.MediaSource) (map[int64]bool, error)
 	signOut(ctx context.Context, src store.MediaSource)
+	serverID(ctx context.Context, src store.MediaSource) (string, error)
+	viewerID(ctx context.Context, userID int64, src store.MediaSource) (string, error)
+	ownsServer(ctx context.Context, userID int64, serverID string) (bool, error)
 }
 
 type Options struct {
@@ -50,12 +54,14 @@ type Options struct {
 	Box         *secretbox.Box
 	Store       store.Store
 	Logger      *slog.Logger
+	Now         func() time.Time
 }
 
 type Service struct {
 	plexAccount *plexaccount.Service
 	jellyfin    jellyfinConnector
 	connectors  map[Kind]connector
+	serverIDs   *answers[string]
 	db          store.Store
 }
 
@@ -65,23 +71,24 @@ func New(o Options) *Service {
 		plexAccount: o.PlexAccount,
 		jellyfin:    jellyfinServers,
 		connectors: map[Kind]connector{
-			KindPlex:     plexConnector{account: o.PlexAccount, servers: o.PlexServers},
+			KindPlex:     plexConnector{account: o.PlexAccount, servers: o.PlexServers, accountIDs: newAnswers[string](o.Now), accessible: newAnswers[[]plex.Server](o.Now)},
 			KindJellyfin: jellyfinServers,
 		},
-		db: o.Store,
+		serverIDs: newAnswers[string](o.Now),
+		db:        o.Store,
 	}
 }
 
 type MediaSource struct {
-	ID               int64  `json:"id"`
-	URL              string `json:"url"`
-	Kind             Kind   `json:"kind"`
-	NeedsSignIn      bool   `json:"needsSignIn"`
-	IncludedInMirror bool   `json:"includedInMirror"`
+	ID              int64                 `json:"id"`
+	URL             string                `json:"url"`
+	Kind            Kind                  `json:"kind"`
+	NeedsSignIn     bool                  `json:"needsSignIn"`
+	MirrorDirection store.MirrorDirection `json:"mirrorDirection"`
 }
 
 func mediaSourceOf(row store.MediaSource) MediaSource {
-	return MediaSource{ID: row.ID, URL: row.URL, Kind: Kind(row.Kind), IncludedInMirror: row.IncludedInMirror}
+	return MediaSource{ID: row.ID, URL: row.URL, Kind: Kind(row.Kind), MirrorDirection: row.MirrorDirection}
 }
 
 func (s *Service) List(ctx context.Context, userID int64) ([]MediaSource, error) {
@@ -102,9 +109,20 @@ func (s *Service) List(ctx context.Context, userID int64) ([]MediaSource, error)
 	return out, nil
 }
 
-// SetIncludedInMirror reports false when the Media Source is not the user's.
-func (s *Service) SetIncludedInMirror(ctx context.Context, userID, sourceID int64, included bool) (updated bool, err error) {
-	return s.db.SetIncludedInMirror(ctx, sourceID, userID, included)
+// SetMirrorDirection reports false when the Media Source is not the user's. It keeps the mirrored Libraries, but forgets what Mirror last saw on one that is off,
+// and the unwatches made on one that can't be copied from, as those aren't meant for the others.
+func (s *Service) SetMirrorDirection(ctx context.Context, userID, sourceID int64, direction store.MirrorDirection) (updated bool, err error) {
+	err = s.db.InTx(ctx, func(tx store.Store) error {
+		updated, err = tx.SetMirrorDirection(ctx, sourceID, userID, direction)
+		if err != nil || !updated || direction.CanCopyFrom() {
+			return err
+		}
+		if direction.CanCopyTo() {
+			return tx.StopCopyingFrom(ctx, sourceID)
+		}
+		return tx.ForgetMirrorItemsOf(ctx, sourceID)
+	})
+	return updated, err
 }
 
 // Remove also signs out of a server whose sign-in belongs to the Media Source, but doesn't depend on that working.
@@ -170,18 +188,18 @@ func (s *Service) ListLibraries(ctx context.Context, userID, sourceID int64) ([]
 
 // SelectAnimeLibraries returns store.ErrNotFound when the Media Source is not the user's and ErrUnknownLibrary for a key the server lacks, unless it was already selected.
 func (s *Service) SelectAnimeLibraries(ctx context.Context, userID, sourceID int64, keys []string) error {
-	return s.replaceLibraries(ctx, userID, sourceID, keys, store.Store.ListSelectedLibraries, store.Store.ClearAnimeLibraries, store.Store.AddAnimeLibraries)
+	return s.replaceLibraries(ctx, userID, sourceID, keys, store.Store.ListSelectedLibraries, store.Store.ClearAnimeLibrariesExcept, store.Store.AddAnimeLibraries)
 }
 
 // SelectMirrorLibraries fails like SelectAnimeLibraries.
 func (s *Service) SelectMirrorLibraries(ctx context.Context, userID, sourceID int64, keys []string) error {
-	return s.replaceLibraries(ctx, userID, sourceID, keys, store.Store.ListMirrorLibraries, store.Store.ClearMirrorLibraries, store.Store.AddMirrorLibraries)
+	return s.replaceLibraries(ctx, userID, sourceID, keys, store.Store.ListMirrorLibraries, store.Store.ClearMirrorLibrariesExcept, store.Store.AddMirrorLibraries)
 }
 
 func (s *Service) replaceLibraries(
 	ctx context.Context, userID, sourceID int64, keys []string,
 	list func(store.Store, context.Context, int64) ([]store.SelectedLibrary, error),
-	clearAll func(store.Store, context.Context, int64) error,
+	clearExcept func(store.Store, context.Context, int64, []string) error,
 	add func(store.Store, context.Context, int64, []store.SelectedLibrary) error,
 ) error {
 	src, libs, err := s.loadLibraries(ctx, userID, sourceID)
@@ -208,7 +226,7 @@ func (s *Service) replaceLibraries(
 			}
 			chosen = append(chosen, store.SelectedLibrary{Key: key, Title: title})
 		}
-		if err := clearAll(tx, ctx, src.ID); err != nil {
+		if err := clearExcept(tx, ctx, src.ID, keys); err != nil {
 			return err
 		}
 		return add(tx, ctx, src.ID, chosen)
@@ -240,8 +258,16 @@ type OpenSource interface {
 	Libraries(ctx context.Context) ([]media.Library, error)
 	// Shows includes specials.
 	Shows(ctx context.Context, libraryKey string) ([]media.Show, error)
+	// ShowsWithFiles is Shows with the Files and AddedAt of every Copy, for a Mirror. It can take longer.
+	ShowsWithFiles(ctx context.Context, libraryKey string) ([]media.Show, error)
 	// DetailedShows is Shows with the Details of every Copy, for a Backup.
 	DetailedShows(ctx context.Context, libraryKey string) ([]media.Show, error)
+	// ListShows is Shows without their Seasons, and with the ID of each.
+	ListShows(ctx context.Context, libraryKey string) ([]media.Show, error)
+	// UnlistedShow finds a Show by its ID that ListShows left out as another copy of one it has. It can also return media.ErrItemGone.
+	UnlistedShow(ctx context.Context, showID string) (media.Show, error)
+	// ShowWithFiles reads what ShowsWithFiles has for one Show that ListShows gave, including the copies it left out.
+	ShowWithFiles(ctx context.Context, listed media.Show) ([]media.Show, error)
 	// PlayState can also return media.ErrItemGone.
 	PlayState(ctx context.Context, itemID string) (media.PlayState, error)
 	// MarkPlayed returns the play date the server then shows, which can differ from playedAt, and repeating it can raise the play count.
@@ -249,8 +275,9 @@ type OpenSource interface {
 	MarkPlayed(ctx context.Context, itemID string, playedAt *time.Time) (*time.Time, error)
 }
 
-// RestorableSource can also destroy watch history. It is apart from OpenSource so that only a Restore can, and never a Mirror.
-type RestorableSource interface {
+// UnwatchingSource can also destroy watch history. It is apart from OpenSource so that nothing does by accident: only a Restore and the unwatches of a Mirror
+// open one, and both back the server up through it first.
+type UnwatchingSource interface {
 	OpenSource
 	// MarkUnplayed also clears the item's play date, play count and resume position, even when it is already unplayed.
 	// It can also return media.ErrItemGone, or media.ErrUnconfirmed when the item may have been marked.
@@ -263,6 +290,9 @@ func identityOf(kind Kind, parts ...string) string {
 
 // IdentityNamesUser says whether the Identity of this kind of server differs between its users.
 func (k Kind) IdentityNamesUser() bool { return k != KindPlex }
+
+// ListsFilesWhole says whether a file holding several Episodes is one item there, rather than one for each.
+func (k Kind) ListsFilesWhole() bool { return k == KindJellyfin }
 
 // IsSameServer compares two Identities of a kind, whichever users they name.
 func (k Kind) IsSameServer(a, b string) bool { return k.serverOf(a) == k.serverOf(b) }
@@ -285,13 +315,13 @@ func (s *Service) Open(ctx context.Context, userID int64, src store.MediaSource)
 	return c.open(ctx, userID, src)
 }
 
-// OpenToRestore fails like Open.
-func (s *Service) OpenToRestore(ctx context.Context, userID int64, src store.MediaSource) (RestorableSource, error) {
+// OpenToUnwatch fails like Open.
+func (s *Service) OpenToUnwatch(ctx context.Context, userID int64, src store.MediaSource) (UnwatchingSource, error) {
 	c, ok := s.connectors[Kind(src.Kind)]
 	if !ok {
 		return nil, UnknownKindError{Kind(src.Kind)}
 	}
-	return c.openToRestore(ctx, userID, src)
+	return c.openToUnwatch(ctx, userID, src)
 }
 
 // RecheckSignIns reports, by Media Source ID, which of the sources that rejected their credentials need the User to sign in again.

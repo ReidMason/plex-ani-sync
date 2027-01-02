@@ -60,8 +60,14 @@ func TestFalseDatesMadeInTheSameSecondOnServersThatReuseItemIDsAreKeptApart(t *t
 				first, second = second, first
 			}
 
-			b.mirrorTo(first.URL).assertCounts(t, 1, 0, 0)
-			b.mirrorTo(second.URL).assertCounts(t, 1, 0, 0)
+			included := map[string]int64{}
+			for _, src := range b.mediaSources() {
+				included[src.URL] = src.ID
+			}
+			b.setMirrorDirection(included[second.URL], mirrorOff)
+			b.mustMirror().assertCounts(t, 1, 0, 0)
+			b.setMirrorDirection(included[second.URL], bothWays)
+			b.mustMirror().assertCounts(t, 1, 0, 0)
 			b.removeServer(jellyfin.URL)
 
 			b.assertLastWatched(map[string]int{"Frieren": 60, "Bleach": 1})
@@ -76,11 +82,11 @@ func TestARealPlayInTheSecondOfAMarkOnAnotherServerThatReusesItsItemIDCounts(t *
 	jellyfin := newJellyfinWithAnime(t)
 	addJellyfinEpisodes(jellyfin, "Frieren", "77", 1, 1, playedByAlice(60))
 	b.addJellyfinAnime(jellyfin)
-	marked := b.addPlexWith(p, "Frieren", "tvdb://77", nil)
+	b.addPlexWith(p, "Frieren", "tvdb://77", nil)
 	b.includeAllInMirror()
 	b.addPlexWith(p, "Bleach", "tvdb://78", played(0))
 
-	b.mirrorTo(marked.URL).assertCounts(t, 1, 0, 0)
+	b.mustMirror().assertCounts(t, 1, 0, 0)
 
 	b.assertLastWatched(map[string]int{"Frieren": 60, "Bleach": 0})
 }
@@ -110,7 +116,7 @@ func TestTheFalseDateOfAnEpisodeIdentifiedDifferentlySinceIsReplacedOnlyWhileItI
 			b.addJellyfinAnime(jellyfin)
 			plex := b.addPlexWith(p, "Frieren", "tvdb://77", withGUIDs("tvdb://1", "tmdb://10"))
 			b.includeAllInMirror()
-			b.mirrorTo(plex.URL).assertCounts(t, 1, 0, 0)
+			b.mustMirror().assertCounts(t, 1, 0, 0)
 
 			for _, src := range b.mediaSources() {
 				b.removeMediaSource(src.ID)

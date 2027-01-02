@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ReidMason/plex-ani-sync/internal/media"
+	"github.com/ReidMason/plex-ani-sync/internal/plex"
 	"github.com/ReidMason/plex-ani-sync/internal/plexaccount"
 	"github.com/ReidMason/plex-ani-sync/internal/store"
 )
@@ -48,15 +49,18 @@ type PlexServers interface {
 type plexConnector struct {
 	account *plexaccount.Service
 	servers PlexServers
+	// Both are by token.
+	accountIDs *answers[string]
+	accessible *answers[[]plex.Server]
 }
 
 func (p plexConnector) open(ctx context.Context, userID int64, src store.MediaSource) (OpenSource, error) {
 	return p.connect(ctx, userID, src)
 }
 
-func (p plexConnector) openToRestore(ctx context.Context, userID int64, src store.MediaSource) (RestorableSource, error) {
+func (p plexConnector) openToUnwatch(ctx context.Context, userID int64, src store.MediaSource) (UnwatchingSource, error) {
 	opened, err := p.connect(ctx, userID, src)
-	return restorablePlex{opened}, err
+	return unwatchingPlex{opened}, err
 }
 
 func (p plexConnector) connect(ctx context.Context, userID int64, src store.MediaSource) (openPlex, error) {
@@ -97,8 +101,25 @@ func (o openPlex) Shows(ctx context.Context, libraryKey string) ([]media.Show, e
 	return o.servers.Shows(ctx, o.conn, libraryKey)
 }
 
+func (o openPlex) ShowsWithFiles(ctx context.Context, libraryKey string) ([]media.Show, error) {
+	return o.servers.ShowsWithFiles(ctx, o.conn, libraryKey)
+}
+
 func (o openPlex) DetailedShows(ctx context.Context, libraryKey string) ([]media.Show, error) {
 	return o.servers.DetailedShows(ctx, o.conn, libraryKey)
+}
+
+func (o openPlex) ListShows(ctx context.Context, libraryKey string) ([]media.Show, error) {
+	return o.servers.ListShows(ctx, o.conn, libraryKey)
+}
+
+// Plex lists every Show.
+func (openPlex) UnlistedShow(context.Context, string) (media.Show, error) {
+	return media.Show{}, media.ErrItemGone
+}
+
+func (o openPlex) ShowWithFiles(ctx context.Context, listed media.Show) ([]media.Show, error) {
+	return o.servers.ShowWithFiles(ctx, o.conn, listed)
 }
 
 func (o openPlex) PlayState(ctx context.Context, itemID string) (media.PlayState, error) {
@@ -110,9 +131,9 @@ func (o openPlex) MarkPlayed(ctx context.Context, itemID string, _ *time.Time) (
 	return o.servers.MarkPlayed(ctx, o.conn, itemID)
 }
 
-type restorablePlex struct{ openPlex }
+type unwatchingPlex struct{ openPlex }
 
-func (r restorablePlex) MarkUnplayed(ctx context.Context, itemID string) error {
+func (r unwatchingPlex) MarkUnplayed(ctx context.Context, itemID string) error {
 	return r.servers.MarkUnplayed(ctx, r.conn, itemID)
 }
 

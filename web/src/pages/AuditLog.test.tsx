@@ -118,6 +118,7 @@ describe("AniList changes by a restore", () => {
 const mirrorRecord = (id: number, showTitle: string, number: number | null, attemptedAt: string, outcome: string, failure?: string) => ({
   id,
   writtenBy: id === 2 ? "restore" : "mirror",
+  trigger: id === 3 ? "scheduled" : "manual",
   markedAs: "watched",
   attemptedAt,
   showTitle,
@@ -161,18 +162,25 @@ describe("media server changes", () => {
     expect(oldest.getByText("The server answered with an error")).toBeInTheDocument();
   });
 
-  it("says which were written by a restore", async () => {
+  it("says which were scheduled, manual or by a restore", async () => {
     await openMirrorRecords(mirrorRecords);
 
     const rows = within(await screen.findByRole("table", { name: "Media server changes" })).getAllByRole("row").slice(1);
-    expect(rows.map((row) => within(row).getAllByRole("cell")[1].textContent)).toEqual(["Frieren · Mirror", "Frieren · Restore", "Bleach · Mirror"]);
+    expect(rows.map((row) => within(row).getAllByRole("cell")[1].textContent)).toEqual(["Frieren · Scheduled", "Frieren · Restore", "Bleach · Manual"]);
+  });
+
+  it("says which came from a webhook", async () => {
+    await openMirrorRecords([{ ...mirrorRecords[0], trigger: "webhook" }]);
+
+    const [, row] = within(await screen.findByRole("table", { name: "Media server changes" })).getAllByRole("row");
+    expect(within(row).getAllByRole("cell")[1]).toHaveTextContent("Frieren · Webhook");
   });
 
   it("says which episodes were marked as unwatched", async () => {
     await openMirrorRecords([mirrorRecords[0], { ...mirrorRecords[1], markedAs: "unwatched" }]);
 
     const rows = within(await screen.findByRole("table", { name: "Media server changes" })).getAllByRole("row").slice(1);
-    expect(rows.map((row) => within(row).getAllByRole("cell")[1].textContent)).toEqual(["Frieren · Mirror", "Frieren · Restore · Marked as unwatched"]);
+    expect(rows.map((row) => within(row).getAllByRole("cell")[1].textContent)).toEqual(["Frieren · Scheduled", "Frieren · Restore · Marked as unwatched"]);
   });
 
   it("shows an unconfirmed write as neither a failure nor a success", async () => {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ReidMason/plex-ani-sync/internal/logging"
 	"github.com/ReidMason/plex-ani-sync/internal/plex"
 	"github.com/ReidMason/plex-ani-sync/internal/secretbox"
 	"github.com/ReidMason/plex-ani-sync/internal/store"
@@ -153,7 +154,7 @@ func (s *Service) refreshUsername(ctx context.Context, userID int64, tokenEncryp
 func (s *Service) lookUpUsername(ctx context.Context, userID int64, tokenEncrypted []byte) (string, bool) {
 	token, err := s.box.Open(tokenEncrypted)
 	if err != nil {
-		s.logger.Warn("open plex token failed", "error", err)
+		logging.From(ctx, s.logger).Warn("open plex token failed", "error", err)
 		s.usernames.evict(userID)
 		return "", true
 	}
@@ -163,7 +164,7 @@ func (s *Service) lookUpUsername(ctx context.Context, userID int64, tokenEncrypt
 		return "", true
 	}
 	if err != nil {
-		s.logger.Warn("plex username refresh failed", "error", err)
+		logging.From(ctx, s.logger).Warn("plex username refresh failed", "error", err)
 		name, _ := s.usernames.stale(userID)
 		return name, false
 	}
@@ -218,6 +219,15 @@ func (s *Service) AccountID(ctx context.Context, token string) (string, error) {
 	return id, nil
 }
 
+// Servers asks plex.tv which servers the Plex Account a token is for can access.
+func (s *Service) Servers(ctx context.Context, token string) ([]plex.Server, error) {
+	servers, err := s.client.Servers(ctx, s.clientID, token)
+	if err != nil {
+		return nil, UpstreamError{err}
+	}
+	return servers, nil
+}
+
 // CheckServerAccess returns the AccountToken errors, or the plex access errors when the user's Plex Account can't use the server.
 func (s *Service) CheckServerAccess(ctx context.Context, userID int64, serverURL string) error {
 	token, err := s.AccountToken(ctx, userID)
@@ -248,9 +258,9 @@ func (s *Service) DiscoverServers(ctx context.Context, userID int64) ([]Discover
 	if err != nil {
 		return nil, err
 	}
-	servers, err := s.client.Servers(ctx, s.clientID, token)
+	servers, err := s.Servers(ctx, token)
 	if err != nil {
-		return nil, UpstreamError{err}
+		return nil, err
 	}
 	sources, err := s.db.ListMediaSources(ctx, userID)
 	if err != nil {

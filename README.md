@@ -98,12 +98,14 @@ Once you have checked the result and no longer need it, delete it with `docker c
 | `OIDC_ISSUER_URL` | OIDC issuer URL; discovery runs at startup and the app exits if it fails (required). It must be reachable from inside the container, so not `localhost` |
 | `OIDC_CLIENT_ID` | OIDC client ID (required) |
 | `OIDC_CLIENT_SECRET` | OIDC client secret (required) |
-| `APP_ENCRYPTION_KEY` | Base64 of 32 random bytes; encrypts Plex, Jellyfin and AniList tokens and the contents of Backups at rest (required). Losing it means everyone has to sign in to Plex and Jellyfin, and authorise AniList, again, and existing Backups can't be read |
+| `APP_ENCRYPTION_KEY` | Base64 of 32 random bytes; encrypts Plex, Jellyfin and AniList tokens, webhook addresses and the contents of Backups at rest (required). Losing it means everyone has to sign in to Plex and Jellyfin, and authorise AniList, again, and existing Backups can't be read |
 | `LISTEN_ADDR` | Listen address, default `:8080` |
 | `ANILIST_CLIENT_ID` | AniList API client ID. Optional, but must be set together with `ANILIST_CLIENT_SECRET`; enables authorising Trackers on AniList. See [AniList setup](#anilist-setup) |
 | `ANILIST_CLIENT_SECRET` | AniList API client secret. Optional, but must be set together with `ANILIST_CLIENT_ID` |
-| `SCHEDULE_TIMEZONE` | IANA timezone whose midnight starts each day of daily Backups and Scheduled Syncs, default `UTC` |
+| `SCHEDULE_TIMEZONE` | IANA timezone whose midnight starts each day of daily Backups, Scheduled Mirrors and Scheduled Syncs, default `UTC` |
 | `ANILIST_REQUESTS_PER_MINUTE` | Cap on requests to AniList, default `30` (AniList documents 90 but has lowered it before) |
+| `LOG_LEVEL` | `debug`, `info`, `warn` or `error`, default `info`. See [Mirror](#mirror) for what `debug` adds |
+| `LOG_FORMAT` | `json` for JSON logs, otherwise plain text. Not passed on by compose |
 
 ## Authentik setup
 
@@ -122,11 +124,41 @@ Each User connects their own servers, during setup or later on the media sources
 
 Addresses must be reachable from inside the container, so not `localhost`.
 
+## Mirror
+
+Mirror marks Episodes watched on one media server as played on the others, and those marked unwatched on one as unwatched on the others. Both follow the choice made for each server. Every server starts Off. On the Media Sources page, set each one that should take part, then pick its libraries:
+
+- **Both ways**: its watches go to other servers, and it is brought up to date with them.
+- **Copy from only**: its watches and unwatches go to other servers, and Mirror never changes it. If it still shows an Episode you marked unwatched elsewhere, that Episode isn't marked as played again until you play it again.
+- **Copy to only**: it is brought up to date with the others, and its own watches and unwatches go nowhere. Playing an Episode there doesn't keep it from being marked unwatched.
+
+Backups, Restores and AniList syncs ignore this choice.
+
+A plan only shows what it would change. **Mirror now** reads the servers again and makes every change it finds, without asking. An Episode marked unwatched on one server since the last run is marked unwatched on the others, which clears its play date, play count and resume position there. Each server is backed up first, and nothing is marked unwatched on one that can't be. An unwatch waits for a server that is unavailable, and the Episode isn't marked as played again meanwhile. Playing it again on a server that is copied from, or restoring it as played, cancels the unwatch. If a server set to **Copy from only** can be copied to later, unwatches made elsewhere are then carried out there too.
+
+The **Scheduled Mirror** does the same as Mirror now every day at midnight, after the daily Backup and before the Scheduled Sync. It is off until a User turns it on, and applies every change without asking, so make a plan first. Turning it on only reads the servers, to remember what is watched from then on, and the first run is at the next midnight. A run that couldn't happen, was missed or was cut short is tried again on startup and then every hour. One that only failed some changes isn't, as the next night's run tries those again. The Mirror page shows how the last run went, whichever way it was started.
+
+The **Webhook Mirror** mirrors an Episode soon after it is finished or marked unwatched, when a server sends a [webhook message](#webhooks) about it. It is off until a User turns it on, separately from the Scheduled Mirror, and applies every change without asking. A message only says which Show to look at: that Show is read again on every server in Mirror, and only what the servers say counts. It waits until no message has come for 30 seconds, but at most five minutes, and for any other run to finish. It tries nothing again, and messages waiting when the app stops are lost. Plex sends nothing when an Episode is marked by hand. All of that waits for the next Scheduled Mirror or Mirror now, so turning on both is best. The Mirror page shows the last webhook change that failed until a later run succeeds for that Show.
+
+A file holding several Episodes is one item on Jellyfin and one per Episode on Plex. Marking the Jellyfin item unwatched does the same to each of its Episodes on Plex. The other way round, the Jellyfin item is skipped with a reason until all of them are unwatched. Playing any Episode in the file on a server that is copied from, or restoring one, cancels the unwatch for all of it.
+
+Each plan and run has its own `run_id` on all its log lines. They show what started it, how long each server took to read, and the changes and skips by reason. A Webhook Mirror also logs each Episode it changed, and why it left a message alone. To log each Episode changed or skipped in every run, set `LOG_LEVEL=debug` in `.env` and run `docker compose up -d`. Lines about an Episode hold show titles, but never tokens, server addresses or file paths.
+
+## Webhooks
+
+Plex and Jellyfin can send a message when an Episode is finished, and Jellyfin also when one is marked by hand. Each server's card on the Media Sources page has its own address, the setup steps and when the last message arrived. The Webhook Mirror acts on them, once turned on.
+
+- Plex needs the server owner's Plex Pass. Jellyfin needs its Webhook plugin, which only an administrator can set up.
+- The server must be able to reach `PUBLIC_BASE_URL`. If a login page is in front of the app, let `/api/webhooks/` through.
+- The address is the only thing that protects it, so keep it private, and replace it on the card if it leaks. The app never logs it, but a reverse proxy may, and Jellyfin does when a message fails.
+
+Each message is logged with its `media_source_id`, event and whether it was passed on or why not. The `message_id` on those lines is also on the one that says why the Webhook Mirror ignored it, or which `run_id` it waits for. `LOG_LEVEL=debug` adds the names of the fields received, never their values.
+
 ## Backups
 
 The Backups page saves what each User has watched on a media server: the watched state, last played date, play count and resume position of every Episode in every show library. On Jellyfin, those are the libraries of type "Shows": one of mixed movies and shows isn't backed up, and can't be chosen for syncing or Mirror either. It also saves everything on each Entry of their AniList anime list, including private Entries and notes once AniList is authorised; otherwise only what is public, and the Backup is marked incomplete. Backups are kept when the server is removed from the app or AniList is unlinked. Backups don't protect against losing the app's own database, so back that up too.
 
-Everything is backed up each day after midnight, before that day's Scheduled Sync, unless a User switches it off on the Backups page. What failed, or was missed while the app wasn't running, is tried again on startup and then every hour. Daily Backups, and those made before a Restore, are deleted after 30 days, except the newest and the newest complete one of each server and AniList account. Backups made by hand or uploaded are kept until their User deletes them.
+Everything is backed up each day after midnight, before that day's Scheduled Mirror and Scheduled Sync, unless a User switches it off on the Backups page. What failed, or was missed while the app wasn't running, is tried again on startup and then every hour. Daily Backups, and those made before a Restore or a Mirror, are deleted after 30 days, except the newest and the newest complete one of each server and AniList account. Backups made by hand or uploaded are kept until their User deletes them.
 
 A Backup can be downloaded as a file and uploaded again later, including to a fresh install. Files aren't encrypted. They hold no passwords or tokens, but do hold everything in the Backup, such as the server's address and file paths, or private AniList notes. An upload can be up to 16 MiB, and 64 MiB once decompressed, which is enough for over 100,000 Episodes. A reverse proxy in front of the app needs to allow bodies of that size (`client_max_body_size` in nginx, which is 1 MB by default).
 

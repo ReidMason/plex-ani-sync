@@ -27,16 +27,27 @@ type Library struct {
 // Copy is one item on the server holding an Episode. One item can hold several Episodes.
 type Copy struct {
 	ItemID string
-	// Files are only given by servers that list a file holding several Episodes as an item for each.
+	// Files has the path of every version the item has. Shows only gives them when they cost nothing extra to read.
 	Files       []string
 	ExternalIDs ExternalIDs
 	Watched     bool
 	// LastWatchedAt is only set when Watched.
 	LastWatchedAt *time.Time
-	// Mirrored means its play came from a Mirror or a Restore, and LastWatchedAt was corrected.
-	Mirrored bool
+	// AddedAt is when the server says it was added, or nil when it doesn't. ShowsWithFiles always asks for it.
+	AddedAt *time.Time
+	// Mirrored means its play came from a Mirror or a Restore, and LastWatchedAt was corrected from FalseWatchedAt.
+	Mirrored       bool
+	FalseWatchedAt *time.Time
 	// Details are only given by DetailedShows.
 	Details *CopyDetails
+}
+
+// ShownWatchedAt is the date the server gave, even of a False Play.
+func (c Copy) ShownWatchedAt() *time.Time {
+	if c.Mirrored {
+		return c.FalseWatchedAt
+	}
+	return c.LastWatchedAt
 }
 
 // CopyDetails is what else a server keeps about an item, as it gave it.
@@ -80,9 +91,13 @@ type ExternalIDs struct {
 }
 
 type Show struct {
+	// ID is the server's own, and is only set by ListShows and ShowWithFiles.
+	ID          string
 	Title       string
 	ExternalIDs ExternalIDs
 	Seasons     []Season
+	// LibraryKey is only set for a Mirror.
+	LibraryKey string
 }
 
 // Source reads libraries and watch history from one kind of media server.
@@ -91,8 +106,14 @@ type Source interface {
 	Libraries(ctx context.Context, c Connection) ([]Library, error)
 	// Shows includes specials.
 	Shows(ctx context.Context, c Connection, libraryKey string) ([]Show, error)
+	// ShowsWithFiles is Shows with the Files and AddedAt of every Copy.
+	ShowsWithFiles(ctx context.Context, c Connection, libraryKey string) ([]Show, error)
 	// DetailedShows is Shows with the Details of every Copy, and fails if the Library keeps changing while it is read.
 	DetailedShows(ctx context.Context, c Connection, libraryKey string) ([]Show, error)
+	// ListShows is Shows without their Seasons.
+	ListShows(ctx context.Context, c Connection, libraryKey string) ([]Show, error)
+	// ShowWithFiles reads what ShowsWithFiles has for one Show that ListShows gave, and fails if the Show is gone or changes while it is read.
+	ShowWithFiles(ctx context.Context, c Connection, listed Show) ([]Show, error)
 }
 
 // Later returns the later of two dates, either of which can be unknown.

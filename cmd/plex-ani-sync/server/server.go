@@ -24,6 +24,7 @@ import (
 	"github.com/ReidMason/plex-ani-sync/internal/secretbox"
 	"github.com/ReidMason/plex-ani-sync/internal/syncing"
 	"github.com/ReidMason/plex-ani-sync/internal/trackers"
+	"github.com/ReidMason/plex-ani-sync/internal/webhooks"
 )
 
 // Clock is the app's source of time: the current instant and periodic ticks.
@@ -45,6 +46,8 @@ type Config struct {
 	Clock                  Clock
 	UsernameTTL            time.Duration
 	DailyBackupLimit       time.Duration
+	// OnWebhookMessage gets each message that is passed on, for tests.
+	OnWebhookMessage func(context.Context, webhooks.Message)
 }
 
 // ExternalURLs locate the external services the app calls; all are required.
@@ -139,6 +142,7 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 		Box:         box,
 		Store:       db,
 		Logger:      cfg.Logger,
+		Now:         cfg.Clock.Now,
 	})
 	trackerOptions := trackers.Options{Client: aniListClient, Box: box, Store: db, Logger: cfg.Logger, Now: cfg.Clock.Now}
 	if cfg.Env.AniListAuthorisationAvailable() {
@@ -168,18 +172,33 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	webhookService := webhooks.New(webhooks.Options{
+		Store:        db,
+		Box:          box,
+		MediaSources: mediaSourceService,
+		Readers:      httpadapter.WebhookReaders(),
+		BaseURL:      cfg.Env.PublicURL(httpadapter.WebhookPath),
+		Now:          cfg.Clock.Now,
+		Logger:       cfg.Logger,
+	})
+	webhookService.Subscribe(syncService.MirrorMessage)
+	if cfg.OnWebhookMessage != nil {
+		webhookService.Subscribe(cfg.OnWebhookMessage)
+	}
 	handler := httpadapter.NewHandler(httpadapter.Deps{
 		Auth:         auth.New(provider, db, cfg.Clock.Now, cfg.Logger),
 		Plex:         plexService,
 		MediaSources: mediaSourceService,
 		Trackers:     trackerService,
 		Sync:         syncService,
+		Webhooks:     webhookService,
 		Database:     db,
 		Assets:       cfg.Assets,
 		Logger:       cfg.Logger,
 	})
 	opened = true
 	return handler, func() {
+		webhookService.Close()
 		syncService.Close()
 		db.Close()
 	}, nil

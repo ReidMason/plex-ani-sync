@@ -1,4 +1,4 @@
-// Package mirror works out which Episodes to mark as played so that every Media Source in a pool agrees on what is Watched.
+// Package mirror works out which Episodes to mark as played or unwatched so that every Media Source in a pool agrees on what is Watched.
 package mirror
 
 import (
@@ -19,7 +19,21 @@ type MediaSource struct {
 // Source is a Media Source in the pool with the Shows read from its mirrored Libraries.
 type Source struct {
 	MediaSource MediaSource
-	Shows       []Show
+	// ServerIdentity names the server and account, as in a FalsePlay.
+	ServerIdentity string
+	Shows          []Show
+	// ListsFilesWhole means a file holding several Episodes is one item there, so marking an item never marks another with its file.
+	ListsFilesWhole bool
+	// ReadAt is when reading the pool began, by the app's clock.
+	ReadAt time.Time
+	// Remembered is what earlier runs saw on this server, by item ID. It is nil when whose watched state was read isn't known.
+	Remembered map[string]Remembered
+	// Unwatched has the items a Mirror marked as unwatched since they were read, by ID.
+	Unwatched map[string]bool
+	// Unavailable means its items couldn't be read, so Shows only has what WaitingOn gave, and nothing is proposed for it.
+	Unavailable bool
+	// CanCopyFrom means Episodes Watched there count, and CanCopyTo that it can be changed.
+	CanCopyFrom, CanCopyTo bool
 }
 
 // Show has no TVDBID when none could be found, and then NoTVDBIDReason says why.
@@ -33,6 +47,12 @@ type Show struct {
 type Plan struct {
 	Shows   []ShowChanges `json:"shows"`
 	Skipped []Skipped     `json:"skipped"`
+	// Unwatches has each item the User unwatched, where they did so.
+	Unwatches []Unwatch `json:"-"`
+	// Outstanding has each item that still shows a play the User unwatched elsewhere.
+	Outstanding []OutstandingItem `json:"-"`
+	// Report isn't kept with the Plan.
+	Report Report `json:"-"`
 }
 
 type ShowChanges struct {
@@ -62,27 +82,36 @@ func (r EpisodeRef) Count() int {
 	return *r.LastNumber - *r.Number + 1
 }
 
-// EpisodeChange is one or more copies to mark as played. No item is in two changes.
+// MarkAs is what a change marks an Episode as. It is empty in a Plan kept from before there were unwatches, which only has plays.
+type MarkAs string
+
+const (
+	MarkAsWatched   MarkAs = "watched"
+	MarkAsUnwatched MarkAs = "unwatched"
+)
+
+// EpisodeChange is one or more copies to mark. No item is in two changes.
 type EpisodeChange struct {
 	EpisodeRef
+	MarkAs MarkAs `json:"markAs"`
 	// ItemIDs are the server's own IDs.
 	ItemIDs []string `json:"itemIds"`
 	// Details are by item ID.
-	Details map[string]ItemDetails `json:"details"`
-	// SharedFile is the same for changes on one server that share a file, which can only be approved together. It is 0 for any other.
+	Details map[string]ItemDetails `json:"-"`
+	// SharedFile is the same for changes on one server that share a file, which are marked together. It is 0 for any other.
 	SharedFile int `json:"sharedFile,omitempty"`
-	// Failure is why it was approved but not marked.
-	Failure string `json:"failure,omitempty"`
 }
 
-// ItemDetails is what marking an item needs, so that applying a Plan doesn't read the servers' Libraries again.
+// ItemDetails is what marking an item needs.
 type ItemDetails struct {
 	// ExternalIDs are those of the first Episode it holds.
-	ExternalIDs media.ExternalIDs `json:"externalIds"`
+	ExternalIDs media.ExternalIDs
 	// SharesFileWith has the server's other items that marking this one might also mark.
-	SharesFileWith []string `json:"sharesFileWith,omitempty"`
+	SharesFileWith []string
 	// LastPlayedAt is when its Episodes were really last played, or nil when no server knows.
-	LastPlayedAt *time.Time `json:"lastPlayedAt,omitempty"`
+	LastPlayedAt *time.Time
+	// ShownPlayedAt is the date its server gave for it, even of a False Play.
+	ShownPlayedAt *time.Time
 }
 
 // Skipped has no Episodes when the whole Show was skipped.
@@ -93,16 +122,20 @@ type Skipped struct {
 	Episodes    []EpisodeRef `json:"episodes"`
 }
 
-// NewPlan proposes each Episode Watched on any Source for the others that have it unplayed.
-func NewPlan(pool []Source) Plan {
+// NewPlan proposes each Episode Watched on any Source that can be copied from for the others that have it unplayed and can be copied to. One the User unwatched is
+// proposed as unwatched instead, unless a Restore has put its play back since.
+func NewPlan(pool []Source, restored ...RestoredPlay) Plan {
 	plan := Plan{Shows: []ShowChanges{}, Skipped: []Skipped{}}
 	shows := map[int64]*pooledShow{}
 	var inOrder []*pooledShow
 	for i, source := range pool {
 		for _, s := range source.Shows {
 			if s.TVDBID <= 0 {
-				if s.hasWatched() {
+				plan.Unwatches = append(plan.Unwatches, unwatchesWithoutTVDBID(pool, i, s)...)
+				plan.Outstanding = append(plan.Outstanding, outstandingWithoutTVDBID(source, s.without(source.Unwatched))...)
+				if hasOtherToChange(pool, i) && s.hasWatched() {
 					plan.Skipped = append(plan.Skipped, Skipped{Title: s.Title, MediaSource: source.MediaSource, Reason: s.NoTVDBIDReason, Episodes: []EpisodeRef{}})
+					plan.Report.SkippedShows = append(plan.Report.SkippedShows, SkippedShow{Title: s.Title, MediaSourceID: source.MediaSource.ID, Reason: s.NoTVDBIDReason})
 				}
 				continue
 			}
@@ -110,15 +143,19 @@ func NewPlan(pool []Source) Plan {
 				shows[s.TVDBID] = newPooledShow(s.TVDBID)
 				inOrder = append(inOrder, shows[s.TVDBID])
 			}
-			shows[s.TVDBID].add(i, s)
+			shows[s.TVDBID].add(i, s.without(source.Unwatched))
 		}
 	}
 	for _, s := range inOrder {
+		s.restored = restored
 		changes, skipped := s.compare(pool)
 		if len(changes) > 0 {
 			plan.Shows = append(plan.Shows, ShowChanges{TVDBID: s.tvdbID, Title: s.title, MediaSources: changes})
 		}
 		plan.Skipped = append(plan.Skipped, skipped...)
+		plan.Unwatches = append(plan.Unwatches, s.unwatches...)
+		plan.Outstanding = append(plan.Outstanding, s.outstandingItems(pool)...)
+		plan.Report.add(s.report)
 	}
 	slices.SortFunc(plan.Shows, func(a, b ShowChanges) int {
 		return cmp.Or(compareTitles(a.Title, b.Title), cmp.Compare(a.TVDBID, b.TVDBID))
@@ -127,8 +164,15 @@ func NewPlan(pool []Source) Plan {
 	return plan
 }
 
+// hasOtherToChange says whether what is Watched on a Source could change another.
+func hasOtherToChange(pool []Source, source int) bool {
+	return pool[source].CanCopyFrom && (slices.ContainsFunc(pool[:source], Source.canCopyTo) || slices.ContainsFunc(pool[source+1:], Source.canCopyTo))
+}
+
+func (s Source) canCopyTo() bool { return s.CanCopyTo }
+
 func (p *pooledShow) describe(i *item) ItemDetails {
-	out := ItemDetails{ExternalIDs: i.holds[0].ids}
+	out := ItemDetails{ExternalIDs: i.holds[0].ids, ShownPlayedAt: i.shownPlayedAt}
 	for _, other := range p.sharingFile[i] {
 		if other != i {
 			out.SharesFileWith = append(out.SharesFileWith, other.id)
@@ -153,10 +197,17 @@ type item struct {
 	source int
 	id     string
 	files  []string
-	played bool
+	// addedAt is nil when the server gave none.
+	addedAt *time.Time
+	played  bool
+	// shownPlayedAt is the date the server gave, even of a False Play.
+	shownPlayedAt *time.Time
 	// mirrored means a Mirror or a Restore played it.
 	mirrored bool
-	holds    []*heldEpisode
+	// playNoticedAt is when a run first read its play, and isPlayNew means that is this one. It is nil for a play that isn't known to have been made since.
+	playNoticedAt *time.Time
+	isPlayNew     bool
+	holds         []*heldEpisode
 }
 
 func (i *item) ref() EpisodeRef {
@@ -203,8 +254,13 @@ type pooledShow struct {
 	byKey    map[itemKey]*item
 	matcher  matcher
 	proposed map[*item]bool
+	// inferred are Watched only because they are the same as others that are.
+	inferred []*heldEpisode
+	report   Report
 	// sharingFile has the items linked by the files they are in, including the item itself.
 	sharingFile map[*item][]*item
+	restored    []RestoredPlay
+	unwatching
 }
 
 func newPooledShow(tvdbID int64) *pooledShow {
@@ -217,7 +273,7 @@ func (p *pooledShow) add(source int, s Show) {
 		for _, e := range season.Episodes {
 			for _, held := range e.Copies {
 				p.itemOf(source, held).hold(heldEpisode{
-					source: source, at: position{season.Number, e.Number}, unnumbered: e.Unnumbered, title: e.Title, ids: held.ExternalIDs, watched: held.Watched, lastPlayedAt: held.LastWatchedAt,
+					source: source, at: position{season.Number, e.Number}, unnumbered: e.Unnumbered, title: e.Title, ids: held.ExternalIDs, files: filesAt(held.Files), watched: held.Watched, lastPlayedAt: held.LastWatchedAt,
 				})
 			}
 		}
@@ -227,7 +283,7 @@ func (p *pooledShow) add(source int, s Show) {
 func (p *pooledShow) itemOf(source int, held media.Copy) *item {
 	key := itemKey{source, held.ItemID}
 	if p.byKey[key] == nil {
-		p.byKey[key] = &item{source: source, id: held.ItemID, files: held.Files, played: held.Watched, mirrored: held.Mirrored}
+		p.byKey[key] = &item{source: source, id: held.ItemID, files: held.Files, addedAt: held.AddedAt, played: held.Watched, shownPlayedAt: held.ShownWatchedAt(), mirrored: held.Mirrored}
 		p.items = append(p.items, p.byKey[key])
 	}
 	return p.byKey[key]
@@ -250,8 +306,16 @@ func (p *pooledShow) episodes() []*heldEpisode {
 
 func (p *pooledShow) compare(pool []Source) ([]SourceChanges, []Skipped) {
 	p.matcher = newMatcher(p.episodes(), len(pool))
-	p.sharingFile = groupByFile(p.items)
-	outdated := slices.DeleteFunc(slices.Clone(p.items), p.isUpToDate)
+	p.reportNumbering(pool)
+	played := p.leaveOutPlaysOn(pool)
+	p.sharingFile = groupByFile(p.items, pool)
+	p.startUnwatching(pool)
+	p.leaveOutOutstanding(pool)
+	played = append(played, p.stopCounting()...)
+	p.settleUnwatches(pool)
+	played = append(played, p.stopCounting()...)
+	p.proposeOutstanding(pool)
+	outdated := slices.DeleteFunc(slices.Clone(p.items), func(i *item) bool { return pool[i.source].Unavailable || p.held[i] || p.isUpToDate(i) })
 	// An Episode about to be marked can link servers that share no provider with each other.
 	for {
 		var found []*item
@@ -260,36 +324,59 @@ func (p *pooledShow) compare(pool []Source) ([]SourceChanges, []Skipped) {
 				found = append(found, i)
 			}
 		}
-		if len(found) == 0 {
+		var same []*heldEpisode
+		for _, e := range played {
+			if !e.watched && !p.held[p.holding[e]] && p.matcher.judge(e).isWatched {
+				same = append(same, e)
+			}
+		}
+		if len(found) == 0 && len(same) == 0 {
 			break
 		}
 		for _, i := range found {
 			p.proposed[i] = true
-			for _, e := range i.holds {
-				e.watched = true
-			}
+			same = append(same, i.holds...)
 		}
+		for _, e := range same {
+			e.watched = true
+		}
+		p.inferred = append(p.inferred, same...)
 	}
 	p.spreadDates()
 	var changes []SourceChanges
 	var skipped []Skipped
 	for source := range pool {
+		if !pool[source].CanCopyTo {
+			continue
+		}
 		var here []EpisodeChange
 		var skippedHere []Skipped
 		for _, i := range outdated {
+			if i.source != source {
+				continue
+			}
+			p.reportWholeFile(pool, i)
 			switch {
-			case i.source != source:
 			case p.proposed[i]:
-				here = p.withChange(here, i)
+				before := len(here)
+				if here = p.withChange(here, i); len(here) > before {
+					p.reportMatched(pool, i)
+					p.reportNothingRemembered(pool, i)
+				}
 			default:
 				if reason := p.judge(i).doubt; reason != "" {
-					skippedHere = withSkipped(skippedHere, i.ref(), reason)
+					var isNew bool
+					if skippedHere, isNew = withSkipped(skippedHere, i.ref(), reason); isNew {
+						p.reportSkipped(pool, i, reason)
+					}
 				}
 			}
 		}
+		skippedHere = p.withSkippedUnwatches(pool, source, skippedHere)
+		p.numberSharedFiles(source, here)
+		here = append(here, p.unwatchesOn(source)...)
 		if len(here) > 0 {
 			slices.SortStableFunc(here, func(a, b EpisodeChange) int { return a.Compare(b.EpisodeRef) })
-			p.numberSharedFiles(source, here)
 			changes = append(changes, SourceChanges{MediaSource: pool[source].MediaSource, Episodes: here})
 		}
 		for _, s := range skippedHere {
@@ -301,15 +388,28 @@ func (p *pooledShow) compare(pool []Source) ([]SourceChanges, []Skipped) {
 	return changes, skipped
 }
 
-// spreadDates repeats because servers can be linked only through another one that is proposed too.
+// leaveOutPlaysOn returns what was played on servers that can't be copied from. It no longer counts as Watched, but can still link the others.
+func (p *pooledShow) leaveOutPlaysOn(pool []Source) []*heldEpisode {
+	var out []*heldEpisode
+	for _, e := range p.episodes() {
+		if pool[e.source].CanCopyFrom {
+			continue
+		}
+		if e.played {
+			out = append(out, e)
+		}
+		e.watched, e.counts, e.lastPlayedAt = false, false, nil
+	}
+	return out
+}
+
+// spreadDates repeats because servers can be linked only through another one that is inferred too.
 func (p *pooledShow) spreadDates() {
 	for changed := true; changed; {
 		changed = false
-		for i := range p.proposed {
-			for _, e := range i.holds {
-				if latest := p.matcher.lastPlayedAt(e); latest != e.lastPlayedAt {
-					e.lastPlayedAt, changed = latest, true
-				}
+		for _, e := range p.inferred {
+			if latest := p.matcher.lastPlayedAt(e); latest != e.lastPlayedAt {
+				e.lastPlayedAt, changed = latest, true
 			}
 		}
 	}
@@ -324,6 +424,12 @@ func (p *pooledShow) judge(i *item) verdict {
 	out := verdict{isWatched: true}
 	for _, other := range p.sharingFile[i] {
 		isShared := other != i
+		if isShared && p.held[other] {
+			if out.isWatched {
+				out = verdict{doubt: reasonSharedFileUnwatched}
+			}
+			continue
+		}
 		if isShared && p.isUpToDate(other) {
 			// Marked by a Mirror while this one stayed unplayed, so the server marks them apart.
 			if !other.mirrored && out.isWatched {
@@ -349,7 +455,7 @@ func (p *pooledShow) judge(i *item) verdict {
 	return out
 }
 
-func groupByFile(items []*item) map[*item][]*item {
+func groupByFile(items []*item, pool []Source) map[*item][]*item {
 	type fileOnServer struct {
 		source int
 		path   string
@@ -358,6 +464,9 @@ func groupByFile(items []*item) map[*item][]*item {
 	firstIn := map[fileOnServer]*item{}
 	for _, i := range items {
 		groups[i] = []*item{i}
+		if pool[i.source].ListsFilesWhole {
+			continue
+		}
 		for _, path := range i.files {
 			file := fileOnServer{i.source, path}
 			if firstIn[file] == nil {
@@ -418,16 +527,17 @@ func (p *pooledShow) withChange(changes []EpisodeChange, i *item) []EpisodeChang
 			return changes
 		}
 	}
-	return append(changes, EpisodeChange{EpisodeRef: ref, ItemIDs: []string{i.id}, Details: map[string]ItemDetails{i.id: p.describe(i)}})
+	return append(changes, EpisodeChange{EpisodeRef: ref, MarkAs: MarkAsWatched, ItemIDs: []string{i.id}, Details: map[string]ItemDetails{i.id: p.describe(i)}})
 }
 
-func withSkipped(skipped []Skipped, ref EpisodeRef, reason string) []Skipped {
+func withSkipped(skipped []Skipped, ref EpisodeRef, reason string) (out []Skipped, isNew bool) {
 	at := slices.IndexFunc(skipped, func(s Skipped) bool { return s.Reason == reason })
 	if at < 0 {
-		return append(skipped, Skipped{Reason: reason, Episodes: []EpisodeRef{ref}})
+		return append(skipped, Skipped{Reason: reason, Episodes: []EpisodeRef{ref}}), true
 	}
-	if !slices.ContainsFunc(skipped[at].Episodes, func(e EpisodeRef) bool { return e.Compare(ref) == 0 && e.Title == ref.Title }) {
-		skipped[at].Episodes = append(skipped[at].Episodes, ref)
+	if slices.ContainsFunc(skipped[at].Episodes, func(e EpisodeRef) bool { return e.Compare(ref) == 0 && e.Title == ref.Title }) {
+		return skipped, false
 	}
-	return skipped
+	skipped[at].Episodes = append(skipped[at].Episodes, ref)
+	return skipped, true
 }

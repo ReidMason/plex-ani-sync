@@ -103,13 +103,14 @@ func (c Config) AniListAuthorisationAvailable() bool {
 }
 
 func (c Config) RedirectURI() string {
-	return c.publicURL("/auth/callback")
+	return c.PublicURL("/auth/callback")
 }
 
 func (c Config) AniListRedirectURI() string {
-	return c.publicURL("/auth/anilist/callback")
+	return c.PublicURL("/auth/anilist/callback")
 }
 
-func (c Config) publicURL(path string) string {
+// PublicURL is where a path of this app is reached from outside.
+func (c Config) PublicURL(path string) string {
 	return strings.TrimRight(c.PublicBaseURL, "/") + path
 }

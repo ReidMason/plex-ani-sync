@@ -5,8 +5,9 @@ import { type ListedMediaSource, type Me, plexInUse, removeMediaSource } from "@
 import { JellyfinSignInAgain } from "@/components/JellyfinSignInAgain";
 import { LibraryPicker } from "@/components/LibraryPicker";
 import { MediaSourceHeading, kindNames } from "@/components/MediaSourceKind";
-import { MirrorSwitch } from "@/components/MirrorSwitch";
+import { MirrorChoice } from "@/components/MirrorChoice";
 import { ReSignInBanner } from "@/components/ReSignInBanner";
+import { WebhookSetup } from "@/components/WebhookSetup";
 import { refreshAll } from "@/refresh";
 import { Alert, Badge, Button, Card, CardContent, ConfirmDialog, DialogTrigger, EmptyState, PageHeader } from "@reidmason/ui";
 
@@ -39,7 +40,7 @@ export function MediaSources({ me, sources }: { me: Me; sources: ListedMediaSour
           action={<AddServerLink />}
         />
       ) : (
-        <ul className="grid gap-4 lg:auto-rows-fr lg:grid-cols-2">
+        <ul className="grid gap-4 lg:grid-cols-2">
           {sources.map((s) => (
             <ServerCard
               key={s.id}
@@ -66,7 +67,8 @@ function ServerCard({ source, removing, onRemove }: { source: ListedMediaSource;
           ) : (
             <LibraryPicker mediaSourceId={source.id} />
           )}
-          <MirrorSwitch source={source} />
+          <MirrorChoice source={source} />
+          <WebhookSetup source={source} />
           <div className="mt-auto flex items-center justify-between gap-3 border-t pt-4">
             {source.needsSignIn ? (
               <Badge variant="warning">Needs sign-in</Badge>

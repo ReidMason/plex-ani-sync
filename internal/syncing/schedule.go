@@ -153,6 +153,28 @@ func (sc *schedule) runDailyWork(ctx context.Context) {
 }
 
 func (sc *schedule) runDailyWorkOf(ctx context.Context, userID int64) {
+	sc.runDueWorkOf(ctx, userID)
+	if ctx.Err() == nil {
+		sc.setMissedStartingPoint(ctx, userID)
+	}
+}
+
+func (sc *schedule) runDueWorkOf(ctx context.Context, userID int64) {
+	scheduled, err := sc.scheduledMirror(ctx, userID)
+	if err != nil {
+		sc.logScheduledMirrorError(ctx, userID, err)
+		return
+	}
+	webhook, err := sc.sync.webhookMirror(ctx, userID)
+	if err != nil {
+		sc.logScheduledMirrorError(ctx, userID, err)
+		return
+	}
+	// Messages that waited for the Backup would otherwise be mirrored before the Sync, which then waits an hour.
+	if scheduled.Enabled || webhook.Enabled {
+		sc.runInOneTurn(ctx, userID)
+		return
+	}
 	limit := dailyBackupLimitWithoutSync
 	if _, due := sc.dueSync(ctx, userID); due {
 		limit = sc.backupLimit
@@ -162,7 +184,9 @@ func (sc *schedule) runDailyWorkOf(ctx context.Context, userID int64) {
 	}
 	// Read again, as the User may have changed it during the Backup.
 	if row, due := sc.dueSync(ctx, userID); due {
-		sc.runScheduled(ctx, userID, row.Username, syncMode(row.Mode))
+		sc.runScheduled(ctx, userID, row.Username, syncMode(row.Mode), func(fn func() (SyncPlan, error)) (SyncPlan, bool, error) {
+			return sc.coordinator.tryCompute(userID, fn)
+		})
 	}
 }
 
@@ -174,15 +198,20 @@ func (sc *schedule) dueSync(ctx context.Context, userID int64) (row store.Enable
 		}
 		return row, false
 	}
-	enabledBefore := row.EnabledAt != nil && row.EnabledAt.Before(sc.midnight(0))
-	return row, enabledBefore && !sc.isToday(row.LastSucceededAt)
+	return row, sc.isDue(row.EnabledAt, row.LastSucceededAt)
 }
 
-func (sc *schedule) runScheduled(ctx context.Context, userID int64, username string, mode syncMode) {
+func (sc *schedule) isDue(enabledAt, lastSucceededAt *time.Time) bool {
+	return enabledAt != nil && enabledAt.Before(sc.midnight(0)) && !sc.isToday(lastSucceededAt)
+}
+
+type computeSync func(fn func() (SyncPlan, error)) (plan SyncPlan, ok bool, err error)
+
+func (sc *schedule) runScheduled(ctx context.Context, userID int64, username string, mode syncMode, compute computeSync) {
 	startedAt := sc.now()
 	var applied appliedRun
 	log := sc.logger.With("user_id", userID, "mode", mode)
-	plan, ok, err := sc.coordinator.tryCompute(userID, func() (SyncPlan, error) {
+	plan, ok, err := compute(func() (SyncPlan, error) {
 		log.Info("scheduled sync started")
 		run := sc.activity.begin(userID, triggerScheduled, mode)
 		plan, err := sc.sync.computeSyncPlan(ctx, run, userID, username, triggerScheduled, mode)

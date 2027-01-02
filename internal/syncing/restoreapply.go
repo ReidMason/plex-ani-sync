@@ -15,6 +15,8 @@ import (
 )
 
 var (
+	// ErrChangesNotInPlan means a chosen change isn't in the stored plan, such as when a newer one replaced it.
+	ErrChangesNotInPlan = errors.New("chosen changes are not in the stored plan")
 	// ErrRestoreAccountChanged means the server isn't certainly read with the account the plan was made for.
 	ErrRestoreAccountChanged = errors.New("the account the restore plan was made for could not be confirmed")
 )
@@ -40,9 +42,7 @@ type RestoreApplied struct {
 type approvedEpisode struct {
 	show   restore.ShowChanges
 	change *restore.EpisodeChange
-	write  *approvedCopy
-	// shownPlayedAt is the date the server gave when it was backed up.
-	shownPlayedAt *time.Time
+	write  *copyToMark
 }
 
 // ApplyRestorePlan backs the Media Source up, then marks the approved additions as played and the approved removals as unplayed, unless they already are.
@@ -118,7 +118,7 @@ func findApprovedEpisodes(shows []restore.ShowChanges, itemIDs []string) ([]*app
 			return nil, ErrChangesNotInPlan
 		}
 		if a.write == nil {
-			a.write = &approvedCopy{itemID: id}
+			a.write = &copyToMark{itemID: id}
 			out = append(out, a)
 		}
 	}
@@ -178,7 +178,7 @@ func (sy *syncer) recheck(ctx context.Context, target restoreTarget, stillMatche
 		default:
 			a.write.showTitle, a.write.EpisodeRef = now.ShowTitle, now.EpisodeRef
 			a.write.ItemDetails = mirror.ItemDetails{ExternalIDs: now.ExternalIDs, LastPlayedAt: a.change.LastPlayedAt}
-			a.shownPlayedAt = now.ShownPlayedAt
+			a.write.backedUpPlayedAt = now.ShownPlayedAt
 			writable, shows = append(writable, a), append(shows, newShow(target.source, media.Show{ExternalIDs: now.ShowExternalIDs}))
 		}
 	}
@@ -193,11 +193,22 @@ func (sy *syncer) recheck(ctx context.Context, target restoreTarget, stillMatche
 
 func (sy *syncer) writeRestore(ctx context.Context, userID int64, target restoreTarget, toWatch, toUnwatch []*approvedEpisode) {
 	defer sy.dropCachedShows(context.WithoutCancel(ctx), selection{source: target.source, sameAs: target.sameKind}, target.opened.SignInID())
-	writes := sy.newServerWrites(userID, target.source, target.current.Origin.Identity, target.opened, store.WrittenByRestore)
+	writes := sy.newServerWrites(userID, target.source, target.current.Origin.Identity, target.opened, store.WrittenByRestore, triggerManual)
 	if len(toWatch) > 0 {
 		writes.writeAll(ctx, writesOf(toWatch))
 	}
-	writes.unwatchAll(ctx, target.opened, toUnwatch)
+	if len(toUnwatch) > 0 {
+		writes.unwatchAll(ctx, target.opened, eachAlone(writesOf(toUnwatch)))
+		sy.log(ctx).Info("episodes marked as unwatched on media source", "user_id", userID, "media_source_id", target.source.ID, "approved", len(toUnwatch), "written", countWritten(writesOf(toUnwatch)))
+	}
+}
+
+func eachAlone(copies []*copyToMark) [][]*copyToMark {
+	out := make([][]*copyToMark, len(copies))
+	for i, c := range copies {
+		out[i] = []*copyToMark{c}
+	}
+	return out
 }
 
 // settle counts the outcomes, and leaves only what failed or wasn't approved in the plan.
@@ -206,7 +217,7 @@ func (r *RestoreApplied) settle(plan *mediaSourceRestoreJSON, approved []*approv
 	for _, a := range approved {
 		a.change.Failure = a.write.failure
 		switch a.write.outcome {
-		case copyKept:
+		case copyKept, copyPlayedSince:
 			r.Failed += a.change.Count()
 			continue
 		case copyWritten:

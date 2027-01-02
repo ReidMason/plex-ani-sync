@@ -18,6 +18,7 @@ import (
 	"github.com/ReidMason/plex-ani-sync/internal/store"
 	"github.com/ReidMason/plex-ani-sync/internal/syncing"
 	"github.com/ReidMason/plex-ani-sync/internal/trackers"
+	"github.com/ReidMason/plex-ani-sync/internal/webhooks"
 )
 
 // Pinger reports whether the database is reachable.
@@ -31,6 +32,7 @@ type Deps struct {
 	MediaSources *mediasource.Service
 	Trackers     *trackers.Service
 	Sync         *syncing.Service
+	Webhooks     *webhooks.Service
 	Database     Pinger
 	Assets       fs.FS
 	Logger       *slog.Logger
@@ -66,7 +68,9 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("GET /api/media-sources/{id}/libraries", h.authenticated(h.listLibraries))
 	mux.HandleFunc("PUT /api/media-sources/{id}/anime-libraries", h.authenticated(h.selectAnimeLibraries))
 	mux.HandleFunc("PUT /api/media-sources/{id}/mirror-libraries", h.authenticated(h.selectMirrorLibraries))
-	mux.HandleFunc("PUT /api/media-sources/{id}/mirror", h.authenticated(h.setIncludedInMirror))
+	mux.HandleFunc("PUT /api/media-sources/{id}/mirror", h.authenticated(h.setMirrorDirection))
+	mux.HandleFunc("GET /api/media-sources/{id}/webhook", h.authenticated(withSourceID(h.webhookAddress)))
+	mux.HandleFunc("POST /api/media-sources/{id}/webhook", h.authenticated(withSourceID(h.replaceWebhookAddress)))
 	mux.HandleFunc("DELETE /api/media-sources/{id}", h.authenticated(h.removeMediaSource))
 	mux.HandleFunc("GET /api/plex/servers", h.authenticated(h.listDiscoveredServers))
 
@@ -89,8 +93,14 @@ func NewHandler(d Deps) http.Handler {
 
 	mux.HandleFunc("GET /api/mirror/plan", h.authenticated(h.storedMirrorPlan))
 	mux.HandleFunc("POST /api/mirror/plan", h.authenticated(h.makeMirrorPlan))
-	mux.HandleFunc("POST /api/mirror/plan/apply", h.authenticated(h.applyMirrorPlan))
-	mux.HandleFunc("GET /api/mirror/run", h.authenticated(h.mirrorRun))
+	mux.HandleFunc("GET /api/mirror/run", h.authenticated(h.activeMirror))
+	mux.HandleFunc("POST /api/mirror/run", h.authenticated(h.mirrorNow))
+	mux.HandleFunc("GET /api/mirror/last-run", h.authenticated(h.lastMirrorRun))
+	mux.HandleFunc("GET /api/mirror/schedule", h.authenticated(h.scheduledMirror))
+	mux.HandleFunc("PUT /api/mirror/schedule", h.authenticated(h.setScheduledMirror))
+	mux.HandleFunc("GET /api/mirror/webhooks", h.authenticated(h.webhookMirror))
+	mux.HandleFunc("PUT /api/mirror/webhooks", h.authenticated(h.setWebhookMirror))
+	mux.HandleFunc("GET /api/mirror/webhooks/last-failure", h.authenticated(h.lastWebhookFailure))
 	mux.HandleFunc("GET /api/mirror/records", h.authenticated(h.listMirrorRecords))
 
 	mux.HandleFunc("GET /api/backups", h.authenticated(h.listBackups))
@@ -106,6 +116,8 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("POST /api/restore/plan", h.authenticated(h.makeRestorePlan))
 	mux.HandleFunc("POST /api/restore/plan/apply", h.authenticated(h.applyRestorePlan))
 	mux.HandleFunc("GET /api/restore/run", h.authenticated(h.restoreRun))
+
+	mux.HandleFunc("POST "+WebhookPath+"{secret}", h.receiveWebhook)
 
 	mux.HandleFunc("GET /api/schedule", h.authenticated(h.getSchedule))
 	mux.HandleFunc("PUT /api/schedule", h.authenticated(h.putSchedule))

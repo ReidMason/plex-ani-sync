@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ReidMason/plex-ani-sync/internal/jellyfin"
+	"github.com/ReidMason/plex-ani-sync/internal/logging"
 	"github.com/ReidMason/plex-ani-sync/internal/media"
 	"github.com/ReidMason/plex-ani-sync/internal/secretbox"
 	"github.com/ReidMason/plex-ani-sync/internal/store"
@@ -138,9 +139,9 @@ func (j jellyfinConnector) open(ctx context.Context, _ int64, src store.MediaSou
 	return j.connect(ctx, src)
 }
 
-func (j jellyfinConnector) openToRestore(ctx context.Context, _ int64, src store.MediaSource) (RestorableSource, error) {
+func (j jellyfinConnector) openToUnwatch(ctx context.Context, _ int64, src store.MediaSource) (UnwatchingSource, error) {
 	opened, err := j.connect(ctx, src)
-	return restorableJellyfin{opened}, err
+	return unwatchingJellyfin{opened}, err
 }
 
 func (j jellyfinConnector) connect(ctx context.Context, src store.MediaSource) (openJellyfin, error) {
@@ -250,8 +251,28 @@ func (o openJellyfin) Shows(ctx context.Context, libraryKey string) ([]media.Sho
 	return shows, o.recordAndConvertError(ctx, err)
 }
 
+func (o openJellyfin) ShowsWithFiles(ctx context.Context, libraryKey string) ([]media.Show, error) {
+	shows, err := o.connector.client.ShowsWithFiles(ctx, o.source.URL, o.signIn, libraryKey)
+	return shows, o.recordAndConvertError(ctx, err)
+}
+
 func (o openJellyfin) DetailedShows(ctx context.Context, libraryKey string) ([]media.Show, error) {
 	shows, err := o.connector.client.DetailedShows(ctx, o.source.URL, o.signIn, libraryKey)
+	return shows, o.recordAndConvertError(ctx, err)
+}
+
+func (o openJellyfin) ListShows(ctx context.Context, libraryKey string) ([]media.Show, error) {
+	shows, err := o.connector.client.ListShows(ctx, o.source.URL, o.signIn, libraryKey)
+	return shows, o.recordAndConvertError(ctx, err)
+}
+
+func (o openJellyfin) UnlistedShow(ctx context.Context, showID string) (media.Show, error) {
+	show, err := o.connector.client.UnlistedShow(ctx, o.source.URL, o.signIn, showID)
+	return show, o.recordAndConvertError(ctx, err)
+}
+
+func (o openJellyfin) ShowWithFiles(ctx context.Context, listed media.Show) ([]media.Show, error) {
+	shows, err := o.connector.client.ShowWithFiles(ctx, o.source.URL, o.signIn, listed)
 	return shows, o.recordAndConvertError(ctx, err)
 }
 
@@ -265,9 +286,9 @@ func (o openJellyfin) MarkPlayed(ctx context.Context, itemID string, playedAt *t
 	return shownAt, o.recordAndConvertError(ctx, err)
 }
 
-type restorableJellyfin struct{ openJellyfin }
+type unwatchingJellyfin struct{ openJellyfin }
 
-func (r restorableJellyfin) MarkUnplayed(ctx context.Context, itemID string) error {
+func (r unwatchingJellyfin) MarkUnplayed(ctx context.Context, itemID string) error {
 	err := r.connector.client.MarkUnplayed(ctx, r.source.URL, r.signIn, itemID)
 	return r.recordAndConvertError(ctx, err)
 }
@@ -280,7 +301,7 @@ func (o openJellyfin) recordAndConvertError(ctx context.Context, readErr error) 
 	}
 	// A read of another Library can fail first and cancel this one.
 	if err := o.connector.db.SetJellyfinSignInRejected(context.WithoutCancel(ctx), o.source.ID, o.signIn.DeviceID, rejected); err != nil {
-		o.connector.logger.Warn("jellyfin sign-in status not saved", "media_source_id", o.source.ID, "error", err)
+		logging.From(ctx, o.connector.logger).Warn("jellyfin sign-in status not saved", "media_source_id", o.source.ID, "error", err)
 	}
 	if rejected {
 		return SignInError{readErr}

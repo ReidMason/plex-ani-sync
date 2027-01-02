@@ -227,7 +227,7 @@ func TestABackupOfPlexHoldsTheWatchedStateOfEveryShowLibrary(t *testing.T) {
 		"origin": {"kind": "plex", "address": "`+srv.URL+`", "identity": "plex:machine-1", "accountId": "5001"},
 		"mediaSource": {"libraries": [
 			{"key": "2", "title": "Anime", "shows": [{"title": "Frieren", "externalIds": {"tvdb": "77", "tmdb": "5"}, "items": [
-				{"itemId": "2-episode-0", "season": 0, "number": 1, "title": "Mini Anime", "files": ["/media/2-episode-0.mkv"], "watched": false, "playCount": 0, "resumePositionMs": 0},
+				{"itemId": "2-episode-0", "season": 0, "number": 1, "title": "Mini Anime", "files": ["`+srv.DefaultFile("2-episode-0")+`"], "watched": false, "playCount": 0, "resumePositionMs": 0},
 				{"itemId": "2-episode-1", "season": 1, "number": 1, "title": "The Journey's End", "externalIds": {"tvdb": "1", "imdb": "tt1"}, "files": ["/tv/two-in-one.mkv"],
 					"watched": true, "lastPlayedAt": "2026-01-02T03:04:11Z", "playCount": 2, "resumePositionMs": 300000},
 				{"itemId": "2-episode-2", "season": 1, "number": 2, "title": "Magic", "files": ["/tv/two-in-one.mkv"],
@@ -268,10 +268,10 @@ func TestABackupOfJellyfinHoldsTheWatchedStateOfEveryShowLibrary(t *testing.T) {
 		"origin": {"kind": "jellyfin", "address": "`+srv.URL+`", "identity": "`+identity+`"},
 		"mediaSource": {"libraries": [
 			{"key": "anime-library", "title": "Anime", "shows": [{"title": "Frieren", "externalIds": {"tvdb": "77"}, "items": [
-				{"itemId": "anime-library-episode-0", "season": 0, "number": 1, "title": "Mini Anime", "files": ["/media/anime-library-episode-0.mkv"], "watched": false, "playCount": 0, "resumePositionMs": 0},
-				{"itemId": "anime-library-episode-1", "season": 1, "number": 5, "lastNumber": 6, "title": "Phantoms / Hero", "externalIds": {"tvdb": "5", "tmdb": "50"}, "files": ["/media/anime-library-episode-1.mkv"],
+				{"itemId": "anime-library-episode-0", "season": 0, "number": 1, "title": "Mini Anime", "files": ["`+srv.DefaultPath("anime-library-episode-0")+`"], "watched": false, "playCount": 0, "resumePositionMs": 0},
+				{"itemId": "anime-library-episode-1", "season": 1, "number": 5, "lastNumber": 6, "title": "Phantoms / Hero", "externalIds": {"tvdb": "5", "tmdb": "50"}, "files": ["`+srv.DefaultPath("anime-library-episode-1")+`"],
 					"watched": true, "lastPlayedAt": "2025-12-29T00:00:00Z", "playCount": 2, "resumePositionMs": 0},
-				{"itemId": "anime-library-episode-2", "season": 1, "number": 7, "title": "Magic", "files": ["/media/anime-library-episode-2.mkv"],
+				{"itemId": "anime-library-episode-2", "season": 1, "number": 7, "title": "Magic", "files": ["`+srv.DefaultPath("anime-library-episode-2")+`"],
 					"watched": false, "lastPlayedAt": "2026-01-02T03:04:05.9734743Z", "playCount": 1, "resumePositionMs": 400000}
 			]}]},
 			{"key": "drama", "title": "Drama", "shows": [{"title": "Lost", "items": [
@@ -349,7 +349,7 @@ func TestABackupHoldsTheRealDatesOfFalsePlaysOrNoneWhenNotKnown(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			p, b, jellyfin, plex := droppedToPlex(t, c.playedBy)
-			b.mirrorTo(plex.URL).assertCounts(t, 2, 0, 0)
+			b.mustMirror().assertCounts(t, 2, 0, 0)
 			b.removeServer(jellyfin.URL)
 			p.clock.Advance(time.Hour)
 			playedAgain := p.clock.Now()
@@ -649,10 +649,11 @@ func TestABackupCannotOverlapASyncOrMirrorAndIsReportedToItsUserUntilItEnds(t *t
 	}
 	bobs, mirrors := bob.backupStatus().Run, b.mirrorRunKind()
 	syncStatus := <-b.syncNowInBackground(context.Background())
-	mirrorStatus, _ := b.makeMirrorPlan()
+	planStatus, _ := b.makeMirrorPlan()
+	mirrorStatus, _ := b.mirrorNow()
 	release()
-	if status := <-backedUp; status != http.StatusOK || syncStatus != http.StatusConflict || mirrorStatus != http.StatusConflict {
-		t.Errorf("backup status %d, sync during it %d, mirror during it %d", status, syncStatus, mirrorStatus)
+	if status := <-backedUp; status != http.StatusOK || syncStatus != http.StatusConflict || planStatus != http.StatusConflict || mirrorStatus != http.StatusConflict {
+		t.Errorf("backup status %d, sync during it %d, mirror plan during it %d, mirror during it %d", status, syncStatus, planStatus, mirrorStatus)
 	}
 	if after := b.backupStatus().Run; bobs != nil || mirrors != "" || after != nil {
 		t.Errorf("reported %+v to another user, %q as a mirror and %+v afterwards", bobs, mirrors, after)
@@ -709,8 +710,8 @@ func TestABackupLeavesOutImpossibleValuesAServerGives(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []map[string]any{
-		{"itemId": plexItem(0), "season": 0.0, "title": "Lost", "files": []any{"/media/" + plexItem(0) + ".mkv"}, "watched": false, "playCount": 0.0, "resumePositionMs": 0.0},
-		{"itemId": plexItem(1), "season": 1.0, "title": "Recap", "files": []any{"/media/" + plexItem(1) + ".mkv"}, "watched": true, "playCount": 1.0, "resumePositionMs": 0.0},
+		{"itemId": plexItem(0), "season": 0.0, "title": "Lost", "files": []any{srv.DefaultFile(plexItem(0))}, "watched": false, "playCount": 0.0, "resumePositionMs": 0.0},
+		{"itemId": plexItem(1), "season": 1.0, "title": "Recap", "files": []any{srv.DefaultFile(plexItem(1))}, "watched": true, "playCount": 1.0, "resumePositionMs": 0.0},
 	}
 	if got := doc.MediaSource.Libraries[0].Shows[0].Items; !reflect.DeepEqual(got, want) {
 		t.Errorf("items %v, want %v", got, want)

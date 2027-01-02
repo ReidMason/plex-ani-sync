@@ -80,6 +80,7 @@ describe("Restore page", () => {
     expect(removals.getByRole("checkbox", { name: "Frieren" })).not.toBeChecked();
     expect(additions.getByText("4 of 4 episodes ticked")).toBeVisible();
     expect(removals.getByText("0 of 1 episode ticked")).toBeVisible();
+    expect(removals.getByText(/If Mirror copies from this server, its next run also marks them as unwatched on the others/)).toBeVisible();
 
     await user.click(removals.getByRole("button", { name: /Frieren/ }));
     expect(await removals.findByRole("checkbox", { name: /Aura/ })).not.toBeChecked();

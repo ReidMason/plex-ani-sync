@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 import type { FakeRoutes } from "@/test/fakeApi";
 import { renderApp } from "@/test/renderApp";
 
-const plex = { id: 1, url: "http://plex.local:32400", kind: "plex", needsSignIn: false, includedInMirror: false };
-const jellyfin = { id: 2, url: "http://jellyfin.local:8096", kind: "jellyfin", needsSignIn: false, includedInMirror: false };
+const plex = { id: 1, url: "http://plex.local:32400", kind: "plex", needsSignIn: false, mirrorDirection: "off" };
+const jellyfin = { id: 2, url: "http://jellyfin.local:8096", kind: "jellyfin", needsSignIn: false, mirrorDirection: "off" };
 const startedAt = "2026-01-02T03:04:05Z";
 
 const backup = (id: number, { url, kind }: typeof plex, items: number, trigger = "manual") => ({
@@ -37,6 +37,13 @@ describe("Backups page", () => {
     const [first, second] = await rows();
     for (const text of ["2 hours ago", "Jellyfin", "http://jellyfin.local:8096", "Daily", "1 episode"]) expect(first).toHaveTextContent(text);
     for (const text of ["Plex", "http://plex.local:32400", "By hand", "1,204 episodes"]) expect(second).toHaveTextContent(text);
+  });
+
+  it("says which were made before a mirror", async () => {
+    await openBackups({ "GET /api/backups": [backup(1, plex, 3, "before_mirror")] });
+    await screen.findByText("http://plex.local:32400", { selector: "td *" });
+
+    expect((await rows())[0]).toHaveTextContent("Before a Mirror");
   });
 
   it("says when there are none", async () => {

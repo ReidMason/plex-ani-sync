@@ -82,15 +82,34 @@ type MappingOrigin struct {
 }
 
 type MediaSource struct {
-	ID               int64
-	UserID           int64
-	Url              string
-	CreatedAt        pgtype.Timestamptz
-	Kind             string
-	IncludedInMirror bool
-	BackedUpAt       pgtype.Timestamptz
-	BackupFailure    string
-	BackupFailedAt   pgtype.Timestamptz
+	ID              int64
+	UserID          int64
+	Url             string
+	CreatedAt       pgtype.Timestamptz
+	Kind            string
+	BackedUpAt      pgtype.Timestamptz
+	BackupFailure   string
+	BackupFailedAt  pgtype.Timestamptz
+	MirrorDirection string
+}
+
+type MirrorItem struct {
+	MediaSourceID    int64
+	LibraryKey       string
+	ItemID           string
+	ServerIdentity   string
+	AccountID        string
+	Watched          bool
+	CopiedFrom       bool
+	AddedAt          pgtype.Timestamptz
+	ReadAt           pgtype.Timestamptz
+	UnwatchedSince   pgtype.Timestamptz
+	WaitingEpisodes  []byte
+	OutstandingSince pgtype.Timestamptz
+	ShowTvdbID       pgtype.Int8
+	Episodes         []byte
+	ShownPlayedAt    pgtype.Timestamptz
+	PlayNoticedAt    pgtype.Timestamptz
 }
 
 type MirrorLibrary struct {
@@ -128,6 +147,13 @@ type MirrorRecord struct {
 	MediaSourceIdentity string
 	WrittenBy           string
 	MarkedAs            string
+	Trigger             string
+}
+
+type MirrorRun struct {
+	UserID int64
+	Run    []byte
+	RanAt  pgtype.Timestamptz
 }
 
 type PlexAccount struct {
@@ -140,6 +166,14 @@ type RestorePlan struct {
 	UserID        int64
 	PlanEncrypted []byte
 	MadeAt        pgtype.Timestamptz
+}
+
+type ScheduledMirror struct {
+	UserID             int64
+	Enabled            bool
+	EnabledAt          pgtype.Timestamptz
+	LastSucceededAt    pgtype.Timestamptz
+	NeedsStartingPoint bool
 }
 
 type ScheduledSync struct {
@@ -193,4 +227,24 @@ type User struct {
 	OidcSubject  string
 	CreatedAt    pgtype.Timestamptz
 	DailyBackups bool
+}
+
+type WebhookAddress struct {
+	MediaSourceID    int64
+	AddressHash      []byte
+	AddressEncrypted []byte
+	LastMessageAt    pgtype.Timestamptz
+}
+
+type WebhookMirror struct {
+	UserID             int64
+	Enabled            bool
+	EnabledAt          pgtype.Timestamptz
+	NeedsStartingPoint bool
+}
+
+type WebhookMirrorFailure struct {
+	UserID   int64
+	Failure  []byte
+	FailedAt pgtype.Timestamptz
 }

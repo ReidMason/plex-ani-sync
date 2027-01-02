@@ -146,6 +146,9 @@ func (sy *syncer) MakeRestorePlan(userID, backupID, targetID int64) (RestorePlan
 			Target: toMediaSourceJSON(target.source), SameServer: isSameServer, Account: compareAccounts(saved.Origin, target.current.Origin), MediaSourceChanges: changes,
 		},
 	}
+	if report := changes.Report(); !isSameServer || len(report.Matched)+len(report.Skipped) > 0 {
+		logMatching(sy.logger.With("user_id", userID, "plan", "restore", "media_source_id", target.source.ID), report)
+	}
 	plan := RestorePlan{restorePlanContent: content, MadeAt: sy.now().UTC().Truncate(storedTimePrecision)}
 	stored := storedRestorePlan{restorePlanContent: content, TargetIdentity: target.current.Origin.Identity, TargetAccountID: target.current.Origin.AccountID}
 	if changes.IsMatched() {
@@ -192,7 +195,7 @@ func (sy *syncer) saveRestorePlan(ctx context.Context, userID int64, plan stored
 // restoreTarget has what was read through opened, which keeps the sign-in it was read with.
 type restoreTarget struct {
 	source  store.MediaSource
-	opened  mediasource.RestorableSource
+	opened  mediasource.UnwatchingSource
 	current backup.Document
 	// sameKind has every Media Source that could be the same server.
 	sameKind []store.MediaSource
@@ -237,7 +240,7 @@ func (sy *syncer) restoreTargetUnavailable(ctx context.Context, userID int64, un
 
 // readIfIdentifiedAs returns nil for another server than the one wanted, if any.
 func (sy *syncer) readIfIdentifiedAs(ctx context.Context, userID int64, source store.MediaSource, wanted string) (target *restoreTarget, unavailableCause, err error) {
-	opened, openErr := sy.mediaSources.OpenToRestore(ctx, userID, source)
+	opened, openErr := sy.mediaSources.OpenToUnwatch(ctx, userID, source)
 	unavailableCause, err = splitOpenError(openErr)
 	if err != nil || unavailableCause != nil {
 		return nil, unavailableCause, err

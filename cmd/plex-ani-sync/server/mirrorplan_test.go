@@ -23,8 +23,8 @@ type mirrorEpisode struct {
 	LastNumber *int     `json:"lastNumber"`
 	Title      string   `json:"title"`
 	ItemIDs    []string `json:"itemIds"`
-	Failure    string   `json:"failure"`
 	SharedFile int      `json:"sharedFile"`
+	MarkAs     string   `json:"markAs"`
 }
 
 // String reads "1x2", "1x5-6" for a file holding several, or "1x?" without a number.
@@ -46,6 +46,25 @@ type mirrorSource struct {
 	Episodes []mirrorEpisode `json:"episodes"`
 }
 
+// mirrorLeft has Episodes that aren't marked, or a whole Show when it has none.
+type mirrorLeft []struct {
+	Title       string          `json:"title"`
+	Reason      string          `json:"reason"`
+	MarkAs      string          `json:"markAs"`
+	MediaSource mediaSource     `json:"mediaSource"`
+	Episodes    []mirrorEpisode `json:"episodes"`
+}
+
+func (l mirrorLeft) lines() []string {
+	var out []string
+	for _, s := range l {
+		for _, e := range s.Episodes {
+			out = append(out, fmt.Sprintf("%s %s on %s: %s", s.Title, e, s.MediaSource.URL, s.Reason))
+		}
+	}
+	return out
+}
+
 type mirrorPlan struct {
 	MadeAt time.Time `json:"madeAt"`
 	Shows  []struct {
@@ -53,12 +72,7 @@ type mirrorPlan struct {
 		Title        string         `json:"title"`
 		MediaSources []mirrorSource `json:"mediaSources"`
 	} `json:"shows"`
-	Skipped []struct {
-		Title       string          `json:"title"`
-		Reason      string          `json:"reason"`
-		MediaSource mediaSource     `json:"mediaSource"`
-		Episodes    []mirrorEpisode `json:"episodes"`
-	} `json:"skipped"`
+	Skipped          mirrorLeft               `json:"skipped"`
 	Unavailable      []unavailableMediaSource `json:"unavailableMediaSources"`
 	WithoutLibraries []mediaSource            `json:"mediaSourcesWithoutLibraries"`
 	SameServers      []struct {
@@ -96,8 +110,10 @@ func (b *browser) mustMakeMirrorPlan() mirrorPlan {
 	return plan
 }
 
-// proposed lists the plan's changes on one Media Source as "Show 1x2".
-func (p mirrorPlan) proposed(sourceURL string) []string {
+// proposed lists what the plan marks as played on one Media Source as "Show 1x2".
+func (p mirrorPlan) proposed(sourceURL string) []string { return p.markedAs(sourceURL, "watched") }
+
+func (p mirrorPlan) markedAs(sourceURL, markAs string) []string {
 	var out []string
 	for _, show := range p.Shows {
 		for _, src := range show.MediaSources {
@@ -105,7 +121,9 @@ func (p mirrorPlan) proposed(sourceURL string) []string {
 				continue
 			}
 			for _, e := range src.Episodes {
-				out = append(out, show.Title+" "+e.String())
+				if e.MarkAs == markAs {
+					out = append(out, show.Title+" "+e.String())
+				}
 			}
 		}
 	}
@@ -121,13 +139,7 @@ func (p mirrorPlan) assertProposed(t *testing.T, sourceURL string, want ...strin
 
 func (p mirrorPlan) assertSkipped(t *testing.T, want ...string) {
 	t.Helper()
-	var got []string
-	for _, s := range p.Skipped {
-		for _, e := range s.Episodes {
-			got = append(got, fmt.Sprintf("%s %s on %s: %s", s.Title, e, s.MediaSource.URL, s.Reason))
-		}
-	}
-	if !slices.Equal(got, want) {
+	if got := p.Skipped.lines(); !slices.Equal(got, want) {
 		t.Errorf("skipped %q, want %q", got, want)
 	}
 }
@@ -145,7 +157,7 @@ func playedWithGUIDs(guids ...string) func(*plexservertest.Episode) {
 
 func (b *browser) includeInMirror(src mediaSource, libraryKeys ...string) {
 	b.t.Helper()
-	if status := b.setIncludedInMirror(src.ID, true); status != http.StatusNoContent {
+	if status := b.setMirrorDirection(src.ID, bothWays); status != http.StatusNoContent {
 		b.t.Fatalf("include %s: status %d", src.URL, status)
 	}
 	if status := b.selectMirrorLibraries(src.ID, libraryKeys); status != http.StatusNoContent {
@@ -223,14 +235,14 @@ func TestAPlanNeedsAtLeastTwoIncludedServers(t *testing.T) {
 	_, b, first, second := twoMediaSources(t)
 	selectFrierenOn(b, first, second)
 	sources := b.mediaSources()
-	for _, included := range []int{0, 1} {
+	for included, want := range []string{"mirror_all_off", "mirror_nothing_to_copy_to"} {
 		if included > 0 {
-			b.setIncludedInMirror(sources[0].ID, true)
+			b.setMirrorDirection(sources[0].ID, bothWays)
 		}
 
 		status, plan := b.makeMirrorPlan()
 
-		if status != http.StatusConflict || plan.Error != "mirror_pool_too_small" {
+		if status != http.StatusConflict || plan.Error != want {
 			t.Errorf("with %d included: status %d %+v", included, status, plan)
 		}
 	}
@@ -441,7 +453,7 @@ func TestJellyfinEpisodesWithoutANumberAreMirroredLikePlexOnes(t *testing.T) {
 	plan.assertProposed(t, plex.URL, "Frieren 1x9")
 	plan.assertProposed(t, jellyfin.URL, "Frieren 1x?")
 	plan.assertSkipped(t, "Frieren 1x? on "+jellyfin.URL+": The TMDB IDs disagree with those on another server, though the TVDB IDs match")
-	b.mustApplyMirrorPlan(plan.changesOn(jellyfin.URL)...).assertCounts(t, 1, 0, 0)
+	b.mustMirror().assertCounts(t, 2, 0, 0)
 	assertMarks(t, jellyfin, map[string][]string{jellyfinItem(0): {dateSent(1)}})
 }
 
@@ -565,9 +577,9 @@ func TestMakingAPlanReadsTheServersAfresh(t *testing.T) {
 }
 
 // frierenToMirror has two included servers, with one Episode played on the first and unplayed on the second.
-func frierenToMirror(t *testing.T) (p *app, b *browser, first, second *plexservertest.Server) {
+func frierenToMirror(t *testing.T, opts ...appOption) (p *app, b *browser, first, second *plexservertest.Server) {
 	t.Helper()
-	p, b, first, second = twoMediaSources(t)
+	p, b, first, second = twoMediaSources(t, opts...)
 	addEpisodes(first, "Frieren", 1, 1, 1, played(1))
 	addEpisodes(second, "Frieren", 1, 1, 2, nil)
 	selectFrierenOn(b, first, second)
@@ -605,8 +617,8 @@ func TestAPlanIsMadeFromTheReachableServersAndNamesTheUnavailableOnes(t *testing
 	down := plexservertest.New(t)
 	down.Allow("tok-a")
 	jellyfin := newJellyfinWithAnime(t)
-	b.setIncludedInMirror(b.mustAdd(down.URL).ID, true)
-	b.setIncludedInMirror(b.addJellyfinAnime(jellyfin).ID, true)
+	b.setMirrorDirection(b.mustAdd(down.URL).ID, bothWays)
+	b.setMirrorDirection(b.addJellyfinAnime(jellyfin).ID, bothWays)
 	down.SetDown(true)
 	jellyfin.RevokeTokens()
 
@@ -624,21 +636,55 @@ func TestAPlanIsMadeFromTheReachableServersAndNamesTheUnavailableOnes(t *testing
 	}
 }
 
-func TestMakingAPlanFailsAndKeepsTheLastOneWithFewerThanTwoReachableServers(t *testing.T) {
+func TestMakingAPlanFailsAndTheLastOneIsGoneWithFewerThanTwoReachableServers(t *testing.T) {
 	t.Parallel()
 	_, b, _, second := frierenToMirror(t)
-	good := b.mustMakeMirrorPlan()
+	b.mustMakeMirrorPlan()
 	second.SetDown(true)
 
 	status, failed := b.makeMirrorPlan()
-	_, stored := b.storedMirrorPlan()
+	storedStatus, stored := b.storedMirrorPlan()
 
 	if status != http.StatusBadGateway || failed.Error != "too_few_reachable" {
 		t.Errorf("status %d %+v", status, failed)
 	}
 	assertUnavailable(t, failed.Unavailable, second.URL)
-	if !reflect.DeepEqual(stored, good) {
-		t.Errorf("stored %+v, want %+v", stored, good)
+	if storedStatus != http.StatusNotFound || stored.Error != "no_plan" {
+		t.Errorf("stored status %d %+v, want none", storedStatus, stored)
+	}
+}
+
+func TestTheLastPlanIsGoneOnceAnotherIsBeingMadeButNotWhenThatIsRefused(t *testing.T) {
+	t.Parallel()
+	_, b, _, second := frierenToMirror(t)
+	b.mustMakeMirrorPlan()
+	arrived, release := second.HoldRequests()
+	defer release()
+	backedUp := make(chan int, 1)
+	go func() { status, _ := b.backUp(map[string]any{}); backedUp <- status }()
+	<-arrived
+
+	refused, _ := b.makeMirrorPlan()
+	if kept, _ := b.storedMirrorPlan(); refused != http.StatusConflict || kept != http.StatusOK {
+		t.Errorf("made during a backup: status %d, then stored status %d, want it refused and the last one kept", refused, kept)
+	}
+	release()
+	<-backedUp
+
+	arrived, release = second.HoldRequests()
+	defer release()
+	made := make(chan int, 1)
+	go func() { status, _ := b.makeMirrorPlan(); made <- status }()
+	<-arrived
+	if during, plan := b.storedMirrorPlan(); during != http.StatusNotFound {
+		t.Errorf("stored status %d %+v while another is made, want none", during, plan)
+	}
+	release()
+	if status := <-made; status != http.StatusOK {
+		t.Errorf("status %d", status)
+	}
+	if after, _ := b.storedMirrorPlan(); after != http.StatusOK {
+		t.Errorf("stored status %d afterwards", after)
 	}
 }
 
@@ -646,10 +692,10 @@ func TestAPlanNamesReachableServersWithNoMirroredLibraries(t *testing.T) {
 	t.Parallel()
 	_, b, _, _ := frierenToMirror(t)
 	unchosen := b.mustAddJellyfin(newJellyfinWithAnime(t))
-	b.setIncludedInMirror(unchosen.ID, true)
+	b.setMirrorDirection(unchosen.ID, bothWays)
 	down := plexservertest.New(t)
 	down.Allow("tok-a")
-	b.setIncludedInMirror(b.mustAdd(down.URL).ID, true)
+	b.setMirrorDirection(b.mustAdd(down.URL).ID, bothWays)
 	down.SetDown(true)
 
 	plan := b.mustMakeMirrorPlan()
@@ -748,9 +794,9 @@ func (b *browser) mirrorRunKind() string {
 	return run.Kind
 }
 
-func TestAMirrorPlanBeingMadeOrAppliedIsReportedToItsUserUntilItEnds(t *testing.T) {
+func TestAMirrorPlanBeingMadeAndARunAreReportedToTheirUserUntilTheyEnd(t *testing.T) {
 	t.Parallel()
-	p, b, first, second := frierenToMirror(t)
+	p, b, first, _ := frierenToMirror(t)
 	bob := p.signedIn("sub-bob", "Bob")
 	assertReportedWhile := func(want string, run func() int) {
 		t.Helper()
@@ -769,8 +815,7 @@ func TestAMirrorPlanBeingMadeOrAppliedIsReportedToItsUserUntilItEnds(t *testing.
 	}
 
 	assertReportedWhile("plan", func() int { status, _ := b.makeMirrorPlan(); return status })
-	_, plan := b.storedMirrorPlan()
-	assertReportedWhile("apply", func() int { status, _ := b.applyMirrorPlan(plan.changesOn(second.URL)...); return status })
+	assertReportedWhile("mirror", func() int { status, _ := b.mirrorNow(); return status })
 }
 
 func TestAnotherUserCannotSeeTheMirrorPlan(t *testing.T) {

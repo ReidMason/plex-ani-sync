@@ -138,6 +138,108 @@ func TestSeveralMatchesOnlyCountWhenTheyAreCopiesOfOneEpisode(t *testing.T) {
 	}
 }
 
+func TestEpisodesOnAnotherServerAreMatchedByTheirFile(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]comparison{
+		"numbered differently without an ID": {
+			saved: []string{"1 1x13 watched file=/tv/S2/f.mkv", "2 1x14 file=/tv/S2/g.mkv"}, now: []string{"a 2x1 file=/data/S2/f.mkv", "b 2x2 watched file=/data/S2/g.mkv"},
+			additions: []string{"a Frieren 2x1"}, removals: []string{"b Frieren 2x2"},
+		},
+		"specials without an ID": {
+			saved: []string{"1 0x1 watched file=/tv/S0/f.mkv"}, now: []string{"a 0x3 file=/tv/S0/f.mkv"}, additions: []string{"a Frieren 0x3"},
+		},
+		"IDs that disagree": {
+			saved: []string{"1 1x1 watched tvdb=1 file=/tv/S1/f.mkv"}, now: []string{"a 1x1 tvdb=2 file=/tv/S1/f.mkv"}, additions: []string{"a Frieren 1x1"},
+		},
+		"an ID of an Episode in another file": {
+			saved:     []string{"1 1x1 watched tvdb=2 file=/tv/S1/f.mkv", "2 1x2 file=/tv/S1/g.mkv"},
+			now:       []string{"a 1x1 tvdb=1 file=/tv/S1/f.mkv", "b 1x2 watched tvdb=2 file=/tv/S1/g.mkv"},
+			additions: []string{"a Frieren 1x1"}, removals: []string{"b Frieren 1x2"},
+		},
+		"a Backup without paths": {
+			saved: []string{"1 1x1 watched", "2 0x1 watched"}, now: []string{"a 1x1 file=/tv/S1/f.mkv", "b 0x1 file=/tv/S0/f.mkv"},
+			additions: []string{"a Frieren 1x1"}, unplaced: []string{"Frieren 0x1|" + special},
+		},
+		"a name that fits two files": {
+			saved: []string{"1 0x1 watched file=/tv/S0/f.mkv"}, now: []string{"a 0x1 file=/tv/S0/f.mkv", "b 0x2 file=/4k/S0/f.mkv"}, unplaced: []string{"Frieren 0x1|" + special},
+		},
+		"versions that are different Episodes there": {
+			saved: []string{"1 0x1 watched file=/tv/S0/f.mkv file=/tv/S0/g.mkv"}, now: []string{"a 0x1 file=/tv/S0/f.mkv", "b 0x2 file=/tv/S0/g.mkv"},
+			unplaced: []string{"Frieren 0x1|" + special},
+		},
+		"an Episode is not unwatched when a copy of it in the Backup was watched": {
+			saved: []string{"1 1x13 watched file=/tv/S2/f.mkv", "2 1x13 file=/tv/S2/g.mkv"}, now: []string{"a 2x1 watched file=/tv/S2/f.mkv", "b 2x1 watched file=/tv/S2/g.mkv"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c.assert(t, false)
+		})
+	}
+}
+
+func TestAFileHoldingSeveralEpisodesIsRestoredAsAWhole(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]comparison{
+		"to one item that only knows the first": {
+			saved: []string{"1 1x5 watched tvdb=5 file=/tv/S1/f.mkv", "2 1x6 watched tvdb=6 file=/tv/S1/f.mkv"}, now: []string{"a 2x1 tvdb=5 file=/data/S1/f.mkv"},
+			additions: []string{"a Frieren 2x1"},
+		},
+		"to one item, with only one watched": {
+			saved: []string{"1 1x5 watched tvdb=5 file=/tv/S1/f.mkv", "2 1x6 tvdb=6 file=/tv/S1/f.mkv"}, now: []string{"a 1x5 tvdb=5 file=/tv/S1/f.mkv"},
+			unplaced: []string{"Frieren 1x5|" + heldWith},
+		},
+		"to one watched item, with only one watched": {
+			saved: []string{"1 1x5 watched tvdb=5 file=/tv/S1/f.mkv", "2 1x6 tvdb=6 file=/tv/S1/f.mkv"}, now: []string{"a 1x5 watched tvdb=5 file=/tv/S1/f.mkv"},
+			unplaced: []string{"Frieren 1x6|" + heldWith},
+		},
+		"to one watched item, with neither watched": {
+			saved: []string{"1 1x5 file=/tv/S1/f.mkv", "2 1x6 file=/tv/S1/f.mkv"}, now: []string{"a 2x1-2 watched file=/tv/S1/f.mkv"}, removals: []string{"a Frieren 2x1-2"},
+		},
+		"to each episode": {
+			saved: []string{"1 2x1 watched file=/tv/S1/f.mkv"}, now: []string{"a 1x5 tvdb=5 file=/tv/S1/f.mkv", "b 1x6 tvdb=6 file=/tv/S1/f.mkv"},
+			additions: []string{"a Frieren 1x5", "b Frieren 1x6"},
+		},
+		"to each episode, with one watched since": {
+			saved: []string{"1 1x5 file=/tv/S1/f.mkv"}, now: []string{"a 1x5 file=/tv/S1/f.mkv", "b 1x6 watched file=/tv/S1/f.mkv"}, removals: []string{"b Frieren 1x6"},
+		},
+		"to each episode, numbered so that only one looks the same": {
+			saved: []string{"1 1x6 file=/tv/S1/f.mkv"}, now: []string{"a 1x5 file=/tv/S1/f.mkv", "b 1x6 file=/tv/S1/f.mkv", "c 1x7 watched file=/tv/S1/g.mkv"},
+		},
+		"each on its own where both servers list them alike": {
+			saved: []string{"1 1x5 watched file=/tv/S1/f.mkv", "2 1x6 file=/tv/S1/f.mkv"}, now: []string{"a 1x5 file=/tv/S1/f.mkv", "b 1x6 watched file=/tv/S1/f.mkv"},
+			additions: []string{"a Frieren 1x5"}, removals: []string{"b Frieren 1x6"},
+		},
+		"with one of several watched where they are numbered differently": {
+			saved: []string{"1 1x5 watched file=/tv/S1/f.mkv", "2 1x6 file=/tv/S1/f.mkv"}, now: []string{"a 2x1 file=/tv/S1/f.mkv", "b 2x2 file=/tv/S1/f.mkv"},
+			unplaced: []string{"Frieren 1x5|" + heldWith},
+		},
+		"an item that can have been played in a version of its own only says what its ID does": {
+			saved: []string{"1 1x5 watched tvdb=5 file=/tv/S1/f.mkv file=/tv/S1/g.mkv"}, now: []string{"a 1x5 tvdb=5 file=/tv/S1/f.mkv", "b 1x6 tvdb=6 file=/tv/S1/f.mkv"},
+			additions: []string{"a Frieren 1x5"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c.assert(t, false)
+		})
+	}
+}
+
+func TestAFileAddedAgainToTheSameServerIsRestoredAsAWhole(t *testing.T) {
+	t.Parallel()
+	comparison{
+		saved: []string{"1 1x5-6 watched file=/tv/S1/f.mkv", "2 1x7 file=/tv/S1/g.mkv"}, now: []string{"9 2x1 file=/tv/S1/f.mkv", "2 1x7 file=/tv/S1/g.mkv"}, additions: []string{"9 Frieren 2x1"},
+	}.assert(t, true)
+}
+
+func TestAnItemAddedAgainToTheSameServerIsFoundByItsFile(t *testing.T) {
+	t.Parallel()
+	comparison{
+		saved: []string{"1 0x1 watched file=/tv/S0/f.mkv"}, now: []string{"9 0x4 file=/tv/S0/f.mkv"}, additions: []string{"9 Frieren 0x4"},
+	}.assert(t, true)
+}
+
 func TestShowsOnAnotherServerAreMatchedByTVDBIDAlone(t *testing.T) {
 	t.Parallel()
 	saved := server(show("Frieren", "77", "1 1x1 watched"), show("Bleach", "5", "2 1x1 watched"), show("Lost", "", "3 1x1 watched"), show("Frieren", "77", "4 2x1 watched"))

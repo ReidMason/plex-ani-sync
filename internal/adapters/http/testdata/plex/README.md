@@ -67,3 +67,11 @@ In bulk reads and single ones:
 - The Episodes of one file have the same `addedAt`.
 - Changing a file's modified time, or adding another version of an Episode, left `addedAt` and the rating key as they were after the next scan.
 - After a file was removed, scanned, put back under the same name and scanned again, the Episode had a new rating key. Its `addedAt` was about when it was found again, 16 seconds after the new file's modified time. It was still played.
+
+## One Show
+
+`one_show_*` were recorded from a third unclaimed throwaway Plex 1.43.5.11079 server, set up like the one above, with a file holding two Episodes. The fake IDs are separate from those in the other recordings.
+
+- `/library/metadata/{id}/allLeaves` returns a Show's Episodes with the same IDs, files, dates and watched state as the bulk read, and pages like it.
+- It leaves `Guid` out unless `includeGuids=1` is sent.
+- An unknown ID gets 404 with an HTML body.

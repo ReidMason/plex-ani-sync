@@ -35,9 +35,9 @@ func (q *Queries) FinishMirrorRecord(ctx context.Context, arg FinishMirrorRecord
 const insertMirrorRecord = `-- name: InsertMirrorRecord :one
 INSERT INTO mirror_records (
     user_id, attempted_at, media_source_url, media_source_kind, item_id, show_tvdb_id, show_title, season, episode_number, last_episode_number,
-    episode_title, episode_tvdb_id, episode_tmdb_id, episode_imdb_id, real_played_at, outcome, failure, media_source_identity, written_by, marked_as
+    episode_title, episode_tvdb_id, episode_tmdb_id, episode_imdb_id, real_played_at, outcome, failure, media_source_identity, written_by, marked_as, trigger
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
 RETURNING id
 `
 
@@ -62,6 +62,7 @@ type InsertMirrorRecordParams struct {
 	MediaSourceIdentity string
 	WrittenBy           string
 	MarkedAs            string
+	Trigger             string
 }
 
 func (q *Queries) InsertMirrorRecord(ctx context.Context, arg InsertMirrorRecordParams) (int64, error) {
@@ -86,6 +87,7 @@ func (q *Queries) InsertMirrorRecord(ctx context.Context, arg InsertMirrorRecord
 		arg.MediaSourceIdentity,
 		arg.WrittenBy,
 		arg.MarkedAs,
+		arg.Trigger,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -93,8 +95,8 @@ func (q *Queries) InsertMirrorRecord(ctx context.Context, arg InsertMirrorRecord
 }
 
 const listFalsePlays = `-- name: ListFalsePlays :many
-SELECT p.media_source_identity, p.item_id, p.attempted_at, p.show_tvdb_id, p.season, p.episode_number, p.last_episode_number, p.episode_tvdb_id, p.episode_tmdb_id,
-    p.episode_imdb_id, p.shown_played_at, p.real_played_at, unwatched.at::timestamptz AS unwatched_at
+SELECT p.media_source_identity, p.item_id, p.attempted_at, p.show_tvdb_id, p.season, p.episode_number, p.last_episode_number, p.episode_title, p.episode_tvdb_id,
+    p.episode_tmdb_id, p.episode_imdb_id, p.shown_played_at, p.real_played_at, unwatched.at::timestamptz AS unwatched_at
 FROM mirror_records p
 LEFT JOIN LATERAL (
     SELECT min(u.attempted_at) AS at
@@ -114,6 +116,7 @@ type ListFalsePlaysRow struct {
 	Season              int32
 	EpisodeNumber       pgtype.Int4
 	LastEpisodeNumber   pgtype.Int4
+	EpisodeTitle        string
 	EpisodeTvdbID       string
 	EpisodeTmdbID       string
 	EpisodeImdbID       string
@@ -139,6 +142,7 @@ func (q *Queries) ListFalsePlays(ctx context.Context, userID int64) ([]ListFalse
 			&i.Season,
 			&i.EpisodeNumber,
 			&i.LastEpisodeNumber,
+			&i.EpisodeTitle,
 			&i.EpisodeTvdbID,
 			&i.EpisodeTmdbID,
 			&i.EpisodeImdbID,
@@ -157,7 +161,7 @@ func (q *Queries) ListFalsePlays(ctx context.Context, userID int64) ([]ListFalse
 }
 
 const listMirrorRecords = `-- name: ListMirrorRecords :many
-SELECT id, attempted_at, media_source_url, media_source_kind, show_title, season, episode_number, last_episode_number, episode_title, outcome, failure, written_by, marked_as
+SELECT id, attempted_at, media_source_url, media_source_kind, show_title, season, episode_number, last_episode_number, episode_title, outcome, failure, written_by, marked_as, trigger
 FROM mirror_records
 WHERE user_id = $1
 ORDER BY id DESC
@@ -177,6 +181,7 @@ type ListMirrorRecordsRow struct {
 	Failure           string
 	WrittenBy         string
 	MarkedAs          string
+	Trigger           string
 }
 
 func (q *Queries) ListMirrorRecords(ctx context.Context, userID int64) ([]ListMirrorRecordsRow, error) {
@@ -202,6 +207,63 @@ func (q *Queries) ListMirrorRecords(ctx context.Context, userID int64) ([]ListMi
 			&i.Failure,
 			&i.WrittenBy,
 			&i.MarkedAs,
+			&i.Trigger,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRestoredPlays = `-- name: ListRestoredPlays :many
+SELECT p.media_source_identity, p.item_id, p.attempted_at, p.show_tvdb_id, p.season, p.episode_number, p.last_episode_number, p.episode_tvdb_id, p.episode_tmdb_id, p.episode_imdb_id
+FROM mirror_records p
+WHERE p.user_id = $1 AND p.written_by = 'restore' AND p.marked_as = 'watched' AND p.outcome <> 'failed'
+    AND NOT EXISTS (
+        SELECT 1 FROM mirror_records u
+        WHERE u.user_id = p.user_id AND u.marked_as = 'unwatched' AND u.outcome = 'succeeded' AND u.media_source_identity = p.media_source_identity
+            AND u.item_id = p.item_id AND u.id > p.id
+    )
+ORDER BY p.id
+`
+
+type ListRestoredPlaysRow struct {
+	MediaSourceIdentity string
+	ItemID              string
+	AttemptedAt         pgtype.Timestamptz
+	ShowTvdbID          int64
+	Season              int32
+	EpisodeNumber       pgtype.Int4
+	LastEpisodeNumber   pgtype.Int4
+	EpisodeTvdbID       string
+	EpisodeTmdbID       string
+	EpisodeImdbID       string
+}
+
+func (q *Queries) ListRestoredPlays(ctx context.Context, userID int64) ([]ListRestoredPlaysRow, error) {
+	rows, err := q.db.Query(ctx, listRestoredPlays, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRestoredPlaysRow
+	for rows.Next() {
+		var i ListRestoredPlaysRow
+		if err := rows.Scan(
+			&i.MediaSourceIdentity,
+			&i.ItemID,
+			&i.AttemptedAt,
+			&i.ShowTvdbID,
+			&i.Season,
+			&i.EpisodeNumber,
+			&i.LastEpisodeNumber,
+			&i.EpisodeTvdbID,
+			&i.EpisodeTmdbID,
+			&i.EpisodeImdbID,
 		); err != nil {
 			return nil, err
 		}
