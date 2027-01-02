@@ -36,6 +36,8 @@ type rememberedServer struct {
 	// items has the latest row of each item, and rows has all of them.
 	items map[string]store.MirrorItem
 	rows  []store.MirrorItem
+	// marks has what earlier Mirrors marked there without it being remembered, by item.
+	marks map[string][]store.MirrorMark
 }
 
 // isAbout says whether the item was last known to hold an Episode of a Show that was read. One that held others too doesn't count.
@@ -73,7 +75,26 @@ func (sy *syncer) recall(ctx context.Context, userID int64, pool mirrorPoolRead)
 	if err != nil {
 		return mirrorMemory{}, err
 	}
-	return recallFrom(rows, pool, accounts), nil
+	marks, err := sy.db.ListMirrorMarksSinceRead(ctx, userID)
+	if err != nil {
+		return mirrorMemory{}, err
+	}
+	memory := recallFrom(rows, pool, accounts)
+	memory.addMarks(marks)
+	return memory, nil
+}
+
+func (m mirrorMemory) addMarks(marks []store.MirrorMark) {
+	for i := range m.servers {
+		server := &m.servers[i]
+		server.marks = map[string][]store.MirrorMark{}
+		for _, mark := range marks {
+			known, isKnown := server.items[mark.ItemID]
+			if isKnown && mark.MediaSourceIdentity == server.owner.ServerIdentity && !mark.AttemptedAt.Before(known.ReadAt) {
+				server.marks[mark.ItemID] = append(server.marks[mark.ItemID], mark)
+			}
+		}
+	}
 }
 
 // knownAccounts has the account of each Media Source, by ID, and lacks those it couldn't be confirmed for.
@@ -230,6 +251,7 @@ func (m mirrorMemory) addTo(sources []mirror.Source) ([]mirror.Source, error) {
 			if err != nil {
 				return nil, err
 			}
+			r.MayBeUnwatched = len(server.marks[id]) > 0
 			remembered[id] = r
 		}
 		if i < len(sources) {

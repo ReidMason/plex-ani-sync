@@ -30,6 +30,18 @@ func (s *Store) ListMirrorItems(ctx context.Context, userID int64) ([]store.Mirr
 	return out, nil
 }
 
+func (s *Store) ListMirrorMarksSinceRead(ctx context.Context, userID int64) ([]store.MirrorMark, error) {
+	rows, err := s.q.ListMirrorMarksSinceRead(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.MirrorMark, len(rows))
+	for i, r := range rows {
+		out[i] = store.MirrorMark{MediaSourceIdentity: r.MediaSourceIdentity, ItemID: r.ItemID, AttemptedAt: r.AttemptedAt.Time}
+	}
+	return out, nil
+}
+
 // SaveMirrorItems locks the choices first, so that one made meanwhile still forgets the items.
 func (s *Store) SaveMirrorItems(ctx context.Context, owner store.MirrorItemOwner, mediaSourceIDs []int64, items []store.MirrorItemState) error {
 	included, err := s.q.LockSourcesInMirror(ctx, mediaSourceIDs)

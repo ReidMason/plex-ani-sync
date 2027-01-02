@@ -254,6 +254,13 @@ type MirrorItemState struct {
 	ShowTVDBID int64
 }
 
+// MirrorMark is a mark a server carried out, or may have.
+type MirrorMark struct {
+	MediaSourceIdentity string
+	ItemID              string
+	AttemptedAt         time.Time
+}
+
 // RestorePlan is sealed, as it can hold private notes.
 type RestorePlan struct {
 	PlanEncrypted []byte
@@ -522,6 +529,8 @@ type Store interface {
 	SaveMirrorRun(ctx context.Context, userID int64, r MirrorRun) error
 	LastMirrorRun(ctx context.Context, userID int64) (MirrorRun, error)
 	ListMirrorItems(ctx context.Context, userID int64) ([]MirrorItem, error)
+	// ListMirrorMarksSinceRead has what a Mirror marked as unwatched after the item was last remembered, oldest first.
+	ListMirrorMarksSinceRead(ctx context.Context, userID int64) ([]MirrorMark, error)
 	// SaveMirrorItems keeps what was read from one server through any of these Media Sources, for each that still mirrors the item's Library. One that can't be copied
 	// from now keeps no unwatches, whatever it allowed when it was read.
 	SaveMirrorItems(ctx context.Context, owner MirrorItemOwner, mediaSourceIDs []int64, items []MirrorItemState) error

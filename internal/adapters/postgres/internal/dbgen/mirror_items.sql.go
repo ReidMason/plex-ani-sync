@@ -80,6 +80,47 @@ func (q *Queries) ListMirrorItems(ctx context.Context, userID int64) ([]MirrorIt
 	return items, nil
 }
 
+const listMirrorMarksSinceRead = `-- name: ListMirrorMarksSinceRead :many
+SELECT DISTINCT r.id, r.media_source_identity, r.item_id, r.attempted_at
+FROM mirror_items mi
+JOIN media_sources ms ON ms.id = mi.media_source_id
+JOIN mirror_records r ON r.user_id = ms.user_id AND r.media_source_identity = mi.server_identity AND r.item_id = mi.item_id AND r.attempted_at >= mi.read_at
+WHERE ms.user_id = $1 AND r.marked_as = 'unwatched' AND r.written_by = 'mirror' AND r.outcome <> 'failed'
+ORDER BY r.id
+`
+
+type ListMirrorMarksSinceReadRow struct {
+	ID                  int64
+	MediaSourceIdentity string
+	ItemID              string
+	AttemptedAt         pgtype.Timestamptz
+}
+
+func (q *Queries) ListMirrorMarksSinceRead(ctx context.Context, userID int64) ([]ListMirrorMarksSinceReadRow, error) {
+	rows, err := q.db.Query(ctx, listMirrorMarksSinceRead, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMirrorMarksSinceReadRow
+	for rows.Next() {
+		var i ListMirrorMarksSinceReadRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.MediaSourceIdentity,
+			&i.ItemID,
+			&i.AttemptedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockMirrorLibraries = `-- name: LockMirrorLibraries :exec
 SELECT 1 FROM mirror_libraries WHERE media_source_id = ANY($1::bigint[]) ORDER BY media_source_id, library_key FOR SHARE
 `

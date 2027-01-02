@@ -22,6 +22,7 @@ const (
 	reasonAddedAgain      = "Its added date changed"
 	reasonNoAddedDate     = "The server gave no added date"
 	reasonNotSeenWatching = "Nothing was remembered about it"
+	reasonMirrorUnwatched = "An earlier mirror may have marked it unwatched itself"
 )
 
 // Remembered is what an earlier run saw of an item.
@@ -33,6 +34,8 @@ type Remembered struct {
 	SeenWatchedAt *time.Time
 	// Waiting has the Episodes of an item whose unwatch is waiting.
 	Waiting []WaitingEpisode
+	// MayBeUnwatched means a Mirror marked it as unwatched after it was last seen, or tried to without a clear answer.
+	MayBeUnwatched bool
 	// Outstanding is nil unless an unwatch made elsewhere is outstanding for it.
 	Outstanding *Outstanding
 }
@@ -171,6 +174,10 @@ func (p *pooledShow) findUnwatched(pool []Source) []unwatched {
 		}
 		if !isSameAddedDate(i.addedAt, r.AddedAt) {
 			p.reportNewStart(pool, i, whyNewStart(i))
+			continue
+		}
+		if r.Watched && r.MayBeUnwatched {
+			p.reportNewStart(pool, i, reasonMirrorUnwatched)
 			continue
 		}
 		found = append(found, unwatched{item: i, isNew: r.Watched, seenAt: *r.SeenWatchedAt})
