@@ -313,6 +313,19 @@ func TestNoStartingPointIsSetForAServerWhoseAccountIsUnsure(t *testing.T) {
 	assertNothingUnwatched(t, plex, jellyfin)
 }
 
+func TestTurningItOnWhileTheAccountIsUnsureKeepsWhatIsRemembered(t *testing.T) {
+	t.Parallel()
+	p, b, plex, jellyfin := mirroredToJellyfin(t)
+	plex.Unwatch(plexItem(1))
+	p.tv.SetDown(true)
+	b.mirrorEveryNight()
+	p.tv.SetDown(false)
+
+	b.nextNight().assertUnwatched(t, 1, 0, 0)
+
+	assertUnmarks(t, jellyfin, jellyfinItem(1))
+}
+
 func TestTurningItOnDuringAnotherRunIsSavedAtOnceAndTheReadingWaits(t *testing.T) {
 	t.Parallel()
 	_, b, plex, jellyfin := watchedOnBoth(t)
@@ -451,6 +464,9 @@ func TestBackupMirrorAndSyncRunInThatOrderWithNothingElseInBetween(t *testing.T)
 	<-marking
 	if got := len(b.backups()); got != 3 || b.activeMirrorKind() != "mirror" || p.progress() != 1 {
 		t.Errorf("%d backups, active %q, progress %d while mirroring", got, b.activeMirrorKind(), p.progress())
+	}
+	if status := <-b.syncNowInBackground(context.Background()); status != http.StatusConflict {
+		t.Errorf("syncing while mirroring: status %d", status)
 	}
 	arrivedForSync, releaseSync := p.anilist.HoldUserLists()
 	defer releaseSync()
