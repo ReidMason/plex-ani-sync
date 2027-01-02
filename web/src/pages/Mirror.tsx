@@ -25,6 +25,7 @@ import { MediaSourceKind, kindNames } from "@/components/MediaSourceKind";
 import { ScheduledMirror } from "@/components/ScheduledMirror";
 import { Time } from "@/components/Time";
 import { UnavailableWarning } from "@/components/UnavailableWarning";
+import { WebhookMirror } from "@/components/WebhookMirror";
 import { countOf } from "@/format";
 import { refreshSignIn } from "@/refresh";
 import { useRunFromElsewhere } from "@/useRunFromElsewhere";
@@ -432,7 +433,13 @@ export function Mirror() {
           </CardContent>
         </Card>
       </section>
-      <ScheduledMirror isSettingUp={isSettingUp} />
+      {isSettingUp && (
+        <Alert role="status" variant="info">
+          Reading your servers to remember what is watched now. Nothing is changed on them.
+        </Alert>
+      )}
+      <ScheduledMirror />
+      <WebhookMirror />
       <section aria-labelledby="mirror-plan" className="flex flex-col gap-6">
         <Card size="sm">
           <CardContent className="flex flex-col gap-3">

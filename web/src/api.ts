@@ -558,7 +558,7 @@ export function useLastMirrorRun() {
 }
 
 interface ActiveMirror {
-  /** A starting point only reads the servers, once the scheduled mirror is turned on. */
+  /** A starting point only reads the servers, once the scheduled or webhook mirror is turned on. */
   kind: "plan" | "mirror" | "starting_point";
   startedAt: string;
 }
@@ -591,6 +591,17 @@ export function useScheduledMirror() {
 
 export async function setScheduledMirror(enabled: boolean): Promise<void> {
   await request("/api/mirror/schedule", { method: "PUT", body: { enabled }, failure: "Saving failed" });
+}
+
+export function useWebhookMirror() {
+  return useQuery({
+    queryKey: ["mirror-webhooks"],
+    queryFn: (): Promise<{ enabled: boolean }> => requestJSON("/api/mirror/webhooks", { failure: "Could not check whether the webhook mirror is on" }),
+  });
+}
+
+export async function setWebhookMirror(enabled: boolean): Promise<void> {
+  await request("/api/mirror/webhooks", { method: "PUT", body: { enabled }, failure: "Saving failed" });
 }
 
 const mirrorErrors: Record<string, string> = {
@@ -634,7 +645,7 @@ export function mirrorNow(): Promise<MirrorRun> {
 export interface MirrorRecord {
   id: number;
   writtenBy: "mirror" | "restore";
-  trigger: "manual" | "scheduled";
+  trigger: "manual" | "scheduled" | "webhook";
   markedAs: "watched" | "unwatched";
   attemptedAt: string;
   showTitle: string;

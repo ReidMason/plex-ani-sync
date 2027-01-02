@@ -11,7 +11,7 @@ const outcomes = {
   unconfirmed: { label: "Unconfirmed", variant: "warning" },
 } as const;
 
-const triggers = { manual: "Manual", scheduled: "Scheduled" };
+const triggers = { manual: "Manual", scheduled: "Scheduled", webhook: "Webhook" };
 
 const compareEpisodes = (a: MirrorRecord, b: MirrorRecord) =>
   a.episode.season - b.episode.season || (a.episode.number ?? Infinity) - (b.episode.number ?? Infinity) || 0;

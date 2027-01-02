@@ -4,7 +4,7 @@ import { setScheduledMirror, useScheduledMirror } from "@/api";
 import { Time } from "@/components/Time";
 import { Alert, Card, CardContent, Heading, Skeleton, Text, Toggle } from "@reidmason/ui";
 
-export function ScheduledMirror({ isSettingUp }: { isSettingUp: boolean }) {
+export function ScheduledMirror() {
   const queryClient = useQueryClient();
   const scheduled = useScheduledMirror();
   const save = useMutation({
@@ -42,11 +42,6 @@ export function ScheduledMirror({ isSettingUp }: { isSettingUp: boolean }) {
           {scheduled.data?.nextRunAt && !save.isPending && (
             <Text size="sm">
               Next run <Time value={scheduled.data.nextRunAt} />
-            </Text>
-          )}
-          {isSettingUp && (
-            <Text role="status" size="sm">
-              Reading your servers to remember what is watched now. Nothing is changed on them.
             </Text>
           )}
           {scheduled.isError && <Alert variant="destructive">{scheduled.error.message}</Alert>}
