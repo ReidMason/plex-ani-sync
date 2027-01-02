@@ -23,6 +23,7 @@ const defaultRoutes: FakeRoutes = {
   "GET /api/mirror/run": null,
   "GET /api/mirror/last-run": null,
   "GET /api/mirror/webhooks": { enabled: false },
+  "GET /api/mirror/webhooks/last-failure": null,
   "GET /api/mirror/schedule": { enabled: false, timezone: "UTC", willRetry: false },
   "GET /api/backups": [],
   "GET /api/restore/plan": { status: 404, body: { error: "no_plan" } },

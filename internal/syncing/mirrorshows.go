@@ -33,10 +33,11 @@ func (sy *syncer) mirrorShows(ctx context.Context, userID int64, waiting []*wait
 		sy.logNothingMirrored(ctx, ignoredKnown)
 		return nil
 	}
-	found, err := sy.findShows(ctx, userID, waiting, setUp.servers)
+	found, unread, err := sy.findShows(ctx, userID, waiting, setUp)
 	if err != nil {
 		return err
 	}
+	sy.keepWebhookFailure(ctx, userID, unread)
 	if len(found) == 0 {
 		sy.logNothingMirrored(ctx, "no show to read")
 		return nil
@@ -45,10 +46,13 @@ func (sy *syncer) mirrorShows(ctx context.Context, userID int64, waiting []*wait
 	if err != nil {
 		return err
 	}
+	pool.found = sy.confirm(ctx, found, pool)
+	pool.only = idsOf(pool.found)
+	missed := missedByUnavailable(pool, remembered)
 	if err := setUp.whyTooFew(pool); err != nil {
+		sy.keepWebhookFailure(ctx, userID, missed)
 		return err
 	}
-	pool.only = idsOf(sy.confirm(ctx, found, pool))
 	if err := sy.leaveOutUnsure(ctx, &pool, remembered); err != nil {
 		return err
 	}
@@ -61,7 +65,11 @@ func (sy *syncer) mirrorShows(ctx context.Context, userID int64, waiting []*wait
 		return err
 	}
 	run := newMirrorRun(triggerWebhook)
-	return sy.carryOut(ctx, userID, work, &run)
+	if err := sy.carryOut(ctx, userID, work, &run); err != nil || len(run.Failed) > 0 {
+		return err
+	}
+	sy.keepWebhookFailure(ctx, userID, missed)
+	return nil
 }
 
 // leaveOutKnown drops each Show of which every message only says what is already remembered of its item, such as those about Mirror's own changes.
@@ -123,8 +131,10 @@ func areAllKnown(s *waitingShow, owner store.MirrorItemOwner, remembered []store
 // foundShow is a Show to read.
 type foundShow struct {
 	tvdbID int64
-	// unlisted has a Show ID its Libraries didn't list, which may be a copy in another Library.
-	unlisted *waitingShow
+	title  string
+	named  *waitingShow
+	// isUnlisted means its Libraries didn't list it, so it may be a copy in another Library.
+	isUnlisted bool
 }
 
 func idsOf(found []foundShow) shownIDs {
@@ -135,30 +145,34 @@ func idsOf(found []foundShow) shownIDs {
 	return out
 }
 
-// findShows lists the mirrored Libraries of the servers the messages came from, to learn which Show each is about.
-func (sy *syncer) findShows(ctx context.Context, userID int64, waiting []*waitingShow, servers []selection) ([]foundShow, error) {
+// findShows lists the mirrored Libraries of the servers the messages came from, to learn which Show each is about. It also gives the last that couldn't be
+// told because its server is Unavailable.
+func (sy *syncer) findShows(ctx context.Context, userID int64, waiting []*waitingShow, setUp mirrorSetUp) (out []foundShow, unread *keptWebhookFailure, err error) {
 	isFrom := func(s selection) bool {
 		return s.direction.CanCopyFrom() && slices.ContainsFunc(waiting, func(w *waitingShow) bool { return s.isReachedBy(w.mediaSourceID) })
 	}
-	from := slices.DeleteFunc(slices.Clone(servers), func(s selection) bool { return !isFrom(s) })
-	reads, _, err := sy.readServers(ctx, userID, from, readListed)
+	from := slices.DeleteFunc(slices.Clone(setUp.servers), func(s selection) bool { return !isFrom(s) })
+	reads, unavailable, err := sy.readServers(ctx, userID, from, readListed)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var out []foundShow
+	unavailable = append(unavailable, setUp.unidentified...)
 	for _, w := range waiting {
 		at := slices.IndexFunc(reads, func(r sourceRead) bool { return r.isReachedBy(w.mediaSourceID) })
 		if at < 0 {
 			reason := ignoredNotCopiedFrom
-			if isAnyReachedBy(from, w.mediaSourceID) || !isAnyReachedBy(servers, w.mediaSourceID) {
-				reason = ignoredUnreadable
+			if u := slices.IndexFunc(unavailable, func(u unavailableSource) bool { return u.source.ID == w.mediaSourceID }); u >= 0 {
+				reason, unread = ignoredUnreadable, unnamedFailure(w, unavailable[u])
 			}
 			sy.logShowIgnored(ctx, w, reason)
 			continue
 		}
 		found, ignored, err := sy.findShow(ctx, w, reads[at])
 		if err != nil {
-			return nil, err
+			return nil, nil, err
+		}
+		if ignored == ignoredUnreadable {
+			unread = unnamedFailure(w, unavailableSource{source: reads[at].source})
 		}
 		if ignored != "" {
 			sy.logShowIgnored(ctx, w, ignored)
@@ -166,11 +180,7 @@ func (sy *syncer) findShows(ctx context.Context, userID int64, waiting []*waitin
 		}
 		out = append(out, found)
 	}
-	return out, nil
-}
-
-func isAnyReachedBy(servers []selection, sourceID int64) bool {
-	return slices.ContainsFunc(servers, func(s selection) bool { return s.isReachedBy(sourceID) })
+	return out, unread, nil
 }
 
 func (sy *syncer) findShow(ctx context.Context, w *waitingShow, listed sourceRead) (out foundShow, ignored string, err error) {
@@ -189,13 +199,13 @@ func (sy *syncer) findShow(ctx context.Context, w *waitingShow, listed sourceRea
 			sy.log(ctx).Warn("could not read the show of a webhook message", "media_source_id", listed.source.ID, "error", err)
 			return foundShow{}, ignoredUnreadable, nil
 		}
-		out.unlisted = w
+		out.isUnlisted = true
 	}
 	identified, err := sy.identified(ctx, []media.Show{named})
 	if err != nil {
 		return foundShow{}, "", err
 	}
-	out.tvdbID = identified[0].tvdbID
+	out.tvdbID, out.title, out.named = identified[0].tvdbID, named.Title, w
 	return out, identified[0].missingTVDBReason(), nil
 }
 
@@ -259,14 +269,14 @@ func (sy *syncer) withOnly(ctx context.Context, shows []media.Show, only shownID
 // confirm drops the Shows that turned out not to be in a mirrored Library of the server that sent the message.
 func (sy *syncer) confirm(ctx context.Context, found []foundShow, pool mirrorPoolRead) []foundShow {
 	return slices.DeleteFunc(slices.Clone(found), func(f foundShow) bool {
-		if f.unlisted == nil {
+		if !f.isUnlisted {
 			return false
 		}
 		isRead := slices.ContainsFunc(pool.reads, func(r sourceRead) bool {
-			return r.isReachedBy(f.unlisted.mediaSourceID) && slices.ContainsFunc(r.shows, func(s media.Show) bool { return s.ID == f.unlisted.showID })
+			return r.isReachedBy(f.named.mediaSourceID) && slices.ContainsFunc(r.shows, func(s media.Show) bool { return s.ID == f.named.showID })
 		})
 		if !isRead {
-			sy.logShowIgnored(ctx, f.unlisted, ignoredNotMirrored)
+			sy.logShowIgnored(ctx, f.named, ignoredNotMirrored)
 		}
 		return !isRead
 	})

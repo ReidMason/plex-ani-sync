@@ -83,7 +83,7 @@ A Mirror the project makes for a User every day at midnight, once enabled, after
 _Avoid_: Auto mirror, background mirror
 
 **Webhook Mirror**:
-A Mirror of only the Shows that messages to a Webhook Address are about, once enabled, which is separate from enabling the Scheduled Mirror. It reads those Shows from every Media Source in Mirror once no message has come for 30 seconds, or five minutes after the first, and applies every change unattended. It leaves the Mirror Plan, the last run and what is remembered of other Shows alone, and never tries a change again: that is left to the next Mirror of everything. Turning it on remembers what is Watched, as for the Scheduled Mirror.
+A Mirror of only the Shows that messages to a Webhook Address are about, once enabled, which is separate from enabling the Scheduled Mirror. It reads those Shows from every Media Source in Mirror once no message has come for 30 seconds, or five minutes after the first, and applies every change unattended. It leaves the Mirror Plan, the last run and what is remembered of other Shows alone, and never tries a change again: that is left to the next Mirror of everything. The last change that failed is shown until a later Mirror succeeds for its Show. Turning it on remembers what is Watched, as for the Scheduled Mirror.
 _Avoid_: Instant mirror, live mirror, webhook sync
 
 **Mirror Record**:

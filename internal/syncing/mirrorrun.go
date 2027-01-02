@@ -134,6 +134,10 @@ func (sy *syncer) carryOut(ctx context.Context, userID int64, work mirrorWork, r
 		// The marks were made, and forgetting them can only miss an unwatch.
 		sy.log(ctx).Error("could not remember what was watched", "error", err)
 	}
+	sy.forgetWebhookFailure(ctx, userID, work.pool, changes)
+	if run.Trigger == triggerWebhook {
+		sy.keepWebhookFailure(ctx, userID, failureOf(changes))
+	}
 	return nil
 }
 

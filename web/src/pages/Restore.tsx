@@ -21,9 +21,10 @@ import {
 } from "@/api";
 import { AppLink } from "@/components/AppLink";
 import { MediaSourceKind, kindNames } from "@/components/MediaSourceKind";
+import { Place } from "@/components/Place";
 import { Time } from "@/components/Time";
 import { countOf } from "@/format";
-import { Place, episodeCount } from "@/pages/Mirror";
+import { episodeCount } from "@/pages/Mirror";
 import { AniListPlan, NotAuthorised, aniListPlanSummary } from "@/pages/RestoreAniList";
 import { refreshSignIn } from "@/refresh";
 import { tickOf } from "@/ticks";

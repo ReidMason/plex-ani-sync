@@ -100,6 +100,7 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("PUT /api/mirror/schedule", h.authenticated(h.setScheduledMirror))
 	mux.HandleFunc("GET /api/mirror/webhooks", h.authenticated(h.webhookMirror))
 	mux.HandleFunc("PUT /api/mirror/webhooks", h.authenticated(h.setWebhookMirror))
+	mux.HandleFunc("GET /api/mirror/webhooks/last-failure", h.authenticated(h.lastWebhookFailure))
 	mux.HandleFunc("GET /api/mirror/records", h.authenticated(h.listMirrorRecords))
 
 	mux.HandleFunc("GET /api/backups", h.authenticated(h.listBackups))

@@ -239,3 +239,9 @@ type WebhookMirror struct {
 	EnabledAt          pgtype.Timestamptz
 	NeedsStartingPoint bool
 }
+
+type WebhookMirrorFailure struct {
+	UserID   int64
+	Failure  []byte
+	FailedAt pgtype.Timestamptz
+}

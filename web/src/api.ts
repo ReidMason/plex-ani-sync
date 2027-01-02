@@ -600,6 +600,25 @@ export function useWebhookMirror() {
   });
 }
 
+/** The last change from a webhook message that failed, until a later run succeeds for its show. */
+export interface WebhookFailure {
+  /** Empty, with no episode, when the server that sent the message couldn't be read. */
+  showTitle: string;
+  episode: MirrorEpisode | null;
+  markAs?: MirrorPlanEpisode["markAs"];
+  mediaSource: MediaSource;
+  reason: string;
+  failedAt: string;
+}
+
+export function useWebhookFailure() {
+  return useQuery({
+    queryKey: ["mirror-webhook-failure"],
+    queryFn: (): Promise<WebhookFailure | null> =>
+      requestJSON("/api/mirror/webhooks/last-failure", { failure: "Could not load the last webhook change that failed" }),
+  });
+}
+
 export async function setWebhookMirror(enabled: boolean): Promise<void> {
   await request("/api/mirror/webhooks", { method: "PUT", body: { enabled }, failure: "Saving failed" });
 }

@@ -22,6 +22,7 @@ import {
 } from "@/api";
 import { AppLink } from "@/components/AppLink";
 import { MediaSourceKind, kindNames } from "@/components/MediaSourceKind";
+import { Place } from "@/components/Place";
 import { ScheduledMirror } from "@/components/ScheduledMirror";
 import { Time } from "@/components/Time";
 import { UnavailableWarning } from "@/components/UnavailableWarning";
@@ -57,30 +58,9 @@ import {
 type ShowChanges = MirrorPlan["shows"][number];
 type ServerChanges = ShowChanges["mediaSources"][number];
 
-function placeOf({ season, number, lastNumber }: MirrorEpisode) {
-  if (season === 0) {
-    if (number === null) return "Unnumbered special";
-    return lastNumber === null ? `Special ${number}` : `Specials ${number} to ${lastNumber}`;
-  }
-  if (number === null) return `Season ${season}, unnumbered episode`;
-  return `Season ${season}, ${lastNumber === null ? `episode ${number}` : `episodes ${number} to ${lastNumber}`}`;
-}
-
 const heldBy = ({ number, lastNumber }: MirrorEpisode) => (number === null || lastNumber === null ? 1 : lastNumber - number + 1);
 
 export const episodeCount = (episodes: MirrorEpisode[]) => episodes.reduce((total, e) => total + heldBy(e), 0);
-
-export function Place({ episode }: { episode: MirrorEpisode }) {
-  return (
-    <>
-      <span className="text-muted-foreground">
-        {placeOf(episode)}
-        {episode.title && ": "}
-      </span>
-      {episode.title}
-    </>
-  );
-}
 
 const isUnwatch = (episode: MirrorPlanEpisode) => episode.markAs === "unwatched";
 
@@ -356,7 +336,7 @@ function missingFrom(sources: ListedMediaSource[]) {
   return toCopyFrom.some((from) => toCopyTo.some((to) => to.id !== from.id)) ? null : "a different server to copy to";
 }
 
-const refreshedByRun = ["mirror-last-run", "mirror-schedule", "mirror-records", "anime"];
+const refreshedByRun = ["mirror-last-run", "mirror-webhook-failure", "mirror-schedule", "mirror-records", "anime"];
 
 export function Mirror() {
   const queryClient = useQueryClient();
@@ -375,7 +355,7 @@ export function Mirror() {
   const run = useMutation({
     mutationFn: mirrorNow,
     onSettled: () => {
-      for (const key of ["mirror-run", "mirror-records", "anime"]) void queryClient.invalidateQueries({ queryKey: [key] });
+      for (const key of ["mirror-run", "mirror-records", "mirror-webhook-failure", "anime"]) void queryClient.invalidateQueries({ queryKey: [key] });
       refreshSignIn(queryClient);
       return queryClient.invalidateQueries({ queryKey: ["mirror-last-run"] });
     },

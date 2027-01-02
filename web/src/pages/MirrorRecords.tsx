@@ -2,7 +2,7 @@ import { type MirrorRecord, useMirrorRecords } from "@/api";
 import { MediaSourceKind } from "@/components/MediaSourceKind";
 import { type RecordColumn, RecordTable } from "@/components/RecordTable";
 import { Time } from "@/components/Time";
-import { Place } from "@/pages/Mirror";
+import { Place } from "@/components/Place";
 import { Badge, Text } from "@reidmason/ui";
 
 const outcomes = {

@@ -152,6 +152,12 @@ type ScheduledMirror struct {
 	NeedsStartingPoint bool
 }
 
+// WebhookFailure is the last change from a webhook message that failed.
+type WebhookFailure struct {
+	Failure  []byte
+	FailedAt time.Time
+}
+
 // WebhookMirror is one User's setting.
 type WebhookMirror struct {
 	Enabled bool
@@ -491,6 +497,11 @@ type Store interface {
 	SetWebhookMirror(ctx context.Context, userID int64, enabled bool, now time.Time) (needsStartingPoint bool, err error)
 	// FinishWebhookStartingPoint does for the Webhook Mirror what FinishStartingPoint does for the Scheduled Mirror.
 	FinishWebhookStartingPoint(ctx context.Context, userID int64, enabledAt time.Time) error
+	// SaveWebhookFailure replaces the user's earlier one.
+	SaveWebhookFailure(ctx context.Context, userID int64, f WebhookFailure) error
+	// WebhookFailure returns ErrNotFound when there is none.
+	WebhookFailure(ctx context.Context, userID int64) (WebhookFailure, error)
+	DeleteWebhookFailure(ctx context.Context, userID int64) error
 	// ListUsersWithDailyWork returns the IDs of Users with daily Backups, the Scheduled Mirror or the Scheduled Sync switched on, or a Webhook Mirror still without its starting point.
 	ListUsersWithDailyWork(ctx context.Context) ([]int64, error)
 	// EnabledSchedule returns ErrNotFound when the User's schedule is off or they have no Tracker.

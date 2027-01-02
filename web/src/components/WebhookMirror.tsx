@@ -1,13 +1,47 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
-import { setWebhookMirror, useScheduledMirror, useWebhookMirror } from "@/api";
+import { type WebhookFailure, setWebhookMirror, useScheduledMirror, useWebhookFailure, useWebhookMirror } from "@/api";
 import { AppLink } from "@/components/AppLink";
-import { Alert, Card, CardContent, Heading, Skeleton, Text, Toggle } from "@reidmason/ui";
+import { Place } from "@/components/Place";
+import { Time } from "@/components/Time";
+import { Alert, Badge, Card, CardContent, Heading, Skeleton, Text, Toggle } from "@reidmason/ui";
+
+function LastFailure({ failure }: { failure: WebhookFailure }) {
+  return (
+    <Alert variant="destructive" className="wrap-anywhere">
+      <div className="flex flex-col gap-1">
+        <Heading level={3} size={4}>
+          Last change that failed
+        </Heading>
+        <Text size="sm">
+          {failure.showTitle || "A show"}
+          {failure.episode && (
+            <>
+              {" "}
+              · <Place episode={failure.episode} />
+            </>
+          )}
+          {failure.markAs === "unwatched" && (
+            <>
+              {" "}
+              <Badge variant="warning">Mark unwatched</Badge>
+            </>
+          )}
+        </Text>
+        <Text size="sm">{failure.reason}</Text>
+        <Text size="sm" tone="muted">
+          {failure.mediaSource.url} · <Time value={failure.failedAt} />
+        </Text>
+      </div>
+    </Alert>
+  );
+}
 
 export function WebhookMirror() {
   const queryClient = useQueryClient();
   const webhook = useWebhookMirror();
   const scheduled = useScheduledMirror();
+  const failure = useWebhookFailure();
   const save = useMutation({
     mutationFn: setWebhookMirror,
     onSettled: () => {
@@ -46,6 +80,8 @@ export function WebhookMirror() {
               picked up every night.
             </Alert>
           )}
+          {failure.data && <LastFailure failure={failure.data} />}
+          {failure.isError && <Alert variant="destructive">{failure.error.message}</Alert>}
           {webhook.isError && <Alert variant="destructive">{webhook.error.message}</Alert>}
           {save.isError && <Alert variant="destructive">{save.error.message}</Alert>}
         </CardContent>

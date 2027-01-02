@@ -36,9 +36,13 @@ func (e TooFewReachableError) Error() string {
 type mirrorPoolRead struct {
 	reads       []sourceRead
 	unavailable []unavailableSource
-	sources     []mirror.Source
+	// unread has the unavailable ones whose server wasn't read through another Media Source either.
+	unread  []unavailableSource
+	sources []mirror.Source
 	// only has the TVDB IDs of the Shows that were read, and is nil when everything was.
 	only shownIDs
+	// found has the Shows the messages were about, when only some Shows were read.
+	found []foundShow
 }
 
 type shownIDs map[int64]bool
@@ -88,6 +92,11 @@ func (sy *syncer) readWhatCanBe(ctx context.Context, userID int64, setUp mirrorS
 	}
 	out.unavailable = append(out.unavailable, setUp.unidentified...)
 	slices.SortFunc(out.unavailable, func(a, b unavailableSource) int { return cmp.Compare(a.source.ID, b.source.ID) })
+	out.unread = slices.DeleteFunc(slices.Clone(out.unavailable), func(u unavailableSource) bool {
+		return slices.ContainsFunc(setUp.servers, func(s selection) bool {
+			return s.isReachedBy(u.source.ID) && slices.ContainsFunc(out.reads, func(r sourceRead) bool { return s.isReachedBy(r.source.ID) })
+		})
+	})
 	return out, nil
 }
 
