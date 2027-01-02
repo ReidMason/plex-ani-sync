@@ -22,6 +22,8 @@ const (
 	reasonAddedAgain      = "Its added date changed"
 	reasonNoAddedDate     = "The server gave no added date"
 	reasonNotSeenWatching = "Nothing was remembered about it"
+	reasonAnotherEpisode  = "It is identified as another episode than when it was last read"
+	reasonUnknownEpisode  = "Which episode it was when it was last read isn't known"
 	reasonMirrorUnwatched = "An earlier mirror may have marked it unwatched itself"
 )
 
@@ -34,6 +36,8 @@ type Remembered struct {
 	SeenWatchedAt *time.Time
 	// Waiting has the Episodes of an item whose unwatch is waiting.
 	Waiting []WaitingEpisode
+	// Episodes is empty for an item remembered before they were kept.
+	Episodes []KnownEpisode
 	// MayBeUnwatched means a Mirror marked it as unwatched after it was last seen, or tried to without a clear answer.
 	MayBeUnwatched bool
 	// Outstanding is nil unless an unwatch made elsewhere is outstanding for it.
@@ -172,12 +176,8 @@ func (p *pooledShow) findUnwatched(pool []Source) []unwatched {
 		if !pool[i.source].CanCopyFrom || pool[i.source].Unwatched[i.id] || i.played || !isKnown || r.SeenWatchedAt == nil || r.Outstanding != nil {
 			continue
 		}
-		if !isSameAddedDate(i.addedAt, r.AddedAt) {
-			p.reportNewStart(pool, i, whyNewStart(i))
-			continue
-		}
-		if r.Watched && r.MayBeUnwatched {
-			p.reportNewStart(pool, i, reasonMirrorUnwatched)
+		if reason := p.whyNewStart(i, r); reason != "" {
+			p.reportNewStart(pool, i, reason)
 			continue
 		}
 		found = append(found, unwatched{item: i, isNew: r.Watched, seenAt: *r.SeenWatchedAt})
@@ -189,11 +189,22 @@ func isSameAddedDate(a, b *time.Time) bool {
 	return a != nil && b != nil && dateKey(*a) == dateKey(*b)
 }
 
-func whyNewStart(i *item) string {
-	if i.addedAt == nil {
+// whyNewStart is empty when an unplayed item that was Watched must have been unwatched by the User.
+func (p *pooledShow) whyNewStart(i *item, r Remembered) string {
+	isAnother, isKnown := r.isAnother(p.tvdbID, i.holds)
+	switch {
+	case i.addedAt == nil:
 		return reasonNoAddedDate
+	case !isSameAddedDate(i.addedAt, r.AddedAt):
+		return reasonAddedAgain
+	case r.Watched && !isKnown:
+		return reasonUnknownEpisode
+	case isKnown && isAnother:
+		return reasonAnotherEpisode
+	case r.Watched && r.MayBeUnwatched:
+		return reasonMirrorUnwatched
 	}
-	return reasonAddedAgain
+	return ""
 }
 
 // reachedFrom has every other Episode found from e, also through others.

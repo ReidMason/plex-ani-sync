@@ -24,7 +24,7 @@ func (s *Store) ListMirrorItems(ctx context.Context, userID int64) ([]store.Mirr
 	for i, r := range rows {
 		out[i] = store.MirrorItem{MediaSourceID: r.MediaSourceID, MirrorItemOwner: store.MirrorItemOwner{ServerIdentity: r.ServerIdentity, AccountID: r.AccountID}, MirrorItemState: store.MirrorItemState{
 			LibraryKey: r.LibraryKey, ItemID: r.ItemID, Watched: r.Watched, CopiedFrom: r.CopiedFrom, AddedAt: timePtr(r.AddedAt), ReadAt: r.ReadAt.Time,
-			UnwatchedSince: timePtr(r.UnwatchedSince), WaitingEpisodes: r.WaitingEpisodes, OutstandingSince: timePtr(r.OutstandingSince), ShowTVDBID: r.ShowTvdbID.Int64,
+			UnwatchedSince: timePtr(r.UnwatchedSince), WaitingEpisodes: r.WaitingEpisodes, OutstandingSince: timePtr(r.OutstandingSince), ShowTVDBID: r.ShowTvdbID.Int64, Episodes: r.Episodes,
 		}}
 	}
 	return out, nil
@@ -63,6 +63,7 @@ func (s *Store) SaveMirrorItems(ctx context.Context, owner store.MirrorItemOwner
 		params.WaitingEpisodes = append(params.WaitingEpisodes, i.WaitingEpisodes)
 		params.OutstandingSince = append(params.OutstandingSince, tsOrNull(i.OutstandingSince))
 		params.ShowTvdbIds = append(params.ShowTvdbIds, i.ShowTVDBID)
+		params.Episodes = append(params.Episodes, i.Episodes)
 	}
 	return s.q.UpsertMirrorItems(ctx, params)
 }

@@ -252,6 +252,8 @@ type MirrorItemState struct {
 	OutstandingSince *time.Time
 	// ShowTVDBID is 0 when the Show had none, or the item was remembered before this was kept.
 	ShowTVDBID int64
+	// Episodes is JSON that says which Episodes it holds. It is nil when the item was remembered before this was kept.
+	Episodes []byte
 }
 
 // MirrorMark is a mark a server carried out, or may have.
