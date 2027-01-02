@@ -508,6 +508,10 @@ func (s *Store) SaveMirrorPlan(ctx context.Context, userID int64, p store.Mirror
 	return s.q.UpsertMirrorPlan(ctx, dbgen.UpsertMirrorPlanParams{UserID: userID, Plan: p.Plan, MadeAt: ts(p.MadeAt)})
 }
 
+func (s *Store) DeleteMirrorPlan(ctx context.Context, userID int64) error {
+	return s.q.DeleteMirrorPlan(ctx, userID)
+}
+
 func (s *Store) MirrorPlan(ctx context.Context, userID int64) (store.MirrorPlan, error) {
 	r, err := s.q.GetMirrorPlan(ctx, userID)
 	return found(store.MirrorPlan{Plan: r.Plan, MadeAt: r.MadeAt.Time}, err)

@@ -33,7 +33,7 @@ type MirrorPlan struct {
 	MadeAt time.Time `json:"madeAt"`
 }
 
-// MirrorPlan returns ErrNoPlan when the User has never made one.
+// MirrorPlan returns ErrNoPlan when the User hasn't made one, or the last attempt failed or is still running.
 func (sy *syncer) MirrorPlan(ctx context.Context, userID int64) (MirrorPlan, error) {
 	row, err := sy.db.MirrorPlan(ctx, userID)
 	if errors.Is(err, store.ErrNotFound) {
@@ -52,8 +52,8 @@ func (sy *syncer) ActiveMirror(userID int64) *ActiveMirror {
 	return sy.coordinator.reported(userID).mirror
 }
 
-// MakeMirrorPlan replaces the User's Mirror Plan with one made from a fresh read of the Media Sources in Mirror, and changes nothing on them. It returns
-// ErrSyncInProgress while another run is active, or fails like readMirrorPool, and then keeps the earlier plan.
+// MakeMirrorPlan deletes the User's Mirror Plan, then makes one from a fresh read of the Media Sources in Mirror, and changes nothing on them. It fails like
+// readMirrorPool. While another run is active it returns ErrSyncInProgress and keeps the earlier plan.
 func (sy *syncer) MakeMirrorPlan(userID int64) (MirrorPlan, error) {
 	release, ok := sy.coordinator.exclusive(userID, reportedRun{mirror: &ActiveMirror{Kind: ActiveMirrorPlan, StartedAt: sy.now()}})
 	if !ok {
@@ -73,6 +73,9 @@ func (sy *syncer) MakeMirrorPlan(userID int64) (MirrorPlan, error) {
 }
 
 func (sy *syncer) makeMirrorPlan(ctx context.Context, userID int64) (MirrorPlan, error) {
+	if err := sy.db.DeleteMirrorPlan(ctx, userID); err != nil {
+		return MirrorPlan{}, err
+	}
 	work, err := sy.workOutMirror(ctx, userID)
 	if err != nil {
 		return MirrorPlan{}, err

@@ -11,6 +11,15 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const deleteMirrorPlan = `-- name: DeleteMirrorPlan :exec
+DELETE FROM mirror_plans WHERE user_id = $1
+`
+
+func (q *Queries) DeleteMirrorPlan(ctx context.Context, userID int64) error {
+	_, err := q.db.Exec(ctx, deleteMirrorPlan, userID)
+	return err
+}
+
 const getMirrorPlan = `-- name: GetMirrorPlan :one
 SELECT plan, made_at FROM mirror_plans WHERE user_id = $1
 `

@@ -533,6 +533,7 @@ type Store interface {
 
 	// SaveMirrorPlan replaces the user's earlier plan.
 	SaveMirrorPlan(ctx context.Context, userID int64, p MirrorPlan) error
+	DeleteMirrorPlan(ctx context.Context, userID int64) error
 	MirrorPlan(ctx context.Context, userID int64) (MirrorPlan, error)
 	// SaveMirrorRun replaces the user's earlier run.
 	SaveMirrorRun(ctx context.Context, userID int64, r MirrorRun) error

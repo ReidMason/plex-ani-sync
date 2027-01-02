@@ -241,7 +241,7 @@ function ServerFilter({ servers, chosen, onChoose }: ServerFilterProps) {
   );
 }
 
-function Plan({ plan, outdated }: { plan: MirrorPlan; outdated: boolean }) {
+function Plan({ plan }: { plan: MirrorPlan }) {
   const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState<MediaSource | null>(null);
   const searched = query.trim().toLowerCase();
@@ -256,12 +256,8 @@ function Plan({ plan, outdated }: { plan: MirrorPlan; outdated: boolean }) {
     .filter((show) => show.mediaSources.length > 0);
   return (
     <SwapFade swapKey={plan.madeAt} className="flex flex-col gap-6">
-      {!outdated && (
-        <>
-          <ServerNotices servers={plan}>This plan was made from the other servers.</ServerNotices>
-          {plan.shows.length === 0 && <NothingToChange plan={plan} />}
-        </>
-      )}
+      <ServerNotices servers={plan}>This plan was made from the other servers.</ServerNotices>
+      {plan.shows.length === 0 && <NothingToChange plan={plan} />}
       {(plan.shows.length > 0 || plan.skipped.length > 0) && (
         <div className="flex flex-col gap-3">
           <SearchInput aria-label="Search shows" placeholder="Search shows" value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -347,6 +343,8 @@ export function Mirror() {
   const make = useMutation({
     mutationFn: makeMirrorPlan,
     onSuccess: (plan) => queryClient.setQueryData(["mirror-plan"], plan),
+    // A failed attempt has deleted the plan, but a refused one hasn't.
+    onError: () => queryClient.invalidateQueries({ queryKey: ["mirror-plan"] }),
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ["mirror-run"] });
       refreshSignIn(queryClient);
@@ -454,7 +452,7 @@ export function Mirror() {
         {elsewhere.madeNoPlan && !make.isError && <Alert variant="destructive">The last attempt ended without making a plan. Make a new one to see why.</Alert>}
         {make.isError && <Alert variant="destructive">{make.error.message}</Alert>}
         {make.error instanceof TooFewReachable && <UnavailableWarning sources={make.error.unavailable} />}
-        {stored.data && !making && <Plan plan={stored.data} outdated={make.isError || elsewhere.madeNoPlan} />}
+        {stored.data && !making && <Plan plan={stored.data} />}
       </section>
     </div>
   );

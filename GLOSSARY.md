@@ -75,7 +75,7 @@ The User, or a Restore, marking an Episode unwatched on a Media Source that can 
 _Avoid_: Unplay, removal (that is in a Restore Plan)
 
 **Mirror Plan**:
-The Episodes a Mirror would mark as played or unwatched, and on which Media Source, plus those skipped and why, as they were when it was made. It is a dry run: nothing on it is approved or applied, and a Mirror reads the Media Sources afresh without using or changing it. The latest one is kept until another is made.
+The Episodes a Mirror would mark as played or unwatched, and on which Media Source, plus those skipped and why, as they were when it was made. It is a dry run: nothing on it is approved or applied, and a Mirror reads the Media Sources afresh without using or changing it. The latest one is kept until the User starts making another, and is gone even if that fails.
 _Avoid_: Sync Plan
 
 **Scheduled Mirror**:

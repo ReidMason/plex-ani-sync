@@ -2,7 +2,6 @@ package server_test
 
 import (
 	"net/http"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -140,7 +139,7 @@ func TestAPlanOrRunWithoutAServerToCopyFromAndADifferentOneToCopyToSaysWhichIsMi
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			_, b, first, second := frierenToMirror(t)
-			kept := b.mustMakeMirrorPlan()
+			b.mustMakeMirrorPlan()
 			b.setDirectionOf(first.URL, c.first)
 			b.setDirectionOf(second.URL, c.second)
 
@@ -156,8 +155,8 @@ func TestAPlanOrRunWithoutAServerToCopyFromAndADifferentOneToCopyToSaysWhichIsMi
 			if status != http.StatusConflict || plan.Error != c.want || runStatus != http.StatusConflict || run.Error != c.want {
 				t.Errorf("plan: status %d %q, run: status %d %q, want %q", status, plan.Error, runStatus, run.Error, c.want)
 			}
-			if _, stored := b.storedMirrorPlan(); !reflect.DeepEqual(stored, kept) {
-				t.Errorf("stored %+v, want the earlier plan", stored)
+			if storedStatus, stored := b.storedMirrorPlan(); storedStatus != http.StatusNotFound {
+				t.Errorf("stored status %d %+v, want the earlier plan gone", storedStatus, stored)
 			}
 			if last := b.lastMirrorRun(); last == nil || last.Failure != c.want {
 				t.Errorf("last run %+v, want why it couldn't happen", last)
@@ -193,11 +192,7 @@ func TestOnlyTheUnavailableServersThatAreNeededStopAPlanAndAreNamed(t *testing.T
 			for _, direction := range c.directions {
 				servers = append(servers, b.addPlexInMirror(direction, func(srv *plexservertest.Server) { addEpisodes(srv, "Frieren", 1, 1, 1, nil) }))
 			}
-			kept := len(c.wantNamed) > 0
-			var before mirrorPlan
-			if kept {
-				before = b.mustMakeMirrorPlan()
-			}
+			b.mustMakeMirrorPlan()
 			for _, n := range c.down {
 				servers[n].SetDown(true)
 			}
@@ -205,7 +200,7 @@ func TestOnlyTheUnavailableServersThatAreNeededStopAPlanAndAreNamed(t *testing.T
 			status, plan := b.makeMirrorPlan()
 			runStatus, run := b.mirrorNow()
 
-			if !kept {
+			if len(c.wantNamed) == 0 {
 				if status != http.StatusOK || runStatus != http.StatusOK {
 					t.Errorf("plan: status %d %+v, run: status %d %+v", status, plan, runStatus, run)
 				}
@@ -220,8 +215,8 @@ func TestOnlyTheUnavailableServersThatAreNeededStopAPlanAndAreNamed(t *testing.T
 			}
 			assertUnavailable(t, plan.Unavailable, want...)
 			assertUnavailable(t, b.lastMirrorRun().Unavailable, want...)
-			if _, stored := b.storedMirrorPlan(); !reflect.DeepEqual(stored, before) {
-				t.Errorf("stored %+v, want the earlier plan", stored)
+			if storedStatus, stored := b.storedMirrorPlan(); storedStatus != http.StatusNotFound {
+				t.Errorf("stored status %d %+v, want the earlier plan gone", storedStatus, stored)
 			}
 		})
 	}

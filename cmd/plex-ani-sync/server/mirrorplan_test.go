@@ -636,21 +636,55 @@ func TestAPlanIsMadeFromTheReachableServersAndNamesTheUnavailableOnes(t *testing
 	}
 }
 
-func TestMakingAPlanFailsAndKeepsTheLastOneWithFewerThanTwoReachableServers(t *testing.T) {
+func TestMakingAPlanFailsAndTheLastOneIsGoneWithFewerThanTwoReachableServers(t *testing.T) {
 	t.Parallel()
 	_, b, _, second := frierenToMirror(t)
-	good := b.mustMakeMirrorPlan()
+	b.mustMakeMirrorPlan()
 	second.SetDown(true)
 
 	status, failed := b.makeMirrorPlan()
-	_, stored := b.storedMirrorPlan()
+	storedStatus, stored := b.storedMirrorPlan()
 
 	if status != http.StatusBadGateway || failed.Error != "too_few_reachable" {
 		t.Errorf("status %d %+v", status, failed)
 	}
 	assertUnavailable(t, failed.Unavailable, second.URL)
-	if !reflect.DeepEqual(stored, good) {
-		t.Errorf("stored %+v, want %+v", stored, good)
+	if storedStatus != http.StatusNotFound || stored.Error != "no_plan" {
+		t.Errorf("stored status %d %+v, want none", storedStatus, stored)
+	}
+}
+
+func TestTheLastPlanIsGoneOnceAnotherIsBeingMadeButNotWhenThatIsRefused(t *testing.T) {
+	t.Parallel()
+	_, b, _, second := frierenToMirror(t)
+	b.mustMakeMirrorPlan()
+	arrived, release := second.HoldRequests()
+	defer release()
+	backedUp := make(chan int, 1)
+	go func() { status, _ := b.backUp(map[string]any{}); backedUp <- status }()
+	<-arrived
+
+	refused, _ := b.makeMirrorPlan()
+	if kept, _ := b.storedMirrorPlan(); refused != http.StatusConflict || kept != http.StatusOK {
+		t.Errorf("made during a backup: status %d, then stored status %d, want it refused and the last one kept", refused, kept)
+	}
+	release()
+	<-backedUp
+
+	arrived, release = second.HoldRequests()
+	defer release()
+	made := make(chan int, 1)
+	go func() { status, _ := b.makeMirrorPlan(); made <- status }()
+	<-arrived
+	if during, plan := b.storedMirrorPlan(); during != http.StatusNotFound {
+		t.Errorf("stored status %d %+v while another is made, want none", during, plan)
+	}
+	release()
+	if status := <-made; status != http.StatusOK {
+		t.Errorf("status %d", status)
+	}
+	if after, _ := b.storedMirrorPlan(); after != http.StatusOK {
+		t.Errorf("stored status %d afterwards", after)
 	}
 }
 

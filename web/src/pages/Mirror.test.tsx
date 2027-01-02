@@ -261,29 +261,29 @@ describe("Mirror page", () => {
     expect(screen.getByText(/The servers that could be read are already up to date/)).toBeVisible();
   });
 
-  it("explains when the servers needed could not be read and keeps the last plan", async () => {
+  it("explains when the servers needed could not be read, without the plan that was deleted", async () => {
+    let tried = false;
     const { user } = await openMirror({
-      "POST /api/mirror/plan": { status: 502, body: { error: "too_few_reachable", unavailableMediaSources: [{ ...jellyfin, needsSignIn: false }] } },
+      "GET /api/mirror/plan": () => (tried ? noPlan : plan),
+      "POST /api/mirror/plan": () => {
+        tried = true;
+        return { status: 502, body: { error: "too_few_reachable", unavailableMediaSources: [{ ...jellyfin, needsSignIn: false }] } };
+      },
     });
     await user.click(await screen.findByRole("button", { name: "Make a new plan" }));
 
     expect(await screen.findByText(/servers Mirror needs to copy from or to could not be read/)).toBeVisible();
     expect(screen.getByText(/Could not read http:\/\/jellyfin\.local:8096/)).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Frieren" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Frieren" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Make a plan" })).toBeEnabled();
   });
 
-  it("replaces what the last plan warned about with why a new one failed", async () => {
-    const { user } = await openMirror({
-      "GET /api/mirror/plan": { ...agreed, mediaSourcesWithoutLibraries: [jellyfin] },
-      "POST /api/mirror/plan": { status: 502, body: { error: "too_few_reachable", unavailableMediaSources: [{ ...jellyfin, needsSignIn: false }] } },
-    });
-    expect(await screen.findByText(/No libraries are mirrored on/)).toBeVisible();
+  it("keeps the plan when a new one is refused", async () => {
+    const { user } = await openMirror({ "POST /api/mirror/plan": { status: 409, body: { error: "sync_in_progress" } } });
+    await user.click(await screen.findByRole("button", { name: "Make a new plan" }));
 
-    await user.click(screen.getByRole("button", { name: "Make a new plan" }));
-
-    expect(await screen.findByText(/servers Mirror needs to copy from or to could not be read/)).toBeVisible();
-    expect(screen.queryByText(/No libraries are mirrored on/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Nothing to mark as played/)).not.toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Frieren" })).toBeVisible();
   });
 
   const startedAt = new Date().toISOString();
