@@ -36,7 +36,7 @@ type rememberedServer struct {
 	// items has the latest row of each item, and rows has all of them.
 	items map[string]store.MirrorItem
 	rows  []store.MirrorItem
-	// marks has what earlier Mirrors marked there without it being remembered, by item.
+	// marks has what was marked there without it being remembered, by item.
 	marks map[string][]store.MirrorMark
 }
 
@@ -251,7 +251,13 @@ func (m mirrorMemory) addTo(sources []mirror.Source) ([]mirror.Source, error) {
 			if err != nil {
 				return nil, err
 			}
-			r.MayBeUnwatched = len(server.marks[id]) > 0
+			for _, mark := range server.marks[id] {
+				if mark.MarkedAs == store.MarkedAsUnwatched {
+					r.MayBeUnwatched = true
+					continue
+				}
+				r.MarkedPlays = append(r.MarkedPlays, mirror.MarkedPlay{ShownAt: mark.ShownPlayedAt, RealAt: mark.RealPlayedAt})
+			}
 			remembered[id] = r
 		}
 		if i < len(sources) {
@@ -422,7 +428,7 @@ func statesSettled(server rememberedServer, unwatches map[sourceItem]mirror.Unwa
 	for _, item := range server.rows {
 		u, isFound := unwatches[sourceItem{server.source.ID, item.ItemID}]
 		at := listing{item.LibraryKey, item.ItemID}
-		if !isFound || u.Outcome == mirror.UnwatchWaiting || server.onlyUndated && !u.ByUndatedPlay || seen[at] {
+		if !isFound || u.Outcome == mirror.UnwatchWaiting || server.onlyUndated && !u.ByPlaySinceRead || seen[at] {
 			continue
 		}
 		seen[at] = true

@@ -46,9 +46,9 @@ WHERE media_source_id = $1;
 DELETE FROM mirror_items WHERE media_source_id = $1;
 
 -- name: ListMirrorMarksSinceRead :many
-SELECT DISTINCT r.id, r.media_source_identity, r.item_id, r.attempted_at
+SELECT DISTINCT r.id, r.media_source_identity, r.item_id, r.marked_as, r.attempted_at, r.shown_played_at, r.real_played_at
 FROM mirror_items mi
 JOIN media_sources ms ON ms.id = mi.media_source_id
 JOIN mirror_records r ON r.user_id = ms.user_id AND r.media_source_identity = mi.server_identity AND r.item_id = mi.item_id AND r.attempted_at >= mi.read_at
-WHERE ms.user_id = $1 AND r.marked_as = 'unwatched' AND r.written_by = 'mirror' AND r.outcome <> 'failed'
+WHERE ms.user_id = $1 AND (r.marked_as = 'watched' OR r.written_by = 'mirror') AND r.outcome <> 'failed'
 ORDER BY r.id;

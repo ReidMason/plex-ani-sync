@@ -40,9 +40,23 @@ type Remembered struct {
 	Episodes []KnownEpisode
 	// MayBeUnwatched means a Mirror marked it as unwatched after it was last seen, or tried to without a clear answer.
 	MayBeUnwatched bool
+	// MarkedPlays are what a Mirror or a Restore may have marked it as played with after it was last seen.
+	MarkedPlays []MarkedPlay
 	// Outstanding is nil unless an unwatch made elsewhere is outstanding for it.
 	Outstanding *Outstanding
 }
+
+// MarkedPlay has the dates its server can show for it, each of which is nil when it isn't known.
+type MarkedPlay struct{ ShownAt, RealAt *time.Time }
+
+// isMarkedPlay says whether a play with the date its server shows may be one a Mirror or a Restore made.
+func (r Remembered) isMarkedPlay(shownAt *time.Time) bool {
+	return slices.ContainsFunc(r.MarkedPlays, func(p MarkedPlay) bool {
+		return shownAt == nil || isSameDate(p.ShownAt, *shownAt) || isSameDate(p.RealAt, *shownAt)
+	})
+}
+
+func isSameDate(a *time.Time, b time.Time) bool { return a != nil && dateKey(*a) == dateKey(b) }
 
 // WaitingEpisode is kept with a waiting unwatch, so that its Episode is still known while the server is Unavailable.
 type WaitingEpisode struct {
@@ -88,10 +102,10 @@ type Unwatch struct {
 	Reason  string
 	// IsNew means no earlier run noticed it.
 	IsNew bool
-	// ByUndatedPlay means it was cancelled by a play without a date, which a later comparison can't tell was made since.
-	ByUndatedPlay bool
-	SeenWatchedAt time.Time
-	Episodes      []WaitingEpisode
+	// ByPlaySinceRead means it was cancelled by a play of an item that was unplayed when last read, which a later comparison may not be able to tell.
+	ByPlaySinceRead bool
+	SeenWatchedAt   time.Time
+	Episodes        []WaitingEpisode
 }
 
 // NewStart is an unplayed item that can't be told to be unwatched, as what was remembered isn't about it.
@@ -274,12 +288,12 @@ func (p *pooledShow) isRestoredSince(pool []Source, inFile []*heldEpisode, since
 	})
 }
 
-// isMarkedByUserSince is for a play without a date, which may be from since the unwatched item was last seen Watched.
+// isMarkedByUserSince is for a play of an item that was unplayed when last read, whatever date the User gave it.
 func (p *pooledShow) isMarkedByUserSince(pool []Source, inFile []*heldEpisode) bool {
 	return slices.ContainsFunc(inFile, func(c *heldEpisode) bool {
 		i := p.holding[c]
 		r, isKnown := pool[i.source].Remembered[i.id]
-		return c.counts && c.lastPlayedAt == nil && isKnown && !r.Watched && !i.mirrored && isSameAddedDate(i.addedAt, r.AddedAt)
+		return c.counts && isKnown && !r.Watched && !i.mirrored && !r.isMarkedPlay(i.shownPlayedAt) && isSameAddedDate(i.addedAt, r.AddedAt)
 	})
 }
 
@@ -394,7 +408,7 @@ func (p *pooledShow) withSkippedUnwatches(pool []Source, source int, skipped []S
 }
 
 func (p *pooledShow) unwatchOf(pool []Source, u unwatched, outcome UnwatchOutcome, reason string) Unwatch {
-	out := Unwatch{ReportedEpisode: p.reported(pool, u.item, u.ref()), ItemID: u.id, Outcome: outcome, Reason: reason, IsNew: u.isNew, ByUndatedPlay: reason == reasonMarkedSince, SeenWatchedAt: u.seenAt}
+	out := Unwatch{ReportedEpisode: p.reported(pool, u.item, u.ref()), ItemID: u.id, Outcome: outcome, Reason: reason, IsNew: u.isNew, ByPlaySinceRead: reason == reasonMarkedSince, SeenWatchedAt: u.seenAt}
 	for _, e := range u.holds {
 		out.Episodes = append(out.Episodes, p.waitingEpisode(e))
 	}

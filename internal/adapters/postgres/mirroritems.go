@@ -37,7 +37,7 @@ func (s *Store) ListMirrorMarksSinceRead(ctx context.Context, userID int64) ([]s
 	}
 	out := make([]store.MirrorMark, len(rows))
 	for i, r := range rows {
-		out[i] = store.MirrorMark{MediaSourceIdentity: r.MediaSourceIdentity, ItemID: r.ItemID, AttemptedAt: r.AttemptedAt.Time}
+		out[i] = store.MirrorMark{MediaSourceIdentity: r.MediaSourceIdentity, ItemID: r.ItemID, MarkedAs: store.MarkedAs(r.MarkedAs), AttemptedAt: r.AttemptedAt.Time, ShownPlayedAt: timePtr(r.ShownPlayedAt), RealPlayedAt: timePtr(r.RealPlayedAt)}
 	}
 	return out, nil
 }

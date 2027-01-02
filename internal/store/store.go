@@ -260,7 +260,10 @@ type MirrorItemState struct {
 type MirrorMark struct {
 	MediaSourceIdentity string
 	ItemID              string
+	MarkedAs            MarkedAs
 	AttemptedAt         time.Time
+	// ShownPlayedAt and RealPlayedAt are as in a FalsePlay. A server can have been given the real one without confirming it.
+	ShownPlayedAt, RealPlayedAt *time.Time
 }
 
 // RestorePlan is sealed, as it can hold private notes.
@@ -531,7 +534,7 @@ type Store interface {
 	SaveMirrorRun(ctx context.Context, userID int64, r MirrorRun) error
 	LastMirrorRun(ctx context.Context, userID int64) (MirrorRun, error)
 	ListMirrorItems(ctx context.Context, userID int64) ([]MirrorItem, error)
-	// ListMirrorMarksSinceRead has what a Mirror marked as unwatched after the item was last remembered, oldest first.
+	// ListMirrorMarksSinceRead has what was marked after the item was last remembered, oldest first, apart from what a Restore marked as unwatched.
 	ListMirrorMarksSinceRead(ctx context.Context, userID int64) ([]MirrorMark, error)
 	// SaveMirrorItems keeps what was read from one server through any of these Media Sources, for each that still mirrors the item's Library. One that can't be copied
 	// from now keeps no unwatches, whatever it allowed when it was read.
