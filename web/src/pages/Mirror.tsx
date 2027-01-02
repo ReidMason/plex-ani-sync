@@ -18,9 +18,11 @@ import {
   useLastMirrorRun,
   useMediaSources,
   useMirrorPlan,
+  useScheduledMirror,
 } from "@/api";
 import { AppLink } from "@/components/AppLink";
 import { MediaSourceKind, kindNames } from "@/components/MediaSourceKind";
+import { ScheduledMirror } from "@/components/ScheduledMirror";
 import { Time } from "@/components/Time";
 import { UnavailableWarning } from "@/components/UnavailableWarning";
 import { countOf } from "@/format";
@@ -310,7 +312,9 @@ const readNothing = ({ failure, marked, unwatched, failed }: MirrorRun) => failu
 
 const unlessNone = (count: number, what: string) => (count > 0 ? [`${count.toLocaleString()} ${what}`] : []);
 
-function runSummary({ marked, unwatched, notNeeded, alreadyUnwatched, playedSince, failed, skipped }: MirrorRun) {
+function runSummary({ failure, marked, unwatched, notNeeded, alreadyUnwatched, playedSince, failed, skipped }: MirrorRun) {
+  const changes = marked + unwatched + notNeeded + alreadyUnwatched + playedSince + failed.length;
+  if (changes === 0 && !failure) return ["nothing to change", ...(skipped.length > 0 ? [skippedSummary(skipped)] : [])].join(", ");
   return [
     `${countOf(marked, "episode")} marked as played`,
     ...unlessNone(unwatched, "marked unwatched"),
@@ -322,13 +326,21 @@ function runSummary({ marked, unwatched, notNeeded, alreadyUnwatched, playedSinc
   ].join(", ");
 }
 
+const runTriggers = { manual: "Manual", scheduled: "Scheduled" };
+
 function LastRun({ run }: { run: MirrorRun }) {
+  const willRetry = useScheduledMirror().data?.willRetry && run.trigger === "scheduled";
   return (
     <SwapFade swapKey={run.ranAt} className="flex flex-col gap-3">
       <Text tone="muted">
-        {readNothing(run) ? "Tried" : "Last ran"} <Time value={run.ranAt} /> · {readNothing(run) ? "nothing was marked" : runSummary(run)}
+        {readNothing(run) ? "Tried" : "Last ran"} <Time value={run.ranAt} /> · {runTriggers[run.trigger]} · {readNothing(run) ? "nothing was marked" : runSummary(run)}
       </Text>
-      {run.failure && <Alert variant="destructive">{mirrorFailure(run.failure)}</Alert>}
+      {run.failure && (
+        <Alert variant="destructive">
+          {mirrorFailure(run.failure)}
+          {willRetry && ". It will be tried again within the hour"}
+        </Alert>
+      )}
       <ServerNotices servers={run}>{!run.failure && "The other servers were mirrored."}</ServerNotices>
       <Left title="Failed" left={run.failed} defaultOpen />
       <Left title="Skipped" left={run.skipped} defaultOpen={false} />
@@ -343,7 +355,7 @@ function missingFrom(sources: ListedMediaSource[]) {
   return toCopyFrom.some((from) => toCopyTo.some((to) => to.id !== from.id)) ? null : "a different server to copy to";
 }
 
-const refreshedByRun = ["mirror-last-run", "mirror-records", "anime"];
+const refreshedByRun = ["mirror-last-run", "mirror-schedule", "mirror-records", "anime"];
 
 export function Mirror() {
   const queryClient = useQueryClient();
@@ -370,7 +382,8 @@ export function Mirror() {
   const elsewhere = useRunFromElsewhere(useActiveMirror(), "mirror-plan", make.isPending || run.isPending, refreshedByRun);
   const making = make.isPending || elsewhere.kind === "plan";
   const mirroring = run.isPending || elsewhere.kind === "mirror";
-  const cannotStart = sources === undefined || missing !== null || elsewhere.isPending;
+  const isSettingUp = elsewhere.kind === "starting_point";
+  const cannotStart = sources === undefined || missing !== null || elsewhere.isPending || isSettingUp;
   const start = (mutation: typeof make | typeof run) => {
     make.reset();
     run.reset();
@@ -419,6 +432,7 @@ export function Mirror() {
           </CardContent>
         </Card>
       </section>
+      <ScheduledMirror isSettingUp={isSettingUp} />
       <section aria-labelledby="mirror-plan" className="flex flex-col gap-6">
         <Card size="sm">
           <CardContent className="flex flex-col gap-3">

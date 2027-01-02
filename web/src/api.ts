@@ -522,6 +522,7 @@ export interface MirrorPlan extends MirrorServers {
 /** The last time Mirror ran, or tried to. Counts are of episodes. */
 export interface MirrorRun extends MirrorServers {
   ranAt: string;
+  trigger: "manual" | "scheduled";
   /** An error code for why it couldn't happen, or "interrupted". */
   failure?: string;
   marked: number;
@@ -557,7 +558,8 @@ export function useLastMirrorRun() {
 }
 
 interface ActiveMirror {
-  kind: "plan" | "mirror";
+  /** A starting point only reads the servers, once the scheduled mirror is turned on. */
+  kind: "plan" | "mirror" | "starting_point";
   startedAt: string;
 }
 
@@ -570,6 +572,25 @@ export function useActiveMirror() {
     queryFn: (): Promise<ActiveMirror | null> => requestJSON("/api/mirror/run", { failure: "Could not check whether Mirror is running" }),
     refetchInterval: ({ state }) => (state.data ? runPollMs : false),
   });
+}
+
+interface ScheduledMirror {
+  enabled: boolean;
+  timezone: string;
+  nextRunAt?: string;
+  /** Today's run is still to be made, so one that couldn't happen is tried again by the hourly check. */
+  willRetry: boolean;
+}
+
+export function useScheduledMirror() {
+  return useQuery({
+    queryKey: ["mirror-schedule"],
+    queryFn: (): Promise<ScheduledMirror> => requestJSON("/api/mirror/schedule", { failure: "Could not check whether the scheduled mirror is on" }),
+  });
+}
+
+export async function setScheduledMirror(enabled: boolean): Promise<void> {
+  await request("/api/mirror/schedule", { method: "PUT", body: { enabled }, failure: "Saving failed" });
 }
 
 const mirrorErrors: Record<string, string> = {
@@ -613,6 +634,7 @@ export function mirrorNow(): Promise<MirrorRun> {
 export interface MirrorRecord {
   id: number;
   writtenBy: "mirror" | "restore";
+  trigger: "manual" | "scheduled";
   markedAs: "watched" | "unwatched";
   attemptedAt: string;
   showTitle: string;

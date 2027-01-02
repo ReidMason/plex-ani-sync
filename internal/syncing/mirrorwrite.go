@@ -66,8 +66,9 @@ type serverWrites struct {
 	source   store.MediaSource
 	identity string
 	opened   mediasource.OpenSource
-	// writtenBy is kept in each record.
+	// writtenBy and trigger are kept in each record.
 	writtenBy store.MirrorWriter
+	trigger   syncTrigger
 	// whyNotAllowed is asked just before each write, unless it is nil. An answer stops the rest.
 	whyNotAllowed func(context.Context) string
 
@@ -76,8 +77,8 @@ type serverWrites struct {
 	stopped    string
 }
 
-func (sy *syncer) newServerWrites(userID int64, source store.MediaSource, identity string, opened mediasource.OpenSource, writtenBy store.MirrorWriter) *serverWrites {
-	return &serverWrites{syncer: sy, userID: userID, source: source, identity: identity, opened: opened, writtenBy: writtenBy}
+func (sy *syncer) newServerWrites(userID int64, source store.MediaSource, identity string, opened mediasource.OpenSource, writtenBy store.MirrorWriter, trigger syncTrigger) *serverWrites {
+	return &serverWrites{syncer: sy, userID: userID, source: source, identity: identity, opened: opened, writtenBy: writtenBy, trigger: trigger}
 }
 
 // writeFile marks the copies in one file, in turn. Whether Plex marks the others along with the first is unknown, so all are recorded before any is sent.
@@ -253,7 +254,7 @@ func (w *serverWrites) whyRefused(ctx context.Context) string {
 func (w *serverWrites) recordOf(c *copyToMark, as store.MarkedAs) store.MirrorRecord {
 	ids := c.ExternalIDs
 	return store.MirrorRecord{
-		UserID: w.userID, WrittenBy: w.writtenBy, MarkedAs: as, AttemptedAt: w.now(), MediaSourceURL: w.source.URL, MediaSourceKind: w.source.Kind, MediaSourceIdentity: w.identity, ItemID: c.itemID,
+		UserID: w.userID, WrittenBy: w.writtenBy, Trigger: string(w.trigger), MarkedAs: as, AttemptedAt: w.now(), MediaSourceURL: w.source.URL, MediaSourceKind: w.source.Kind, MediaSourceIdentity: w.identity, ItemID: c.itemID,
 		ShowTitle: c.showTitle, EpisodeTitle: c.Title, RealPlayedAt: c.LastPlayedAt,
 		Episode: store.MirroredEpisode{
 			ShowTVDBID: c.tvdbID, Season: c.Season, Number: c.Number, LastNumber: c.LastNumber, TVDBID: ids.TVDB, TMDBID: ids.TMDB, IMDBID: ids.IMDB,

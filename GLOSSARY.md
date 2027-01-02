@@ -78,8 +78,12 @@ _Avoid_: Unplay, removal (that is in a Restore Plan)
 The Episodes a Mirror would mark as played or unwatched, and on which Media Source, plus those skipped and why, as they were when it was made. It is a dry run: nothing on it is approved or applied, and a Mirror reads the Media Sources afresh without using or changing it. The latest one is kept until another is made.
 _Avoid_: Sync Plan
 
+**Scheduled Mirror**:
+A Mirror the project makes for a User every day at midnight, once enabled, after the Daily Backup and before the Scheduled Sync. It applies every change unattended, like one the User starts, and leaves the Mirror Plan alone. Turning it on changes no Media Source, but remembers what is Watched, so that an Unwatch before the first run is noticed. One that couldn't happen or was cut short is tried again every hour; one that only missed an Unavailable Media Source, or failed some changes, counts as done. A User who enabled it after the most recent midnight waits for the next.
+_Avoid_: Auto mirror, background mirror
+
 **Mirror Record**:
-A permanent note of one attempt to mark an Episode as played or unwatched on a Media Source: which User, Episode and server, which of the two, whether it worked, and for a play the play date the server then showed and the real one, if known. Kept after the Media Source is removed, so a date Mirror created is never taken for a real one. The User doesn't approve what a Mirror changes, so this is where they can review it. A Restore keeps the same note of each Episode it marks, saying that it was a Restore.
+A permanent note of one attempt to mark an Episode as played or unwatched on a Media Source: which User, Episode and server, which of the two, whether a Scheduled Mirror or the User started it, whether it worked, and for a play the play date the server then showed and the real one, if known. Kept after the Media Source is removed, so a date Mirror created is never taken for a real one. The User doesn't approve what a Mirror changes, so this is where they can review it. A Restore keeps the same note of each Episode it marks, saying that it was a Restore.
 _Avoid_: Audit Record (that is a change on a Tracker)
 
 **False Play**:
@@ -145,7 +149,7 @@ A copy of one Media Source's watched state, or of one Tracker's list, as it was 
 _Avoid_: Snapshot, export, archive
 
 **Daily Backup**:
-A Backup the project makes of each Media Source and Tracker that has none from that day yet, after midnight and before the Scheduled Sync. On for every User until they switch it off. It is deleted after 30 days, unless it is the newest of its Media Source or Tracker, or the newest that isn't incomplete.
+A Backup the project makes of each Media Source and Tracker that has none from that day yet, after midnight and before the Scheduled Mirror and the Scheduled Sync. On for every User until they switch it off. It is deleted after 30 days, unless it is the newest of its Media Source or Tracker, or the newest that isn't incomplete.
 _Avoid_: Scheduled backup, auto backup
 
 **Restore**:

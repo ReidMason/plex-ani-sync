@@ -142,6 +142,16 @@ type EnabledSchedule struct {
 	LastSucceededAt *time.Time
 }
 
+// ScheduledMirror is one User's setting.
+type ScheduledMirror struct {
+	Enabled bool
+	// EnabledAt is nil while it is off.
+	EnabledAt       *time.Time
+	LastSucceededAt *time.Time
+	// NeedsStartingPoint is true from when it is turned on until the servers were read for it.
+	NeedsStartingPoint bool
+}
+
 type SyncPlan struct {
 	Plan       []byte
 	ComputedAt time.Time
@@ -251,9 +261,11 @@ const (
 
 // MirrorRecord is one attempt by a Mirror or a Restore to mark an item on a Media Source, which may since have been removed.
 type MirrorRecord struct {
-	ID              int64
-	UserID          int64
-	WrittenBy       MirrorWriter
+	ID        int64
+	UserID    int64
+	WrittenBy MirrorWriter
+	// Trigger is what started it, "manual" or "scheduled".
+	Trigger         string
 	MarkedAs        MarkedAs
 	AttemptedAt     time.Time
 	MediaSourceURL  string
@@ -455,7 +467,14 @@ type Store interface {
 
 	Schedule(ctx context.Context, userID int64) (Schedule, error)
 	UpsertSchedule(ctx context.Context, userID int64, enabled bool, mode string, now time.Time) error
-	// ListUsersWithDailyWork returns the IDs of Users with daily Backups or the Scheduled Sync switched on.
+	// ScheduledMirror returns ErrNotFound when the User has never turned it on or off.
+	ScheduledMirror(ctx context.Context, userID int64) (ScheduledMirror, error)
+	// SetScheduledMirror says whether a starting point is needed, which turning on one that is already on doesn't change.
+	SetScheduledMirror(ctx context.Context, userID int64, enabled bool, now time.Time) (needsStartingPoint bool, err error)
+	// FinishStartingPoint does nothing when the setting was turned on again since enabledAt.
+	FinishStartingPoint(ctx context.Context, userID int64, enabledAt time.Time) error
+	MarkScheduledMirrorSucceeded(ctx context.Context, userID int64, at time.Time) error
+	// ListUsersWithDailyWork returns the IDs of Users with daily Backups, the Scheduled Mirror or the Scheduled Sync switched on.
 	ListUsersWithDailyWork(ctx context.Context) ([]int64, error)
 	// EnabledSchedule returns ErrNotFound when the User's schedule is off or they have no Tracker.
 	EnabledSchedule(ctx context.Context, userID int64) (EnabledSchedule, error)

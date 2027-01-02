@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// ActiveMirror is a Mirror Plan being made, or a Mirror running.
+// ActiveMirror is a Mirror Plan being made, a Mirror running, or the servers being read for the starting point of one.
 type ActiveMirror struct {
 	Kind      ActiveMirrorKind `json:"kind"`
 	StartedAt time.Time        `json:"startedAt"`
@@ -17,6 +17,8 @@ type ActiveMirrorKind string
 const (
 	ActiveMirrorPlan ActiveMirrorKind = "plan"
 	ActiveMirrorRun  ActiveMirrorKind = "mirror"
+	// ActiveMirrorStartingPoint only reads the servers.
+	ActiveMirrorStartingPoint ActiveMirrorKind = "starting_point"
 )
 
 // BackupRun is Backups being made, of every Media Source and Tracker unless it names one.
@@ -97,31 +99,61 @@ func (c *runCoordinator) compute(ctx context.Context, userID int64, fn func() (S
 }
 
 func (c *runCoordinator) execute(userID int64, run *activeRun, fn func() (SyncPlan, error)) (SyncPlan, bool, error) {
-	defer func() {
-		c.mu.Lock()
-		delete(c.active, userID)
-		c.mu.Unlock()
-		close(run.done)
-	}()
+	defer c.end(userID, run)
 	run.plan, run.err = fn()
 	return run.plan, true, run.err
 }
 
 // exclusive keeps every other run for the User out until release is called; ok=false means one is already active.
 func (c *runCoordinator) exclusive(userID int64, reported reportedRun) (release func(), ok bool) {
+	t, ok := c.takeTurn(userID, reported)
+	return t.end, ok
+}
+
+// turn is an exclusive run made up of several parts.
+type turn struct {
+	coordinator *runCoordinator
+	userID      int64
+	run         *activeRun
+}
+
+func (c *runCoordinator) takeTurn(userID int64, reported reportedRun) (t turn, ok bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if _, busy := c.active[userID]; busy {
-		return nil, false
+		return turn{}, false
 	}
-	run := &activeRun{exclusive: true, reported: reported, done: make(chan struct{})}
-	c.active[userID] = run
-	return func() {
-		c.mu.Lock()
+	t = turn{coordinator: c, userID: userID, run: &activeRun{exclusive: true, reported: reported, done: make(chan struct{})}}
+	c.active[userID] = t.run
+	return t, true
+}
+
+func (t turn) report(reported reportedRun) {
+	t.coordinator.mu.Lock()
+	defer t.coordinator.mu.Unlock()
+	t.run.reported = reported
+}
+
+// end does nothing once compute has ended it.
+func (t turn) end() { t.coordinator.end(t.userID, t.run) }
+
+// compute is the last part of a turn. Other callers can join it, like any sync.
+func (t turn) compute(fn func() (SyncPlan, error)) (SyncPlan, bool, error) {
+	c, last := t.coordinator, &activeRun{done: make(chan struct{})}
+	c.mu.Lock()
+	c.active[t.userID] = last
+	c.mu.Unlock()
+	close(t.run.done)
+	return c.execute(t.userID, last, fn)
+}
+
+func (c *runCoordinator) end(userID int64, run *activeRun) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.active[userID] == run {
 		delete(c.active, userID)
-		c.mu.Unlock()
 		close(run.done)
-	}, true
+	}
 }
 
 // awaitIdle waits until the User has no active run, or returns ctx's error.

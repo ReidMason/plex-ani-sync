@@ -413,6 +413,23 @@ func (s *Store) UpsertSchedule(ctx context.Context, userID int64, enabled bool, 
 	return s.q.UpsertScheduledSync(ctx, dbgen.UpsertScheduledSyncParams{UserID: userID, Enabled: enabled, Mode: mode, Now: ts(now)})
 }
 
+func (s *Store) ScheduledMirror(ctx context.Context, userID int64) (store.ScheduledMirror, error) {
+	r, err := s.q.GetScheduledMirror(ctx, userID)
+	return found(store.ScheduledMirror{Enabled: r.Enabled, EnabledAt: timePtr(r.EnabledAt), LastSucceededAt: timePtr(r.LastSucceededAt), NeedsStartingPoint: r.NeedsStartingPoint}, err)
+}
+
+func (s *Store) SetScheduledMirror(ctx context.Context, userID int64, enabled bool, now time.Time) (bool, error) {
+	return s.q.UpsertScheduledMirror(ctx, dbgen.UpsertScheduledMirrorParams{UserID: userID, Enabled: enabled, Now: ts(now)})
+}
+
+func (s *Store) FinishStartingPoint(ctx context.Context, userID int64, enabledAt time.Time) error {
+	return s.q.FinishStartingPoint(ctx, dbgen.FinishStartingPointParams{UserID: userID, EnabledAt: ts(enabledAt)})
+}
+
+func (s *Store) MarkScheduledMirrorSucceeded(ctx context.Context, userID int64, at time.Time) error {
+	return s.q.MarkScheduledMirrorSucceeded(ctx, dbgen.MarkScheduledMirrorSucceededParams{UserID: userID, LastSucceededAt: ts(at)})
+}
+
 func (s *Store) ListUsersWithDailyWork(ctx context.Context) ([]int64, error) {
 	return s.q.ListUsersWithDailyWork(ctx)
 }
@@ -482,7 +499,7 @@ func (s *Store) LastMirrorRun(ctx context.Context, userID int64) (store.MirrorRu
 func (s *Store) InsertMirrorRecord(ctx context.Context, r store.MirrorRecord) (int64, error) {
 	e := r.Episode
 	return s.q.InsertMirrorRecord(ctx, dbgen.InsertMirrorRecordParams{
-		UserID: r.UserID, WrittenBy: string(r.WrittenBy), MarkedAs: string(r.MarkedAs), AttemptedAt: ts(r.AttemptedAt), MediaSourceUrl: r.MediaSourceURL, MediaSourceKind: r.MediaSourceKind, ItemID: r.ItemID,
+		UserID: r.UserID, WrittenBy: string(r.WrittenBy), Trigger: r.Trigger, MarkedAs: string(r.MarkedAs), AttemptedAt: ts(r.AttemptedAt), MediaSourceUrl: r.MediaSourceURL, MediaSourceKind: r.MediaSourceKind, ItemID: r.ItemID,
 		ShowTvdbID: e.ShowTVDBID, ShowTitle: r.ShowTitle, Season: int32(e.Season), EpisodeNumber: int4(e.Number), LastEpisodeNumber: int4(e.LastNumber),
 		EpisodeTitle: r.EpisodeTitle, EpisodeTvdbID: e.TVDBID, EpisodeTmdbID: e.TMDBID, EpisodeImdbID: e.IMDBID,
 		RealPlayedAt: tsOrNull(r.RealPlayedAt), Outcome: string(r.Result.Outcome), Failure: r.Result.Failure, MediaSourceIdentity: r.MediaSourceIdentity,
@@ -503,7 +520,7 @@ func (s *Store) ListMirrorRecords(ctx context.Context, userID int64) ([]store.Mi
 	out := make([]store.MirrorRecord, len(rows))
 	for i, r := range rows {
 		out[i] = store.MirrorRecord{
-			ID: r.ID, UserID: userID, WrittenBy: store.MirrorWriter(r.WrittenBy), MarkedAs: store.MarkedAs(r.MarkedAs), AttemptedAt: r.AttemptedAt.Time, MediaSourceURL: r.MediaSourceUrl, MediaSourceKind: r.MediaSourceKind,
+			ID: r.ID, UserID: userID, WrittenBy: store.MirrorWriter(r.WrittenBy), Trigger: r.Trigger, MarkedAs: store.MarkedAs(r.MarkedAs), AttemptedAt: r.AttemptedAt.Time, MediaSourceURL: r.MediaSourceUrl, MediaSourceKind: r.MediaSourceKind,
 			ShowTitle: r.ShowTitle, EpisodeTitle: r.EpisodeTitle,
 			Episode: store.MirroredEpisode{Season: int(r.Season), Number: intPtr(r.EpisodeNumber), LastNumber: intPtr(r.LastEpisodeNumber)},
 			Result:  store.MirrorResult{Outcome: store.MirrorOutcome(r.Outcome), Failure: r.Failure},

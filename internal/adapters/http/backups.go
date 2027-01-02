@@ -74,15 +74,22 @@ func (h *handlers) dailyBackups(w http.ResponseWriter, r *http.Request, s store.
 }
 
 func (h *handlers) setDailyBackups(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
+	if enabled, ok := decodeSwitch(w, r); ok {
+		h.noContent(w, h.Sync.SetDailyBackups(r.Context(), s.UserID, enabled))
+	}
+}
+
+// decodeSwitch answers the request itself when it doesn't say whether to enable something.
+func decodeSwitch(w http.ResponseWriter, r *http.Request) (enabled, ok bool) {
 	var body struct {
 		Enabled *bool `json:"enabled"`
 	}
 	if !decodeJSON(w, r, &body, maxSmallBodyBytes, codeInvalidBody) {
-		return
+		return false, false
 	}
 	if body.Enabled == nil {
 		writeError(w, http.StatusBadRequest, codeInvalidBody)
-		return
+		return false, false
 	}
-	h.noContent(w, h.Sync.SetDailyBackups(r.Context(), s.UserID, *body.Enabled))
+	return *body.Enabled, true
 }

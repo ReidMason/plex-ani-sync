@@ -67,3 +67,18 @@ func (h *handlers) listMirrorRecords(w http.ResponseWriter, r *http.Request, s s
 	}
 	writeJSON(w, records)
 }
+
+func (h *handlers) scheduledMirror(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
+	scheduled, err := h.Sync.ScheduledMirror(r.Context(), s.UserID)
+	if err != nil {
+		internalError(w, h.Logger, err)
+		return
+	}
+	writeJSON(w, scheduled)
+}
+
+func (h *handlers) setScheduledMirror(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
+	if enabled, ok := decodeSwitch(w, r); ok {
+		h.noContent(w, h.Sync.SetScheduledMirror(r.Context(), s.UserID, enabled))
+	}
+}

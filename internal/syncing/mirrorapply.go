@@ -73,7 +73,7 @@ func changesOf(plan mirror.Plan) []*mirrorChange {
 }
 
 // applyMirror makes each change on its own, leaving its outcome in its copies.
-func (sy *syncer) applyMirror(ctx context.Context, userID int64, work mirrorWork, changes []*mirrorChange) error {
+func (sy *syncer) applyMirror(ctx context.Context, userID int64, work mirrorWork, changes []*mirrorChange, trigger syncTrigger) error {
 	if len(changes) == 0 {
 		return nil
 	}
@@ -102,7 +102,7 @@ func (sy *syncer) applyMirror(ctx context.Context, userID int64, work mirrorWork
 		servers.Go(func() {
 			// Opening it again could mark them for someone else, if the User has signed in to it as another person since.
 			defer sy.dropCachedShows(context.WithoutCancel(ctx), read.selection, read.opened.SignInID())
-			writes := sy.newServerWrites(userID, read.source, read.identity, read.opened, store.WrittenByMirror)
+			writes := sy.newServerWrites(userID, read.source, read.identity, read.opened, store.WrittenByMirror, trigger)
 			writes.whyNotAllowed = func(ctx context.Context) string { return sy.whyNoLongerCopiedTo(ctx, userID, read.source.ID, server) }
 			if len(toWatch) > 0 {
 				writes.writeAll(ctx, copiesOf(toWatch))

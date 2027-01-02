@@ -15,6 +15,7 @@ type mirrorRecord struct {
 	ID          int64         `json:"id"`
 	AttemptedAt time.Time     `json:"attemptedAt"`
 	WrittenBy   string        `json:"writtenBy"`
+	Trigger     string        `json:"trigger"`
 	MarkedAs    string        `json:"markedAs"`
 	ShowTitle   string        `json:"showTitle"`
 	Episode     mirrorEpisode `json:"episode"`

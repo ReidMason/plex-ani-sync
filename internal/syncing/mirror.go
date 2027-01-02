@@ -95,8 +95,17 @@ type mirrorWork struct {
 }
 
 // workOutMirror reads the pool afresh and compares it with what is remembered, without changing that. It fails like readMirrorPool.
-func (sy *syncer) workOutMirror(ctx context.Context, userID int64) (work mirrorWork, err error) {
-	if work.pool, err = sy.readMirrorPool(ctx, userID); err != nil {
+func (sy *syncer) workOutMirror(ctx context.Context, userID int64) (mirrorWork, error) {
+	pool, err := sy.readMirrorPool(ctx, userID)
+	if err != nil {
+		return mirrorWork{}, err
+	}
+	return sy.compareWithMemory(ctx, userID, pool)
+}
+
+func (sy *syncer) compareWithMemory(ctx context.Context, userID int64, pool mirrorPoolRead) (work mirrorWork, err error) {
+	work.pool = pool
+	if work.pool.sources, err = sy.mirrorSources(ctx, userID, pool.reads); err != nil {
 		return mirrorWork{}, err
 	}
 	if work.memory, err = sy.recall(ctx, userID, work.pool); err != nil {

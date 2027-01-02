@@ -23,7 +23,7 @@ func TestKeepingTheLastMirrorRunLeavesEarlierPlansAndRecordsAlone(t *testing.T) 
 		t.Fatal(err)
 	}
 	record := store.MirrorRecord{
-		UserID: uid, WrittenBy: store.WrittenByMirror, MarkedAs: store.MarkedAsWatched, AttemptedAt: at, Result: store.MirrorResult{Outcome: store.MirrorSucceeded}, MediaSourceURL: "http://plex", MediaSourceKind: "plex",
+		UserID: uid, Trigger: "manual", WrittenBy: store.WrittenByMirror, MarkedAs: store.MarkedAsWatched, AttemptedAt: at, Result: store.MirrorResult{Outcome: store.MirrorSucceeded}, MediaSourceURL: "http://plex", MediaSourceKind: "plex",
 		MediaSourceIdentity: "plex:1", ItemID: "7", ShowTitle: "Frieren", Episode: store.MirroredEpisode{ShowTVDBID: 77, Season: 1, Number: ptr(1)},
 	}
 	if _, err := s.InsertMirrorRecord(ctx, record); err != nil {

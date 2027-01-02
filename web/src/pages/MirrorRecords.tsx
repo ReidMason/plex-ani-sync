@@ -11,7 +11,7 @@ const outcomes = {
   unconfirmed: { label: "Unconfirmed", variant: "warning" },
 } as const;
 
-const writers = { mirror: "Mirror", restore: "Restore" };
+const triggers = { manual: "Manual", scheduled: "Scheduled" };
 
 const compareEpisodes = (a: MirrorRecord, b: MirrorRecord) =>
   a.episode.season - b.episode.season || (a.episode.number ?? Infinity) - (b.episode.number ?? Infinity) || 0;
@@ -31,7 +31,7 @@ const columns: RecordColumn<MirrorRecord>[] = [
         <span className="font-medium">{r.showTitle}</span>
         <Text as="span" tone="muted">
           {" "}
-          · {writers[r.writtenBy]}
+          · {r.writtenBy === "restore" ? "Restore" : triggers[r.trigger]}
           {r.markedAs === "unwatched" && " · Marked as unwatched"}
         </Text>
       </>
