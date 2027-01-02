@@ -23,8 +23,14 @@ const (
 func (sy *syncer) log(ctx context.Context) *slog.Logger { return logging.From(ctx, sy.logger) }
 
 func (sy *syncer) startMirrorLog(ctx context.Context, userID int64, kind ActiveMirrorKind, trigger syncTrigger) context.Context {
-	logger := sy.logger.With("run_id", ids.Random()[:runIDLength], "mirror_kind", kind)
-	logger.Info("mirror started", "user_id", userID, "trigger", trigger)
+	return sy.startMirrorLogAs(ctx, newRunID(), userID, kind, trigger)
+}
+
+func newRunID() string { return ids.Random()[:runIDLength] }
+
+func (sy *syncer) startMirrorLogAs(ctx context.Context, runID string, userID int64, kind ActiveMirrorKind, trigger syncTrigger, more ...any) context.Context {
+	logger := sy.logger.With("run_id", runID, "mirror_kind", kind)
+	logger.Info("mirror started", append([]any{"user_id", userID, "trigger", trigger}, more...)...)
 	return logging.With(ctx, logger)
 }
 
@@ -39,27 +45,31 @@ func (sy *syncer) logMirrorFailure(ctx context.Context, err error) {
 func (sy *syncer) logPlannedMirror(ctx context.Context, plan mirrorPlanContent) {
 	changes := changesOf(plan.Plan)
 	for _, c := range changes {
-		sy.logChange(ctx, c, "planned", whyChanged(c))
+		sy.logChange(ctx, slog.LevelDebug, c, "planned", whyChanged(c))
 	}
 	plays, unwatches := splitByKind(changes)
 	sy.log(ctx).Info("mirror finished", "outcome", "planned", "shows", len(plan.Shows), "changes", countChanges(plays), "unwatches", countChanges(unwatches), "skipped", countLeft(plan.Skipped), "unavailable_media_sources", len(plan.Unavailable))
 }
 
 func (sy *syncer) logMirrored(ctx context.Context, run mirrorRunContent, changes []*mirrorChange) {
+	level := slog.LevelDebug
+	if run.Trigger == triggerWebhook {
+		level = slog.LevelInfo
+	}
 	for _, c := range changes {
 		outcome, failure := c.outcome()
 		isUnwatch := c.MarkAs == mirror.MarkAsUnwatched
 		switch {
 		case outcome == copyKept:
-			sy.logChange(ctx, c, "failed", failure)
+			sy.logChange(ctx, level, c, "failed", failure)
 		case outcome == copyPlayedSince:
-			sy.logChange(ctx, c, "left_alone", "Played again since it was read")
+			sy.logChange(ctx, level, c, "left_alone", "Played again since it was read")
 		case outcome == copyWritten:
-			sy.logChange(ctx, c, "marked", whyChanged(c))
+			sy.logChange(ctx, level, c, "marked", whyChanged(c))
 		case isUnwatch:
-			sy.logChange(ctx, c, "not_needed", "Unwatched since it was read")
+			sy.logChange(ctx, level, c, "not_needed", "Unwatched since it was read")
 		default:
-			sy.logChange(ctx, c, "not_needed", "Played since it was read")
+			sy.logChange(ctx, level, c, "not_needed", "Played since it was read")
 		}
 	}
 	failed := make([]mirror.Skipped, len(run.Failed))
@@ -92,8 +102,8 @@ func whyChanged(c *mirrorChange) string {
 	return reasonWatchedElsewhere
 }
 
-func (sy *syncer) logChange(ctx context.Context, c *mirrorChange, outcome, reason string) {
-	sy.log(ctx).Debug("mirror change", "show", c.showTitle, "episode", placeOf(c.EpisodeRef), "media_source_id", c.mediaSource.ID, "media_source_kind", c.mediaSource.Kind, "marked_as", c.MarkAs, "outcome", outcome, "reason", reason)
+func (sy *syncer) logChange(ctx context.Context, level slog.Level, c *mirrorChange, outcome, reason string) {
+	sy.log(ctx).Log(ctx, level, "mirror change", "show", c.showTitle, "episode", placeOf(c.EpisodeRef), "media_source_id", c.mediaSource.ID, "media_source_kind", c.mediaSource.Kind, "marked_as", c.MarkAs, "outcome", outcome, "reason", reason)
 }
 
 func (sy *syncer) logByReason(ctx context.Context, msg string, left []mirror.Skipped) {

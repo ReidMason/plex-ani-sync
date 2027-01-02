@@ -181,6 +181,7 @@ func New(ctx context.Context, cfg Config) (http.Handler, func(), error) {
 		Now:          cfg.Clock.Now,
 		Logger:       cfg.Logger,
 	})
+	webhookService.Subscribe(syncService.MirrorMessage)
 	if cfg.OnWebhookMessage != nil {
 		webhookService.Subscribe(cfg.OnWebhookMessage)
 	}

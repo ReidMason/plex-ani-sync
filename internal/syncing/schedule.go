@@ -153,14 +153,26 @@ func (sc *schedule) runDailyWork(ctx context.Context) {
 }
 
 func (sc *schedule) runDailyWorkOf(ctx context.Context, userID int64) {
+	sc.runDueWorkOf(ctx, userID)
+	if ctx.Err() == nil {
+		sc.setMissedStartingPoint(ctx, userID)
+	}
+}
+
+func (sc *schedule) runDueWorkOf(ctx context.Context, userID int64) {
 	scheduled, err := sc.scheduledMirror(ctx, userID)
 	if err != nil {
 		sc.logScheduledMirrorError(ctx, userID, err)
 		return
 	}
-	if scheduled.Enabled {
+	webhook, err := sc.sync.webhookMirror(ctx, userID)
+	if err != nil {
+		sc.logScheduledMirrorError(ctx, userID, err)
+		return
+	}
+	// Messages that waited for the Backup would otherwise be mirrored before the Sync, which then waits an hour.
+	if scheduled.Enabled || webhook.Enabled {
 		sc.runInOneTurn(ctx, userID)
-		sc.setMissedStartingPoint(ctx, userID)
 		return
 	}
 	limit := dailyBackupLimitWithoutSync

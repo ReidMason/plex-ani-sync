@@ -37,51 +37,74 @@ type mirrorPoolRead struct {
 	reads       []sourceRead
 	unavailable []unavailableSource
 	sources     []mirror.Source
+	// only has the TVDB IDs of the Shows that were read, and is nil when everything was.
+	only shownIDs
 }
 
-// readMirrorPool needs a server to copy from and a different one to copy to. It returns ErrMirrorAllOff, ErrNothingToCopyFrom, ErrNothingToCopyTo or
-// ErrMirrorPoolSameServer when they aren't set up, and a TooFewReachableError when they can't be read.
+type shownIDs map[int64]bool
+
+func (o shownIDs) has(tvdbID int64) bool { return o == nil || o[tvdbID] }
+
+// mirrorSetUp is the servers in Mirror as they are set up now.
+type mirrorSetUp struct {
+	servers      []selection
+	unidentified []unavailableSource
+}
+
+// readMirrorPool needs a server to copy from and a different one to copy to. It fails like setUpMirror when they aren't set up, and returns a
+// TooFewReachableError when they can't be read.
 func (sy *syncer) readMirrorPool(ctx context.Context, userID int64) (out mirrorPoolRead, err error) {
-	out, setUp, err := sy.readWhatCanBe(ctx, userID)
+	setUp, err := sy.setUpMirror(ctx, userID)
 	if err != nil {
 		return out, err
 	}
-	if needed := neededServers(setUp, out.reads); len(needed) > 0 {
-		isNeeded := func(u unavailableSource) bool {
-			return slices.ContainsFunc(needed, func(s selection) bool { return s.isReachedBy(u.source.ID) })
-		}
-		return out, TooFewReachableError{Unavailable: toUnavailableJSON(slices.DeleteFunc(out.unavailable, func(u unavailableSource) bool { return !isNeeded(u) }))}
+	if out, err = sy.readWhatCanBe(ctx, userID, setUp, readWithFiles); err != nil {
+		return out, err
+	}
+	return out, setUp.whyTooFew(out)
+}
+
+// setUpMirror returns ErrMirrorAllOff, ErrNothingToCopyFrom, ErrNothingToCopyTo or ErrMirrorPoolSameServer when there is nothing to mirror between.
+func (sy *syncer) setUpMirror(ctx context.Context, userID int64) (out mirrorSetUp, err error) {
+	pool, err := sy.mirrorPool(ctx, userID)
+	if err != nil {
+		return out, err
+	}
+	if err := whatIsMissing(pool); err != nil {
+		return out, err
+	}
+	if out.servers, out.unidentified, err = sy.identifyServers(ctx, userID, pool); err != nil {
+		return out, err
+	}
+	if len(out.servers)+len(out.unidentified) < minMirrorSources {
+		return out, ErrMirrorPoolSameServer
 	}
 	return out, nil
 }
 
-// readWhatCanBe fails like readMirrorPool when the servers aren't set up, but not when too few can be read.
-func (sy *syncer) readWhatCanBe(ctx context.Context, userID int64) (out mirrorPoolRead, setUp []selection, err error) {
-	pool, err := sy.mirrorPool(ctx, userID)
-	if err != nil {
-		return out, nil, err
+func (sy *syncer) readWhatCanBe(ctx context.Context, userID int64, setUp mirrorSetUp, read libraryReader) (out mirrorPoolRead, err error) {
+	if out.reads, out.unavailable, err = sy.readServers(ctx, userID, setUp.servers, read); err != nil {
+		return out, err
 	}
-	if err := whatIsMissing(pool); err != nil {
-		return out, nil, err
-	}
-	servers, unidentified, err := sy.identifyServers(ctx, userID, pool)
-	if err != nil {
-		return out, nil, err
-	}
-	setUp = slices.Clone(servers)
-	for _, u := range unidentified {
-		setUp = append(setUp, newSelection(u.source, nil))
-	}
-	if len(setUp) < minMirrorSources {
-		return out, nil, ErrMirrorPoolSameServer
-	}
-	out.reads, out.unavailable, err = sy.readServers(ctx, userID, servers)
-	if err != nil {
-		return out, nil, err
-	}
-	out.unavailable = append(out.unavailable, unidentified...)
+	out.unavailable = append(out.unavailable, setUp.unidentified...)
 	slices.SortFunc(out.unavailable, func(a, b unavailableSource) int { return cmp.Compare(a.source.ID, b.source.ID) })
-	return out, setUp, nil
+	return out, nil
+}
+
+// whyTooFew returns a TooFewReachableError unless there is a server to copy from and a different one to copy to among those read.
+func (s mirrorSetUp) whyTooFew(pool mirrorPoolRead) error {
+	all := slices.Clone(s.servers)
+	for _, u := range s.unidentified {
+		all = append(all, newSelection(u.source, nil))
+	}
+	needed := neededServers(all, pool.reads)
+	if len(needed) == 0 {
+		return nil
+	}
+	isNotNeeded := func(u unavailableSource) bool {
+		return !slices.ContainsFunc(needed, func(s selection) bool { return s.isReachedBy(u.source.ID) })
+	}
+	return TooFewReachableError{Unavailable: toUnavailableJSON(slices.DeleteFunc(slices.Clone(pool.unavailable), isNotNeeded))}
 }
 
 // whatIsMissing is for servers that each take part, so any two with a way to copy from and to are enough.
@@ -172,9 +195,9 @@ func (sy *syncer) identifyServers(ctx context.Context, userID int64, pool []sele
 }
 
 // readServers reads each server through the first of its Media Sources that works.
-func (sy *syncer) readServers(ctx context.Context, userID int64, servers []selection) (reads []sourceRead, unavailable []unavailableSource, err error) {
+func (sy *syncer) readServers(ctx context.Context, userID int64, servers []selection, read libraryReader) (reads []sourceRead, unavailable []unavailableSource, err error) {
 	for len(servers) > 0 {
-		readable, failed, err := sy.readSources(ctx, userID, servers, readWithFiles)
+		readable, failed, err := sy.readSources(ctx, userID, servers, read)
 		if err != nil {
 			return nil, nil, err
 		}

@@ -18,3 +18,11 @@ func (s *Server) SetMissing(itemID string, missing bool) {
 	defer s.mu.Unlock()
 	s.episode(itemID).missing = missing
 }
+
+// MoveToShow makes an item an episode of another Show, as identifying it again can.
+func (s *Server) MoveToShow(itemID, show, showID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.episode(itemID)
+	e.Show, e.ShowID = show, showID
+}

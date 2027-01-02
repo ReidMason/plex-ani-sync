@@ -76,13 +76,15 @@ func (sy *syncer) MirrorNow(userID int64) (MirrorRun, error) {
 	return sy.runMirror(sy.runCtx, userID, triggerManual)
 }
 
-// runMirror is the only way Mirror changes a Media Source. The caller must hold the User's exclusive turn. The run is kept as their last one, even when
+func newMirrorRun(trigger syncTrigger) mirrorRunContent {
+	return mirrorRunContent{Trigger: trigger, Failed: []failedChanges{}, Skipped: []mirror.Skipped{}, mirrorPoolJSON: mirrorPoolJSON{Unavailable: []unavailableJSON{}}}
+}
+
+// runMirror mirrors everything. The caller must hold the User's exclusive turn. The run is kept as their last one, even when
 // it returns why it couldn't happen.
 func (sy *syncer) runMirror(ctx context.Context, userID int64, trigger syncTrigger) (MirrorRun, error) {
 	ctx = sy.startMirrorLog(ctx, userID, ActiveMirrorRun, trigger)
-	run := MirrorRun{RanAt: sy.now(), mirrorRunContent: mirrorRunContent{
-		Trigger: trigger, Failed: []failedChanges{}, Skipped: []mirror.Skipped{}, mirrorPoolJSON: mirrorPoolJSON{Unavailable: []unavailableJSON{}},
-	}}
+	run := MirrorRun{RanAt: sy.now(), mirrorRunContent: newMirrorRun(trigger)}
 	runErr := sy.mirrorEverything(ctx, userID, &run.mirrorRunContent)
 	if runErr != nil {
 		run.Failure = whyMirrorFailed(ctx, runErr)
@@ -112,6 +114,11 @@ func (sy *syncer) mirrorEverything(ctx context.Context, userID int64, run *mirro
 	if err != nil {
 		return err
 	}
+	return sy.carryOut(ctx, userID, work, run)
+}
+
+// carryOut makes the changes and remembers what was read and marked.
+func (sy *syncer) carryOut(ctx context.Context, userID int64, work mirrorWork, run *mirrorRunContent) error {
 	changes := changesOf(work.plan.Plan)
 	if err := sy.applyMirror(ctx, userID, work, changes, run.Trigger); err != nil {
 		return err

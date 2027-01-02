@@ -28,6 +28,7 @@ type Server struct {
 	hold          chan struct{}
 	arrived       chan struct{}
 	requests      int
+	paths         []string
 	libraries     []library
 	episodes      map[string][]episode
 	guids         map[string]map[string][]string
@@ -138,6 +139,7 @@ func (s *Server) misbehave(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		down, garbled, hold, arrived := s.down, s.garbled, s.hold, s.arrived
+		s.paths = append(s.paths, r.URL.Path)
 		s.mu.Unlock()
 		if hold != nil {
 			arrived <- struct{}{}
@@ -373,6 +375,13 @@ func (s *Server) Requests() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.requests
+}
+
+// Paths returns the path of every request so far, in the order they came.
+func (s *Server) Paths() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.paths)
 }
 
 func (s *Server) sections(w http.ResponseWriter, r *http.Request) {

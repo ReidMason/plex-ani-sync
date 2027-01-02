@@ -430,6 +430,19 @@ func (s *Store) MarkScheduledMirrorSucceeded(ctx context.Context, userID int64, 
 	return s.q.MarkScheduledMirrorSucceeded(ctx, dbgen.MarkScheduledMirrorSucceededParams{UserID: userID, LastSucceededAt: ts(at)})
 }
 
+func (s *Store) WebhookMirror(ctx context.Context, userID int64) (store.WebhookMirror, error) {
+	r, err := s.q.GetWebhookMirror(ctx, userID)
+	return found(store.WebhookMirror{Enabled: r.Enabled, EnabledAt: timePtr(r.EnabledAt), NeedsStartingPoint: r.NeedsStartingPoint}, err)
+}
+
+func (s *Store) SetWebhookMirror(ctx context.Context, userID int64, enabled bool, now time.Time) (bool, error) {
+	return s.q.UpsertWebhookMirror(ctx, dbgen.UpsertWebhookMirrorParams{UserID: userID, Enabled: enabled, Now: ts(now)})
+}
+
+func (s *Store) FinishWebhookStartingPoint(ctx context.Context, userID int64, enabledAt time.Time) error {
+	return s.q.FinishWebhookStartingPoint(ctx, dbgen.FinishWebhookStartingPointParams{UserID: userID, EnabledAt: ts(enabledAt)})
+}
+
 func (s *Store) ListUsersWithDailyWork(ctx context.Context) ([]int64, error) {
 	return s.q.ListUsersWithDailyWork(ctx)
 }

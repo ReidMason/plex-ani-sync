@@ -47,6 +47,7 @@ type Options struct {
 type Service struct {
 	*syncer
 	*schedule
+	*webhookMirrors
 	stop func()
 }
 
@@ -60,7 +61,7 @@ func (s stopFuncs) runReversed() {
 	}
 }
 
-// New loads the mapping dataset and starts the background workers; call Close to stop them.
+// New loads the mapping dataset and starts the background workers; call Close to stop them, once MirrorMessage is no longer called.
 func New(ctx context.Context, o Options) (*Service, error) {
 	o.Clock = cmp.Or[Clock](o.Clock, RealClock{})
 	o.DatasetRefreshInterval = cmp.Or(o.DatasetRefreshInterval, defaultDatasetRefreshInterval)
@@ -113,7 +114,8 @@ func New(ctx context.Context, o Options) (*Service, error) {
 	stops.add(o.Clock.Every(scheduleCheckInterval, func() { sc.runDailyWork(runCtx) }))
 	stops.add(stopRuns)
 	sc.runDailyWork(runCtx)
-	return &Service{syncer: sy, schedule: sc, stop: stops.runReversed}, nil
+	mirrors := &webhookMirrors{sync: sy, runs: &sc.scheduler.runs, wait: o.Clock.Wait, waiting: map[int64]*webhookGroup{}}
+	return &Service{syncer: sy, schedule: sc, webhookMirrors: mirrors, stop: stops.runReversed}, nil
 }
 
 func (s *Service) Close() { s.stop() }
