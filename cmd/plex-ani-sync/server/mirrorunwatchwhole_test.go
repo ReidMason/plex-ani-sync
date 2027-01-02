@@ -175,6 +175,45 @@ func TestAFileUnwatchedHalfwayIsFinishedByTheNextRun(t *testing.T) {
 	})
 }
 
+func TestPlayingTheRestOfAFileUnwatchedHalfwayKeepsThatPlayAndTheUnwatch(t *testing.T) {
+	forEachListing(t, func(t *testing.T, listed jellyfinservertest.Episode) {
+		for name, unwatched := range map[string]int{"first episode": 0, "second episode": 1} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				p, b, plex, jellyfin := doubleFileMirrored(t, listed)
+				left := 1 - unwatched
+				jellyfin.Unwatch(jellyfinItem(0), "alice")
+				b.mirrorLeavingWaiting(plex, plexItem(left))
+				sent := len(plex.Unmarks())
+				p.clock.Advance(time.Hour)
+				playedAt := p.clock.Now()
+				plex.PlayAt(plexItem(left), playedAt)
+
+				for range 2 {
+					p.clock.Advance(time.Hour)
+					assertNothingLeft(t, b.mustMakeMirrorPlan())
+					run := b.mustMirror()
+					run.assertCounts(t, 0, 0, 0)
+					run.assertUnwatched(t, 0, 0, 0)
+				}
+
+				if got := len(plex.Unmarks()); got != sent {
+					t.Errorf("%d unwatches sent after the play, want none", got-sent)
+				}
+				if got := plex.PlaysOf(plexItem(left)); got.Count == 0 || !got.Last.Equal(playedAt) {
+					t.Errorf("the episode played since has %+v, want its play at %s", got, playedAt)
+				}
+				if got := plex.PlaysOf(plexItem(unwatched)); got.Count != 0 {
+					t.Errorf("the unwatched episode has %+v, want no plays", got)
+				}
+				if got := jellyfin.PlaysOf(jellyfinItem(0), "alice"); got.Count != 0 {
+					t.Errorf("the file on Jellyfin has %+v, want no plays as half of it is unwatched", got)
+				}
+			})
+		}
+	})
+}
+
 func TestNoEpisodeOfAFileIsUnwatchedWhenOneWasPlayedSinceItWasRead(t *testing.T) {
 	t.Parallel()
 	p, b, plex, jellyfin := doubleFileMirrored(t, jellyfinListings["1x5"])
