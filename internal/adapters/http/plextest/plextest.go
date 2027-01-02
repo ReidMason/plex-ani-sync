@@ -11,6 +11,8 @@ import (
 	"testing"
 )
 
+const firstAccountID = 5001
+
 type pin struct {
 	id    int64
 	code  string
@@ -23,11 +25,13 @@ type TV struct {
 	mu        sync.Mutex
 	pins      map[int64]*pin
 	usernames map[string]string
-	clientIDs []string
-	nextID    int64
-	down      bool
-	lookups   int
-	resources map[string][]Resource
+	// accountIDs are by token. Tokens issued for the same username are of one account.
+	accountIDs map[string]int64
+	clientIDs  []string
+	nextID     int64
+	down       bool
+	lookups    int
+	resources  map[string][]Resource
 }
 
 // Connection is one address plex.tv lists for a server.
@@ -49,7 +53,7 @@ type Resource struct {
 
 func New(t *testing.T) *TV {
 	t.Helper()
-	tv := &TV{pins: map[int64]*pin{}, usernames: map[string]string{}, resources: map[string][]Resource{}}
+	tv := &TV{pins: map[int64]*pin{}, usernames: map[string]string{}, accountIDs: map[string]int64{}, resources: map[string][]Resource{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v2/pins", tv.createPIN)
 	mux.HandleFunc("GET /api/v2/pins/{id}", tv.getPIN)
@@ -82,9 +86,24 @@ func (tv *TV) Approve(code, token, username string) {
 			p.token = token
 		}
 	}
+	tv.identify(token, username)
 	tv.usernames[token] = username
 }
 
+func (tv *TV) identify(token, username string) {
+	if tv.accountIDs[token] != 0 {
+		return
+	}
+	for other, name := range tv.usernames {
+		if name == username {
+			tv.accountIDs[token] = tv.accountIDs[other]
+			return
+		}
+	}
+	tv.accountIDs[token] = firstAccountID + int64(len(tv.accountIDs))
+}
+
+// SetUsername renames the account holding token.
 func (tv *TV) SetUsername(token, username string) {
 	tv.mu.Lock()
 	defer tv.mu.Unlock()
@@ -169,13 +188,15 @@ func (tv *TV) getPIN(w http.ResponseWriter, r *http.Request) {
 func (tv *TV) user(w http.ResponseWriter, r *http.Request) {
 	tv.mu.Lock()
 	tv.lookups++
-	username, ok := tv.usernames[r.Header.Get("X-Plex-Token")]
+	token := r.Header.Get("X-Plex-Token")
+	username, ok := tv.usernames[token]
+	id := tv.accountIDs[token]
 	tv.mu.Unlock()
 	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	writeJSON(w, map[string]any{"username": username})
+	writeJSON(w, map[string]any{"id": id, "username": username})
 }
 
 func (tv *TV) listResources(w http.ResponseWriter, r *http.Request) {

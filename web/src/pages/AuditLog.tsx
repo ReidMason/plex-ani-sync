@@ -9,12 +9,16 @@ const outcomeLabels = {
   succeeded: "Succeeded",
   failed: "Failed",
   not_attempted: "Not attempted",
+  unconfirmed: "Unconfirmed",
 };
+
+const triggerLabels = { manual: "Manual", scheduled: "Scheduled", restore: "Restore" };
 
 const outcomeVariants = {
   succeeded: "success",
   failed: "destructive",
   not_attempted: "neutral",
+  unconfirmed: "warning",
 } as const;
 
 const showTitle = (r: AuditRecord) => r.title || `AniList #${r.anilistId}`;
@@ -41,7 +45,7 @@ const columns: RecordColumn<AuditRecord>[] = [
         <span className="font-medium">{showTitle(r)}</span>
         <Text as="span" tone="muted">
           {" "}
-          · {r.trigger === "manual" ? "Manual" : "Scheduled"}
+          · {triggerLabels[r.trigger]}
         </Text>
       </>
     ),
@@ -52,8 +56,8 @@ const columns: RecordColumn<AuditRecord>[] = [
     cell: (r) => (
       <ul className="flex flex-wrap items-center gap-2">
         {describeChanges(r).map((c) => (
-          <li key={c.kind}>
-            {c.kind === "progress" ? (
+          <li key={c.text}>
+            {c.kind === "progress" || c.kind === "detail" ? (
               c.text
             ) : (
               <Badge variant="primary" appearance="subtle">
@@ -68,7 +72,16 @@ const columns: RecordColumn<AuditRecord>[] = [
   {
     label: "Outcome",
     compare: compareBy((r) => outcomeLabels[r.outcome]),
-    cell: (r) => <Badge variant={outcomeVariants[r.outcome]}>{outcomeLabels[r.outcome]}</Badge>,
+    cell: (r) => (
+      <div className="flex flex-col items-start gap-1">
+        <Badge variant={outcomeVariants[r.outcome]}>{outcomeLabels[r.outcome]}</Badge>
+        {r.details?.failure && (
+          <Text as="span" size="sm" tone="muted" className="min-w-48 whitespace-normal">
+            {r.details.failure}
+          </Text>
+        )}
+      </div>
+    ),
   },
 ];
 
@@ -91,7 +104,7 @@ export function AuditLog() {
       <Tabs defaultValue="anilist">
         <TabsList>
           <TabsTrigger value="anilist">AniList</TabsTrigger>
-          <TabsTrigger value="mirror">Mirror</TabsTrigger>
+          <TabsTrigger value="mirror">Media servers</TabsTrigger>
         </TabsList>
         <TabsContent value="anilist">
           <AuditRecords />

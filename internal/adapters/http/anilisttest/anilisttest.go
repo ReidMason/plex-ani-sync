@@ -35,10 +35,14 @@ type ListEntry struct {
 	Status   string
 	Progress int
 	Episodes *int
+	// Details is nil for an Entry with nothing else saved on it.
+	Details *EntryDetails
 }
 
 type Host struct {
 	URL string
+
+	accounts map[string]*account
 
 	mu        sync.Mutex
 	media     map[int]Media
@@ -62,6 +66,8 @@ type Host struct {
 	throttleSeconds int
 	writeSizes      []int
 	writeTokens     []string
+	writeQueries    []string
+	changes         entryChanges
 
 	approver     string
 	deny         bool
@@ -74,7 +80,7 @@ type Host struct {
 
 func New(t *testing.T) *Host {
 	t.Helper()
-	h := &Host{media: map[int]Media{}, lists: map[string][]ListEntry{}, private: map[string]bool{}, codes: map[string]string{}, tokens: map[string]string{}}
+	h := &Host{accounts: map[string]*account{}, media: map[int]Media{}, lists: map[string][]ListEntry{}, private: map[string]bool{}, codes: map[string]string{}, tokens: map[string]string{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /oauth/authorize", h.authorize)
 	mux.HandleFunc("POST /oauth/token", h.token)
@@ -372,7 +378,7 @@ func (h *Host) save(account string, entry ListEntry) {
 	list := h.lists[account]
 	for i := range list {
 		if list[i].MediaID == entry.MediaID {
-			entry.Episodes = list[i].Episodes
+			entry.Episodes, entry.Details = list[i].Episodes, list[i].Details
 			list[i] = entry
 			return
 		}
@@ -390,6 +396,14 @@ func (h *Host) serve(w http.ResponseWriter, r *http.Request) {
 		} `json:"variables"`
 	}
 	_ = json.Unmarshal(raw, &body)
+	if strings.Contains(body.Query, "mediaListOptions") || strings.Contains(body.Query, "mediaId_not_in") {
+		h.serveDetailedList(w, r, raw)
+		return
+	}
+	if strings.Contains(body.Query, "mediaId_in") {
+		h.serveSomeEntries(w, r, raw)
+		return
+	}
 	if strings.Contains(body.Query, "Viewer") {
 		h.serveViewer(w, r)
 		return
@@ -399,6 +413,13 @@ func (h *Host) serve(w http.ResponseWriter, r *http.Request) {
 			Variables map[string]json.RawMessage `json:"variables"`
 		}
 		_ = json.Unmarshal(raw, &all)
+		if strings.Contains(body.Query, "change0:") {
+			h.serveEntryChanges(w, r, body.Query, all.Variables)
+			return
+		}
+		h.mu.Lock()
+		h.writeQueries = append(h.writeQueries, body.Query)
+		h.mu.Unlock()
 		h.serveWrite(w, r, all.Variables)
 		return
 	}

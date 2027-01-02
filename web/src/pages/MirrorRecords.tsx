@@ -11,6 +11,8 @@ const outcomes = {
   unconfirmed: { label: "Unconfirmed", variant: "warning" },
 } as const;
 
+const writers = { mirror: "Mirror", restore: "Restore" };
+
 const compareEpisodes = (a: MirrorRecord, b: MirrorRecord) =>
   a.episode.season - b.episode.season || (a.episode.number ?? Infinity) - (b.episode.number ?? Infinity) || 0;
 
@@ -24,7 +26,16 @@ const columns: RecordColumn<MirrorRecord>[] = [
   {
     label: "Show",
     compare: (a, b) => a.showTitle.localeCompare(b.showTitle) || compareEpisodes(a, b),
-    cell: (r) => <span className="font-medium">{r.showTitle}</span>,
+    cell: (r) => (
+      <>
+        <span className="font-medium">{r.showTitle}</span>
+        <Text as="span" tone="muted">
+          {" "}
+          · {writers[r.writtenBy]}
+          {r.markedAs === "unwatched" && " · Marked as unwatched"}
+        </Text>
+      </>
+    ),
   },
   {
     label: "Episode",
@@ -60,11 +71,11 @@ const columns: RecordColumn<MirrorRecord>[] = [
 export function MirrorRecords() {
   return (
     <RecordTable
-      name="Mirror history"
+      name="Media server changes"
       records={useMirrorRecords()}
       columns={columns}
-      empty="Mirror has not marked any episodes yet."
-      loadError="Could not load the Mirror history"
+      empty="No episodes have been marked on your media servers yet."
+      loadError="Could not load the media server changes"
     />
   );
 }

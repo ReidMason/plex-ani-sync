@@ -14,7 +14,7 @@ const (
 	failureUnreadable    = "Not tried, because this server could not be read"
 	failureStopped       = "Not tried, because the server stopped answering"
 	failureSignIn        = "The server rejected its sign-in. Sign in to it again"
-	failureNoAccess      = "The server refused to mark it as played"
+	failureNoAccess      = "The server refused to mark it"
 	failureItemGone      = "The server no longer has it"
 	failureUnconfirmed   = "The server gave no clear answer, so it may or may not have been marked"
 	failureServerError   = "The server answered with an error"
@@ -23,7 +23,7 @@ const (
 
 var (
 	// ErrChangesNotInPlan means a chosen change isn't in the stored plan, such as when a newer one replaced it.
-	ErrChangesNotInPlan = errors.New("chosen changes are not in the stored mirror plan")
+	ErrChangesNotInPlan = errors.New("chosen changes are not in the stored plan")
 	// ErrSharedFileSplit means only some of the changes sharing a file were chosen, though writing them might mark the others.
 	ErrSharedFileSplit = errors.New("changes sharing a file must be chosen together")
 )
@@ -75,7 +75,7 @@ func (sy *syncer) ApplyMirrorPlan(userID int64, chosen []MirrorChange) (MirrorAp
 	if len(chosen) == 0 {
 		return MirrorApplied{}, ErrInvalidItems
 	}
-	release, ok := sy.coordinator.exclusive(userID, &MirrorRun{Kind: MirrorRunApply, StartedAt: sy.now()})
+	release, ok := sy.coordinator.exclusive(userID, reportedRun{mirror: &MirrorRun{Kind: MirrorRunApply, StartedAt: sy.now()}})
 	if !ok {
 		return MirrorApplied{}, ErrSyncInProgress
 	}
@@ -233,7 +233,7 @@ func (sy *syncer) falsePlays(ctx context.Context, userID int64) (mirror.FalsePla
 			ServerIdentity: r.MediaSourceIdentity, ItemID: r.ItemID, AttemptedAt: r.AttemptedAt,
 			TVDBID: e.ShowTVDBID, EpisodeRef: mirror.EpisodeRef{Season: e.Season, Number: e.Number, LastNumber: e.LastNumber},
 			ExternalIDs:   media.ExternalIDs{TVDB: e.TVDBID, TMDB: e.TMDBID, IMDB: e.IMDBID},
-			ShownPlayedAt: r.ShownPlayedAt, RealPlayedAt: r.RealPlayedAt,
+			ShownPlayedAt: r.ShownPlayedAt, RealPlayedAt: r.RealPlayedAt, UnwatchedAt: r.UnwatchedAt,
 		}
 	}
 	return mirror.NewFalsePlays(plays), nil

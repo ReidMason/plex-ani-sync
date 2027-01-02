@@ -1,0 +1,15 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/:/progress",
+    "query": {
+      "key": "1001",
+      "identifier": "com.plexapp.plugins.library",
+      "time": "300000",
+      "state": "stopped"
+    }
+  },
+  "status": 200,
+  "contentType": "text/html",
+  "body": null
+}

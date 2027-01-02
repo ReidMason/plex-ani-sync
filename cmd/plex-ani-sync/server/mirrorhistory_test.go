@@ -14,6 +14,8 @@ import (
 type mirrorRecord struct {
 	ID          int64         `json:"id"`
 	AttemptedAt time.Time     `json:"attemptedAt"`
+	WrittenBy   string        `json:"writtenBy"`
+	MarkedAs    string        `json:"markedAs"`
 	ShowTitle   string        `json:"showTitle"`
 	Episode     mirrorEpisode `json:"episode"`
 	MediaSource struct {
@@ -68,12 +70,12 @@ func TestEveryMirrorWriteIsListedNewestFirst(t *testing.T) {
 	b.mustApplyMirrorPlan(changes[1])
 
 	records := b.mirrorRecords()
-	assertRecords(t, records, "Frieren 1x2 succeeded", "Frieren 1x2 failed: The server refused to mark it as played", "Frieren 1x1 succeeded")
+	assertRecords(t, records, "Frieren 1x2 succeeded", "Frieren 1x2 failed: The server refused to mark it", "Frieren 1x1 succeeded")
 	for i, r := range records {
 		if want := testStart.Add(time.Duration(2-i) * time.Hour); !r.AttemptedAt.Equal(want) {
 			t.Errorf("record %d attempted at %s, want %s", i, r.AttemptedAt, want)
 		}
-		if r.MediaSource.URL != jellyfin.URL || r.MediaSource.Kind != "jellyfin" || r.Episode.Title != "x" {
+		if r.MediaSource.URL != jellyfin.URL || r.MediaSource.Kind != "jellyfin" || r.WrittenBy != "mirror" || r.MarkedAs != "watched" || r.Episode.Title != "x" {
 			t.Errorf("record %d: %+v", i, r)
 		}
 	}

@@ -233,7 +233,7 @@ describe("Mirror page", () => {
     const { user } = await openMirror({ "POST /api/mirror/plan": { status: 409, body: { error: "sync_in_progress" } } });
     await user.click(await screen.findByRole("button", { name: "Make a new plan" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("A sync or Mirror is already running");
+    expect(await screen.findByRole("alert")).toHaveTextContent("A sync, Mirror, backup or restore is already running");
   });
 
   it("lists skipped shows with their server and reason", async () => {

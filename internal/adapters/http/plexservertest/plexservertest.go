@@ -31,7 +31,7 @@ type Server struct {
 
 	machineIdentifier                  func(host string) string
 	now                                func() time.Time
-	marks                              []string
+	marks, unmarks                     []string
 	onMark                             func(ratingKey string)
 	failingMarks                       []string
 	goesDownOnMark, carriesOutLastMark bool
@@ -47,6 +47,7 @@ type episode struct {
 	Title                string `json:"title"`
 	ViewCount            int    `json:"viewCount,omitempty"`
 	LastViewedAt         int64  `json:"lastViewedAt,omitempty"`
+	ViewOffset           int64  `json:"viewOffset,omitempty"`
 	PlexGUID             string `json:"guid"`
 	Guid                 []guid `json:"Guid,omitempty"`
 	Media                []file `json:"Media"`
@@ -72,12 +73,15 @@ type Episode struct {
 	Title        string
 	ViewCount    int
 	LastViewedAt int64
+	// ViewOffset is the resume position in milliseconds, which an unwatched episode can have along with a LastViewedAt.
+	ViewOffset int64
 	// WithoutNumber leaves the number out. No recording shows Plex doing so.
 	WithoutNumber bool
 	// GUIDs are external IDs, such as "tvdb://123".
 	GUIDs []string
 	// File defaults to one of its own. Episodes with the same one share it, but stay separate items.
-	File string
+	File        string
+	WithoutFile bool
 }
 
 func (s *Server) RemoveLibrary(key string) {
@@ -147,8 +151,11 @@ func (s *Server) AddEpisode(libraryKey string, e Episode) {
 	key := libraryKey + "-episode-" + strconv.Itoa(len(s.episodes[libraryKey]))
 	out := episode{
 		RatingKey: key, GrandparentRatingKey: "show-" + e.Show, GrandparentTitle: e.Show, ParentIndex: e.Season,
-		Title: e.Title, ViewCount: e.ViewCount, LastViewedAt: e.LastViewedAt, PlexGUID: "plex://episode/" + key,
+		Title: e.Title, ViewCount: e.ViewCount, LastViewedAt: e.LastViewedAt, ViewOffset: e.ViewOffset, PlexGUID: "plex://episode/" + key,
 		Media: []file{{Part: []part{{File: cmp.Or(e.File, "/media/"+key+".mkv")}}}},
+	}
+	if e.WithoutFile {
+		out.Media = nil
 	}
 	if !e.WithoutNumber {
 		out.Index = &e.Number
@@ -260,6 +267,7 @@ func New(t *testing.T) *Server {
 	mux.HandleFunc("GET /library/sections/{key}/all", s.shows)
 	mux.HandleFunc("GET /library/metadata/{key}", s.metadata)
 	mux.HandleFunc("GET /:/scrobble", s.scrobble)
+	mux.HandleFunc("GET /:/unscrobble", s.unscrobble)
 	srv := httptest.NewServer(s.misbehave(mux))
 	t.Cleanup(srv.Close)
 	s.close = srv.Close

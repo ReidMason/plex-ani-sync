@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import {
   type MediaSource,
@@ -7,7 +7,6 @@ import {
   type MirrorEpisode,
   type MirrorPlan,
   type MirrorPlanEpisode,
-  type MirrorRun,
   TooFewReachable,
   applyMirrorPlan,
   makeMirrorPlan,
@@ -21,6 +20,7 @@ import { Time } from "@/components/Time";
 import { UnavailableWarning } from "@/components/UnavailableWarning";
 import { countOf } from "@/format";
 import { refreshSignIn } from "@/refresh";
+import { useRunFromElsewhere } from "@/useRunFromElsewhere";
 import {
   Accordion,
   AccordionContent,
@@ -61,7 +61,7 @@ function placeOf({ season, number, lastNumber }: MirrorEpisode) {
 
 const heldBy = ({ number, lastNumber }: MirrorEpisode) => (number === null || lastNumber === null ? 1 : lastNumber - number + 1);
 
-const episodeCount = (episodes: MirrorEpisode[]) => episodes.reduce((total, e) => total + heldBy(e), 0);
+export const episodeCount = (episodes: MirrorEpisode[]) => episodes.reduce((total, e) => total + heldBy(e), 0);
 
 export function Place({ episode }: { episode: MirrorEpisode }) {
   return (
@@ -88,7 +88,7 @@ interface Rejections {
   disabled: boolean;
 }
 
-function tickOf(ids: string[], rejected: Set<string>) {
+export function tickOf(ids: string[], rejected: Set<string>) {
   const ticked = ids.filter((id) => !rejected.has(id)).length;
   if (ticked === 0) return false;
   return ticked === ids.length || "indeterminate";
@@ -107,7 +107,7 @@ function GroupCheckbox({ servers, label, rejections, className }: { servers: Ser
   );
 }
 
-function Failures({ episodes }: { episodes: MirrorPlanEpisode[] }) {
+export function Failures({ episodes }: { episodes: (MirrorEpisode & { failure?: string })[] }) {
   const reasons = [...new Set(episodes.flatMap((e) => e.failure ?? []))];
   return reasons.map((reason) => (
     <Text key={reason} size="sm" className="pb-2 text-destructive">
@@ -374,30 +374,6 @@ function planSummary({ shows, skipped }: MirrorPlan) {
   return `${countOf(proposed, "episode")} to mark as played, ${allSkipped} skipped`;
 }
 
-/** Follows a run this page didn't start, or started before the User left it, and says whether it ended without making its plan. */
-function useRunFromElsewhere(startedHere: boolean) {
-  const queryClient = useQueryClient();
-  const { data, isPending } = useMirrorRun();
-  const [madeNoPlan, setMadeNoPlan] = useState(false);
-  const followed = useRef<MirrorRun | null>(null);
-  const run = startedHere ? null : data;
-
-  useEffect(() => {
-    if (startedHere) followed.current = null;
-    else if (run) followed.current = run;
-    else if (run === null && followed.current) {
-      const ended = followed.current;
-      followed.current = null;
-      void queryClient.refetchQueries({ queryKey: ["mirror-plan"] }).then(() => {
-        const plan = queryClient.getQueryData<MirrorPlan | null>(["mirror-plan"]);
-        setMadeNoPlan(ended.kind === "plan" && (!plan || new Date(plan.madeAt) < new Date(ended.startedAt)));
-      });
-    }
-  }, [run, startedHere, queryClient]);
-
-  return { kind: run?.kind, isPending, madeNoPlan, dismiss: () => setMadeNoPlan(false) };
-}
-
 export function Mirror() {
   const queryClient = useQueryClient();
   const stored = useMirrorPlan();
@@ -426,7 +402,7 @@ export function Mirror() {
       refreshSignIn(queryClient);
     },
   });
-  const elsewhere = useRunFromElsewhere(make.isPending || apply.isPending);
+  const elsewhere = useRunFromElsewhere(useMirrorRun(), "mirror-plan", make.isPending || apply.isPending);
   const making = make.isPending || elsewhere.kind === "plan";
   const marking = apply.isPending || elsewhere.kind === "apply";
   const failedToMake = make.isError || elsewhere.madeNoPlan;

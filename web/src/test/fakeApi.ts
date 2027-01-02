@@ -20,6 +20,12 @@ const defaultRoutes: FakeRoutes = {
   "GET /api/me": fakeMe(),
   "GET /api/media-sources": [fakeMediaSource],
   "GET /api/mirror/run": null,
+  "GET /api/backups": [],
+  "GET /api/restore/plan": { status: 404, body: { error: "no_plan" } },
+  "GET /api/restore/run": null,
+  "GET /api/backups/daily": { enabled: true, timezone: "UTC" },
+  "GET /api/backups/status": { run: null, unavailableMediaSources: [], failedTrackers: [] },
+  "GET /api/trackers/anilist": { username: null, authorised: false, authorisationAvailable: true, previousUsername: null },
 };
 
 export interface FakeApi {
@@ -41,7 +47,9 @@ export function installFakeApi(routes: FakeRoutes): FakeApi {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const request = new Request(new URL(String(input instanceof Request ? input.url : input), "http://localhost"), init);
+      // vitest's Request can't read jsdom's files
+      const body = init?.body instanceof Blob ? await init.body.text() : init?.body;
+      const request = new Request(new URL(String(input instanceof Request ? input.url : input), "http://localhost"), { ...init, body });
       api.requests.push(request);
       const key = `${request.method} ${new URL(request.url).pathname}`;
       if (!(key in handlers)) return Response.json({ error: `unhandled ${key}` }, { status: 501 });

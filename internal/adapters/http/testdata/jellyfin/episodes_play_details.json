@@ -1,0 +1,235 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/Items",
+    "query": {
+      "userId": "00000000000000000000000000000002",
+      "parentId": "00000000000000000000000000000007",
+      "includeItemTypes": "Episode",
+      "recursive": "true",
+      "isMissing": "false",
+      "fields": "ProviderIds",
+      "enableUserData": "true",
+      "sortBy": "SortName,DateCreated",
+      "startIndex": "0",
+      "limit": "1000"
+    }
+  },
+  "status": 200,
+  "contentType": "application/json; charset=utf-8",
+  "body": {
+    "Items": [
+      {
+        "Name": "Episode 10",
+        "ServerId": "00000000000000000000000000000001",
+        "Id": "00000000000000000000000000000203",
+        "IndexNumber": 1,
+        "ParentIndexNumber": 0,
+        "ProviderIds": {
+          "Tmdb": "9000110",
+          "Tvdb": "9000110"
+        },
+        "IsFolder": false,
+        "Type": "Episode",
+        "UserData": {
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 0,
+          "IsFavorite": false,
+          "Played": false,
+          "ItemId": "00000000000000000000000000000203"
+        },
+        "SeriesName": "Show 1",
+        "SeriesId": "00000000000000000000000000000201",
+        "SeasonId": "00000000000000000000000000000202",
+        "SeasonName": "Specials",
+        "LocationType": "FileSystem"
+      },
+      {
+        "Name": "Episode 1",
+        "ServerId": "00000000000000000000000000000001",
+        "Id": "00000000000000000000000000000205",
+        "IndexNumber": 1,
+        "ParentIndexNumber": 1,
+        "ProviderIds": {
+          "Tmdb": "9000101",
+          "Tvdb": "9000101"
+        },
+        "IsFolder": false,
+        "Type": "Episode",
+        "UserData": {
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 1,
+          "IsFavorite": false,
+          "LastPlayedDate": "2020-05-06T07:08:09.1234567Z",
+          "Played": true,
+          "ItemId": "00000000000000000000000000000205"
+        },
+        "SeriesName": "Show 1",
+        "SeriesId": "00000000000000000000000000000201",
+        "SeasonId": "00000000000000000000000000000204",
+        "SeasonName": "Season 1",
+        "LocationType": "FileSystem"
+      },
+      {
+        "Name": "Episode 2",
+        "ServerId": "00000000000000000000000000000001",
+        "Id": "00000000000000000000000000000206",
+        "IndexNumber": 2,
+        "ParentIndexNumber": 1,
+        "ProviderIds": {
+          "Tmdb": "9000102",
+          "Tvdb": "9000102"
+        },
+        "IsFolder": false,
+        "Type": "Episode",
+        "UserData": {
+          "PlayedPercentage": 33.33333333333333,
+          "PlaybackPositionTicks": 4000000000,
+          "PlayCount": 1,
+          "IsFavorite": false,
+          "LastPlayedDate": "2026-01-02T03:04:05.9734743Z",
+          "Played": false,
+          "ItemId": "00000000000000000000000000000206"
+        },
+        "SeriesName": "Show 1",
+        "SeriesId": "00000000000000000000000000000201",
+        "SeasonId": "00000000000000000000000000000204",
+        "SeasonName": "Season 1",
+        "LocationType": "FileSystem"
+      },
+      {
+        "Name": "Episode 3",
+        "ServerId": "00000000000000000000000000000001",
+        "Id": "00000000000000000000000000000207",
+        "IndexNumber": 3,
+        "ParentIndexNumber": 1,
+        "ProviderIds": {
+          "Tmdb": "9000103",
+          "Tvdb": "9000103"
+        },
+        "IsFolder": false,
+        "Type": "Episode",
+        "UserData": {
+          "PlayedPercentage": 33.33333333333333,
+          "PlaybackPositionTicks": 4000000000,
+          "PlayCount": 2,
+          "IsFavorite": false,
+          "LastPlayedDate": "2026-01-02T03:04:07.9124819Z",
+          "Played": true,
+          "ItemId": "00000000000000000000000000000207"
+        },
+        "SeriesName": "Show 1",
+        "SeriesId": "00000000000000000000000000000201",
+        "SeasonId": "00000000000000000000000000000204",
+        "SeasonName": "Season 1",
+        "LocationType": "FileSystem"
+      },
+      {
+        "Name": "Episode 4",
+        "ServerId": "00000000000000000000000000000001",
+        "Id": "00000000000000000000000000000208",
+        "IndexNumber": 4,
+        "ParentIndexNumber": 1,
+        "ProviderIds": {
+          "Tmdb": "9000104",
+          "Tvdb": "9000104"
+        },
+        "IsFolder": false,
+        "Type": "Episode",
+        "UserData": {
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 1,
+          "IsFavorite": false,
+          "LastPlayedDate": "2026-01-02T03:04:08.2467654Z",
+          "Played": false,
+          "ItemId": "00000000000000000000000000000208"
+        },
+        "SeriesName": "Show 1",
+        "SeriesId": "00000000000000000000000000000201",
+        "SeasonId": "00000000000000000000000000000204",
+        "SeasonName": "Season 1",
+        "LocationType": "FileSystem"
+      },
+      {
+        "Name": "Episode 5",
+        "ServerId": "00000000000000000000000000000001",
+        "Id": "00000000000000000000000000000209",
+        "IndexNumber": 5,
+        "ParentIndexNumber": 1,
+        "ProviderIds": {
+          "Tmdb": "9000105",
+          "Tvdb": "9000105"
+        },
+        "IsFolder": false,
+        "Type": "Episode",
+        "UserData": {
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 2,
+          "IsFavorite": false,
+          "LastPlayedDate": "2026-01-02T03:04:10.8202713Z",
+          "Played": true,
+          "ItemId": "00000000000000000000000000000209"
+        },
+        "SeriesName": "Show 1",
+        "SeriesId": "00000000000000000000000000000201",
+        "SeasonId": "00000000000000000000000000000204",
+        "SeasonName": "Season 1",
+        "LocationType": "FileSystem"
+      },
+      {
+        "Name": "Episode 6",
+        "ServerId": "00000000000000000000000000000001",
+        "Id": "0000000000000000000000000000020a",
+        "IndexNumber": 6,
+        "ParentIndexNumber": 1,
+        "ProviderIds": {
+          "Tmdb": "9000106",
+          "Tvdb": "9000106"
+        },
+        "IsFolder": false,
+        "Type": "Episode",
+        "UserData": {
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 0,
+          "IsFavorite": false,
+          "Played": false,
+          "ItemId": "0000000000000000000000000000020a"
+        },
+        "SeriesName": "Show 1",
+        "SeriesId": "00000000000000000000000000000201",
+        "SeasonId": "00000000000000000000000000000204",
+        "SeasonName": "Season 1",
+        "LocationType": "FileSystem"
+      },
+      {
+        "Name": "Episode 7",
+        "ServerId": "00000000000000000000000000000001",
+        "Id": "0000000000000000000000000000020b",
+        "IndexNumber": 7,
+        "IndexNumberEnd": 8,
+        "ParentIndexNumber": 1,
+        "ProviderIds": {
+          "Tmdb": "9000107",
+          "Tvdb": "9000107"
+        },
+        "IsFolder": false,
+        "Type": "Episode",
+        "UserData": {
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 1,
+          "IsFavorite": false,
+          "LastPlayedDate": "2020-05-06T07:08:09.1234567Z",
+          "Played": true,
+          "ItemId": "0000000000000000000000000000020b"
+        },
+        "SeriesName": "Show 1",
+        "SeriesId": "00000000000000000000000000000201",
+        "SeasonId": "00000000000000000000000000000204",
+        "SeasonName": "Season 1",
+        "LocationType": "FileSystem"
+      }
+    ],
+    "TotalRecordCount": 8,
+    "StartIndex": 0
+  }
+}

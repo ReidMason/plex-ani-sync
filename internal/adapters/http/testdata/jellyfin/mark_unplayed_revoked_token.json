@@ -1,0 +1,12 @@
+{
+  "request": {
+    "method": "DELETE",
+    "path": "/UserPlayedItems/00000000000000000000000000000205",
+    "query": {
+      "userId": "00000000000000000000000000000002"
+    }
+  },
+  "status": 401,
+  "contentType": null,
+  "body": null
+}

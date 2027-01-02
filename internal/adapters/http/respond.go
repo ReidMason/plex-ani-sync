@@ -45,11 +45,23 @@ const (
 	codeDatabaseUnavailable     errorCode = "database_unavailable"
 	codeAniListNotLinked        errorCode = "anilist_not_linked"
 	codeNoPlan                  errorCode = "no_plan"
+	codeNoMediaSources          errorCode = "no_media_sources"
+	codeBackupUnrecognised      errorCode = "backup_unrecognised"
+	codeBackupDamaged           errorCode = "backup_damaged"
+	codeBackupNewerVersion      errorCode = "backup_newer_version"
+	codeBackupUnknownKind       errorCode = "backup_unknown_kind"
+	codeBackupInvalid           errorCode = "backup_invalid"
 	codeMirrorPoolTooSmall      errorCode = "mirror_pool_too_small"
 	codeMirrorSameServer        errorCode = "mirror_same_server"
 	codeTooFewReachable         errorCode = "too_few_reachable"
 	codeChangesNotInPlan        errorCode = "changes_not_in_plan"
 	codeSharedFileSplit         errorCode = "shared_file_split"
+	codeBackupUnreadable        errorCode = "backup_unreadable"
+	codeBackupNotRestorable     errorCode = "backup_not_restorable"
+	codeNoRestoreTarget         errorCode = "restore_target_missing"
+	codeRestoreTargetDown       errorCode = "restore_target_unavailable"
+	codeRestoreAccountChanged   errorCode = "restore_account_changed"
+	codeRestoreTrackerDown      errorCode = "restore_tracker_unavailable"
 	codeNotFound                errorCode = "not_found"
 	codeThrottled               errorCode = "throttled"
 	codeUserNotFound            errorCode = "user_not_found"
@@ -86,6 +98,8 @@ const (
 	MaxApplyBodyBytes  = 1 << 20
 	// A Mirror Plan can hold every Episode of a server.
 	MaxMirrorApplyBodyBytes = 8 << 20
+	// A Restore Plan can too.
+	MaxRestoreApplyBodyBytes = 8 << 20
 )
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, v any, limit int64, invalidCode errorCode) bool {

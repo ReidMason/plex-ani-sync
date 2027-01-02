@@ -1,13 +1,13 @@
 import { useId } from "react";
 
-import type { MediaSource } from "@/api";
+import type { Backup, MediaSource } from "@/api";
 import { Badge, Heading } from "@reidmason/ui";
 
 export type Kind = MediaSource["kind"];
 
-export const kindNames: Record<Kind, string> = { plex: "Plex", jellyfin: "Jellyfin" };
+export const kindNames: Record<Backup["origin"]["kind"], string> = { plex: "Plex", jellyfin: "Jellyfin", anilist: "AniList" };
 
-export function MediaSourceKind({ kind }: { kind: Kind }) {
+export function MediaSourceKind({ kind }: { kind: Backup["origin"]["kind"] }) {
   return <Badge variant="neutral">{kindNames[kind]}</Badge>;
 }
 

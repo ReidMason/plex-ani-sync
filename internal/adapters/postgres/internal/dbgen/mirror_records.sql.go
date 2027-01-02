@@ -35,9 +35,9 @@ func (q *Queries) FinishMirrorRecord(ctx context.Context, arg FinishMirrorRecord
 const insertMirrorRecord = `-- name: InsertMirrorRecord :one
 INSERT INTO mirror_records (
     user_id, attempted_at, media_source_url, media_source_kind, item_id, show_tvdb_id, show_title, season, episode_number, last_episode_number,
-    episode_title, episode_tvdb_id, episode_tmdb_id, episode_imdb_id, real_played_at, outcome, failure, media_source_identity
+    episode_title, episode_tvdb_id, episode_tmdb_id, episode_imdb_id, real_played_at, outcome, failure, media_source_identity, written_by, marked_as
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
 RETURNING id
 `
 
@@ -60,6 +60,8 @@ type InsertMirrorRecordParams struct {
 	Outcome             string
 	Failure             string
 	MediaSourceIdentity string
+	WrittenBy           string
+	MarkedAs            string
 }
 
 func (q *Queries) InsertMirrorRecord(ctx context.Context, arg InsertMirrorRecordParams) (int64, error) {
@@ -82,6 +84,8 @@ func (q *Queries) InsertMirrorRecord(ctx context.Context, arg InsertMirrorRecord
 		arg.Outcome,
 		arg.Failure,
 		arg.MediaSourceIdentity,
+		arg.WrittenBy,
+		arg.MarkedAs,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -89,11 +93,17 @@ func (q *Queries) InsertMirrorRecord(ctx context.Context, arg InsertMirrorRecord
 }
 
 const listFalsePlays = `-- name: ListFalsePlays :many
-SELECT media_source_identity, item_id, attempted_at, show_tvdb_id, season, episode_number, last_episode_number, episode_tvdb_id, episode_tmdb_id, episode_imdb_id,
-    shown_played_at, real_played_at
-FROM mirror_records
-WHERE user_id = $1 AND outcome <> 'failed' AND (shown_played_at IS NULL OR shown_played_at IS DISTINCT FROM real_played_at)
-ORDER BY id
+SELECT p.media_source_identity, p.item_id, p.attempted_at, p.show_tvdb_id, p.season, p.episode_number, p.last_episode_number, p.episode_tvdb_id, p.episode_tmdb_id,
+    p.episode_imdb_id, p.shown_played_at, p.real_played_at, unwatched.at::timestamptz AS unwatched_at
+FROM mirror_records p
+LEFT JOIN LATERAL (
+    SELECT min(u.attempted_at) AS at
+    FROM mirror_records u
+    WHERE u.user_id = p.user_id AND u.marked_as = 'unwatched' AND u.outcome = 'succeeded' AND u.media_source_identity = p.media_source_identity
+        AND u.item_id = p.item_id AND u.id > p.id
+) unwatched ON true
+WHERE p.user_id = $1 AND p.marked_as = 'watched' AND p.outcome <> 'failed' AND (p.shown_played_at IS NULL OR p.shown_played_at IS DISTINCT FROM p.real_played_at)
+ORDER BY p.id
 `
 
 type ListFalsePlaysRow struct {
@@ -109,6 +119,7 @@ type ListFalsePlaysRow struct {
 	EpisodeImdbID       string
 	ShownPlayedAt       pgtype.Timestamptz
 	RealPlayedAt        pgtype.Timestamptz
+	UnwatchedAt         pgtype.Timestamptz
 }
 
 func (q *Queries) ListFalsePlays(ctx context.Context, userID int64) ([]ListFalsePlaysRow, error) {
@@ -133,6 +144,7 @@ func (q *Queries) ListFalsePlays(ctx context.Context, userID int64) ([]ListFalse
 			&i.EpisodeImdbID,
 			&i.ShownPlayedAt,
 			&i.RealPlayedAt,
+			&i.UnwatchedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -145,7 +157,7 @@ func (q *Queries) ListFalsePlays(ctx context.Context, userID int64) ([]ListFalse
 }
 
 const listMirrorRecords = `-- name: ListMirrorRecords :many
-SELECT id, attempted_at, media_source_url, media_source_kind, show_title, season, episode_number, last_episode_number, episode_title, outcome, failure
+SELECT id, attempted_at, media_source_url, media_source_kind, show_title, season, episode_number, last_episode_number, episode_title, outcome, failure, written_by, marked_as
 FROM mirror_records
 WHERE user_id = $1
 ORDER BY id DESC
@@ -163,6 +175,8 @@ type ListMirrorRecordsRow struct {
 	EpisodeTitle      string
 	Outcome           string
 	Failure           string
+	WrittenBy         string
+	MarkedAs          string
 }
 
 func (q *Queries) ListMirrorRecords(ctx context.Context, userID int64) ([]ListMirrorRecordsRow, error) {
@@ -186,6 +200,8 @@ func (q *Queries) ListMirrorRecords(ctx context.Context, userID int64) ([]ListMi
 			&i.EpisodeTitle,
 			&i.Outcome,
 			&i.Failure,
+			&i.WrittenBy,
+			&i.MarkedAs,
 		); err != nil {
 			return nil, err
 		}

@@ -3,6 +3,7 @@ package httpadapter
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -57,6 +58,19 @@ func (c *PlexTV) Username(ctx context.Context, clientID, token string) (string, 
 		return "", err
 	}
 	return body.Username, nil
+}
+
+func (c *PlexTV) AccountID(ctx context.Context, clientID, token string) (string, error) {
+	var body struct {
+		ID int64 `json:"id"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/api/v2/user", clientID, token, &body); err != nil {
+		return "", err
+	}
+	if body.ID == 0 {
+		return "", errors.New("plex.tv gave no account ID")
+	}
+	return strconv.FormatInt(body.ID, 10), nil
 }
 
 func (c *PlexTV) Servers(ctx context.Context, clientID, token string) ([]plex.Server, error) {

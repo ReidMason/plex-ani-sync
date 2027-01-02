@@ -1,0 +1,78 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/Items",
+    "query": {
+      "userId": "00000000000000000000000000000002",
+      "parentId": "00000000000000000000000000000007",
+      "includeItemTypes": "Episode",
+      "recursive": "true",
+      "isMissing": "false",
+      "fields": "ProviderIds,Path",
+      "enableUserData": "true",
+      "sortBy": "SortName,DateCreated",
+      "startIndex": "0",
+      "limit": "1000"
+    }
+  },
+  "status": 200,
+  "contentType": "application/json; charset=utf-8",
+  "body": {
+    "Items": [
+      {
+        "Name": "Episode 1",
+        "ServerId": "00000000000000000000000000000001",
+        "Id": "00000000000000000000000000000303",
+        "Path": "/media/Show 1/Season 01/Show 1 S01E01.mkv",
+        "IndexNumber": 1,
+        "ParentIndexNumber": 1,
+        "ProviderIds": {
+          "Tmdb": "9000201"
+        },
+        "IsFolder": false,
+        "Type": "Episode",
+        "UserData": {
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 1,
+          "IsFavorite": false,
+          "LastPlayedDate": "2020-05-06T07:08:09.1234567Z",
+          "Played": true,
+          "ItemId": "00000000000000000000000000000303"
+        },
+        "SeriesName": "Show 1",
+        "SeriesId": "00000000000000000000000000000301",
+        "SeasonId": "00000000000000000000000000000302",
+        "SeasonName": "Season 1",
+        "LocationType": "FileSystem"
+      },
+      {
+        "Name": "Episode 2",
+        "ServerId": "00000000000000000000000000000001",
+        "Id": "00000000000000000000000000000304",
+        "Path": "/media/Show 1/Season 01/Show 1 S01E02.mkv",
+        "IndexNumber": 2,
+        "ParentIndexNumber": 1,
+        "ProviderIds": {
+          "Tmdb": "9000202"
+        },
+        "IsFolder": false,
+        "Type": "Episode",
+        "UserData": {
+          "PlaybackPositionTicks": 4000000000,
+          "PlayCount": 1,
+          "IsFavorite": false,
+          "LastPlayedDate": "2026-01-02T03:04:05.9734743Z",
+          "Played": false,
+          "ItemId": "00000000000000000000000000000304"
+        },
+        "SeriesName": "Show 1",
+        "SeriesId": "00000000000000000000000000000301",
+        "SeasonId": "00000000000000000000000000000302",
+        "SeasonName": "Season 1",
+        "LocationType": "FileSystem"
+      }
+    ],
+    "TotalRecordCount": 2,
+    "StartIndex": 0
+  }
+}

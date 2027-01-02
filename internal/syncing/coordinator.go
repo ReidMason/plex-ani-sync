@@ -19,13 +19,38 @@ const (
 	MirrorRunApply MirrorRunKind = "apply"
 )
 
+// BackupRun is Backups being made, of every Media Source and Tracker unless it names one.
+type BackupRun struct {
+	StartedAt time.Time `json:"startedAt"`
+	BackupTarget
+}
+
+// RestoreRun is a Restore Plan being made or applied.
+type RestoreRun struct {
+	Kind      RestoreRunKind `json:"kind"`
+	StartedAt time.Time      `json:"startedAt"`
+}
+
+type RestoreRunKind string
+
+const (
+	RestoreRunPlan  RestoreRunKind = "plan"
+	RestoreRunApply RestoreRunKind = "apply"
+)
+
+// reportedRun is what a page shows of an exclusive run. It is empty for a sync.
+type reportedRun struct {
+	mirror  *MirrorRun
+	backup  *BackupRun
+	restore *RestoreRun
+}
+
 type activeRun struct {
 	exclusive bool
-	// mirror is nil for a sync.
-	mirror *MirrorRun
-	done   chan struct{}
-	plan   SyncPlan
-	err    error
+	reported  reportedRun
+	done      chan struct{}
+	plan      SyncPlan
+	err       error
 }
 
 type runCoordinator struct {
@@ -82,26 +107,45 @@ func (c *runCoordinator) execute(userID int64, run *activeRun, fn func() (SyncPl
 	return run.plan, true, run.err
 }
 
-// exclusive keeps every other run for the User out until release is called; ok=false means one is already active. mirror is nil for a sync.
-func (c *runCoordinator) exclusive(userID int64, mirror *MirrorRun) (release func(), ok bool) {
+// exclusive keeps every other run for the User out until release is called; ok=false means one is already active.
+func (c *runCoordinator) exclusive(userID int64, reported reportedRun) (release func(), ok bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if _, busy := c.active[userID]; busy {
 		return nil, false
 	}
-	c.active[userID] = &activeRun{exclusive: true, mirror: mirror}
+	run := &activeRun{exclusive: true, reported: reported, done: make(chan struct{})}
+	c.active[userID] = run
 	return func() {
 		c.mu.Lock()
 		delete(c.active, userID)
 		c.mu.Unlock()
+		close(run.done)
 	}, true
 }
 
-func (c *runCoordinator) mirrorRun(userID int64) *MirrorRun {
+// awaitIdle waits until the User has no active run, or returns ctx's error.
+func (c *runCoordinator) awaitIdle(ctx context.Context, userID int64) error {
+	for {
+		c.mu.Lock()
+		run, busy := c.active[userID]
+		c.mu.Unlock()
+		if !busy {
+			return ctx.Err()
+		}
+		select {
+		case <-run.done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+func (c *runCoordinator) reported(userID int64) reportedRun {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if run, busy := c.active[userID]; busy {
-		return run.mirror
+		return run.reported
 	}
-	return nil
+	return reportedRun{}
 }

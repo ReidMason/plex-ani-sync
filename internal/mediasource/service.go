@@ -37,6 +37,7 @@ func (e UnknownKindError) Error() string { return fmt.Sprintf("unknown media sou
 
 type connector interface {
 	open(ctx context.Context, userID int64, src store.MediaSource) (OpenSource, error)
+	openToRestore(ctx context.Context, userID int64, src store.MediaSource) (RestorableSource, error)
 	signInsNeeded(ctx context.Context, userID int64, sources []store.MediaSource) (map[int64]bool, error)
 	recheckSignIns(ctx context.Context, userID int64, rejected []store.MediaSource) (map[int64]bool, error)
 	signOut(ctx context.Context, src store.MediaSource)
@@ -233,10 +234,14 @@ type OpenSource interface {
 	SignInID() string
 	// Identity names the server and the account signed in to it, whichever address it is reached at. Two Media Sources with the same one share their watched state.
 	Identity(ctx context.Context) (string, error)
+	// AccountID says whose watched state the server gives, for kinds whose Identity is only the server. It is empty for any other.
+	AccountID(ctx context.Context) (string, error)
 	// Libraries returns only libraries that hold shows.
 	Libraries(ctx context.Context) ([]media.Library, error)
 	// Shows includes specials.
 	Shows(ctx context.Context, libraryKey string) ([]media.Show, error)
+	// DetailedShows is Shows with the Details of every Copy, for a Backup.
+	DetailedShows(ctx context.Context, libraryKey string) ([]media.Show, error)
 	// PlayState can also return media.ErrItemGone.
 	PlayState(ctx context.Context, itemID string) (media.PlayState, error)
 	// MarkPlayed returns the play date the server then shows, which can differ from playedAt, and repeating it can raise the play count.
@@ -244,8 +249,31 @@ type OpenSource interface {
 	MarkPlayed(ctx context.Context, itemID string, playedAt *time.Time) (*time.Time, error)
 }
 
+// RestorableSource can also destroy watch history. It is apart from OpenSource so that only a Restore can, and never a Mirror.
+type RestorableSource interface {
+	OpenSource
+	// MarkUnplayed also clears the item's play date, play count and resume position, even when it is already unplayed.
+	// It can also return media.ErrItemGone, or media.ErrUnconfirmed when the item may have been marked.
+	MarkUnplayed(ctx context.Context, itemID string) error
+}
+
 func identityOf(kind Kind, parts ...string) string {
 	return strings.Join(append([]string{string(kind)}, parts...), ":")
+}
+
+// IdentityNamesUser says whether the Identity of this kind of server differs between its users.
+func (k Kind) IdentityNamesUser() bool { return k != KindPlex }
+
+// IsSameServer compares two Identities of a kind, whichever users they name.
+func (k Kind) IsSameServer(a, b string) bool { return k.serverOf(a) == k.serverOf(b) }
+
+func (k Kind) serverOf(identity string) string {
+	if !k.IdentityNamesUser() {
+		return identity
+	}
+	// A kind and a server come before the user.
+	parts := strings.SplitN(identity, ":", 3)
+	return strings.Join(parts[:min(len(parts), 2)], ":")
 }
 
 // Open returns an UnknownKindError for a kind it can't read and a SignInError when the User has no usable sign-in for the Media Source. It doesn't contact the server.
@@ -255,6 +283,15 @@ func (s *Service) Open(ctx context.Context, userID int64, src store.MediaSource)
 		return nil, UnknownKindError{Kind(src.Kind)}
 	}
 	return c.open(ctx, userID, src)
+}
+
+// OpenToRestore fails like Open.
+func (s *Service) OpenToRestore(ctx context.Context, userID int64, src store.MediaSource) (RestorableSource, error) {
+	c, ok := s.connectors[Kind(src.Kind)]
+	if !ok {
+		return nil, UnknownKindError{Kind(src.Kind)}
+	}
+	return c.openToRestore(ctx, userID, src)
 }
 
 // RecheckSignIns reports, by Media Source ID, which of the sources that rejected their credentials need the User to sign in again.

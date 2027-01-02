@@ -39,9 +39,20 @@ type AuditRecord struct {
 	AniListID      int64
 	BeforeStatus   *string
 	BeforeProgress *int
-	AfterStatus    string
-	AfterProgress  int
-	Outcome        string
+	// AfterStatus and AfterProgress are nil when the Entry was deleted.
+	AfterStatus   *string
+	AfterProgress *int
+	Outcome       string
+	// DetailsEncrypted is what a Restore changed, sealed as it can hold private notes. It is nil for a Sync.
+	DetailsEncrypted []byte
+}
+
+// AuditResult replaces what a record said before its change was attempted.
+type AuditResult struct {
+	AfterStatus      *string
+	AfterProgress    *int
+	Outcome          string
+	DetailsEncrypted []byte
 }
 
 type Mapping struct {
@@ -143,10 +154,35 @@ type MirrorPlan struct {
 	MadeAt time.Time
 }
 
-// MirrorRecord is one attempt to mark an item as played on a Media Source, which may since have been removed.
+// RestorePlan is sealed, as it can hold private notes.
+type RestorePlan struct {
+	PlanEncrypted []byte
+	MadeAt        time.Time
+}
+
+// MirrorWriter is what marked an item.
+type MirrorWriter string
+
+const (
+	WrittenByMirror  MirrorWriter = "mirror"
+	WrittenByRestore MirrorWriter = "restore"
+)
+
+// MarkedAs is what an item was marked as.
+type MarkedAs string
+
+const (
+	MarkedAsWatched MarkedAs = "watched"
+	// MarkedAsUnwatched is only ever done by a Restore.
+	MarkedAsUnwatched MarkedAs = "unwatched"
+)
+
+// MirrorRecord is one attempt by a Mirror or a Restore to mark an item on a Media Source, which may since have been removed.
 type MirrorRecord struct {
 	ID              int64
 	UserID          int64
+	WrittenBy       MirrorWriter
+	MarkedAs        MarkedAs
 	AttemptedAt     time.Time
 	MediaSourceURL  string
 	MediaSourceKind string
@@ -189,7 +225,7 @@ type MirrorResult struct {
 	ShownPlayedAt *time.Time
 }
 
-// FalsePlay is a mirrored play whose date on the server isn't the real one. ShownPlayedAt is nil when the date couldn't be read back, and RealPlayedAt when it wasn't known.
+// FalsePlay is a play by a Mirror or a Restore whose date on the server isn't the real one. ShownPlayedAt is nil when the date couldn't be read back, and RealPlayedAt when it wasn't known.
 type FalsePlay struct {
 	MediaSourceIdentity string
 	ItemID              string
@@ -197,6 +233,59 @@ type FalsePlay struct {
 	AttemptedAt         time.Time
 	ShownPlayedAt       *time.Time
 	RealPlayedAt        *time.Time
+	// UnwatchedAt is when a Restore next marked the item as unwatched, or nil when none has.
+	UnwatchedAt *time.Time
+}
+
+// BackupOrigin identifies what a Backup was made of by details that outlive the Media Source or Tracker.
+type BackupOrigin struct {
+	Kind    string
+	Address string
+	// Identity is the server's own ID, whatever its address. On Jellyfin it has the user's ID too, and for a Tracker it is the account's ID.
+	Identity string
+	// AccountID is the Plex Account's own ID, which Identity lacks. It is empty for other kinds and when it wasn't known.
+	AccountID string
+}
+
+type NewBackup struct {
+	UserID  int64
+	MadeAt  time.Time
+	Trigger string
+	Origin  BackupOrigin
+	Items   int
+	// Incomplete says why the Backup lacks some of what its origin holds; it is empty for a whole one.
+	Incomplete string
+	// ContentsEncrypted is the sealed document.
+	ContentsEncrypted []byte
+}
+
+// Backup is a saved one without its contents.
+type Backup struct {
+	ID      int64
+	MadeAt  time.Time
+	Trigger string
+	Origin  BackupOrigin
+	Items   int
+	// Incomplete is as in NewBackup.
+	Incomplete string
+}
+
+type DeletedBackup struct{ ID, UserID int64 }
+
+// BackupContents is the document of a saved Backup, and what its file is named after.
+type BackupContents struct {
+	MadeAt     time.Time
+	OriginKind string
+	Encrypted  []byte
+}
+
+// BackupAttempts says how backing up one Media Source or Tracker went.
+type BackupAttempts struct {
+	// LastMadeAt is nil when none was made.
+	LastMadeAt *time.Time
+	// Failure is a code for why the last attempt failed, or empty when it didn't.
+	Failure  string
+	FailedAt *time.Time
 }
 
 type TrackerStatus struct {
@@ -219,7 +308,8 @@ type Store interface {
 	UpsertAniListMedia(ctx context.Context, fetchedAt time.Time, media []AniListMedia) error
 	DeleteAniListMedia(ctx context.Context) error
 
-	InsertAuditRecord(ctx context.Context, r AuditRecord) error
+	InsertAuditRecord(ctx context.Context, r AuditRecord) (id int64, err error)
+	FinishAuditRecord(ctx context.Context, id int64, result AuditResult) error
 	ListAuditRecords(ctx context.Context, userID int64) ([]AuditRecord, error)
 
 	CountMappings(ctx context.Context) (int64, error)
@@ -261,7 +351,10 @@ type Store interface {
 
 	Schedule(ctx context.Context, userID int64) (Schedule, error)
 	UpsertSchedule(ctx context.Context, userID int64, enabled bool, mode string, now time.Time) error
-	ListEnabledSchedules(ctx context.Context) ([]EnabledSchedule, error)
+	// ListUsersWithDailyWork returns the IDs of Users with daily Backups or the Scheduled Sync switched on.
+	ListUsersWithDailyWork(ctx context.Context) ([]int64, error)
+	// EnabledSchedule returns ErrNotFound when the User's schedule is off or they have no Tracker.
+	EnabledSchedule(ctx context.Context, userID int64) (EnabledSchedule, error)
 	MarkScheduleSucceeded(ctx context.Context, userID int64, at time.Time) error
 
 	UpsertSyncPlan(ctx context.Context, p NewSyncPlan) error
@@ -280,6 +373,32 @@ type Store interface {
 	ListMirrorRecords(ctx context.Context, userID int64) ([]MirrorRecord, error)
 	// ListFalsePlays returns the oldest first.
 	ListFalsePlays(ctx context.Context, userID int64) ([]FalsePlay, error)
+
+	InsertBackup(ctx context.Context, b NewBackup) (id int64, err error)
+	// ListBackups returns the newest first.
+	ListBackups(ctx context.Context, userID int64) ([]Backup, error)
+	BackupContents(ctx context.Context, id, userID int64) (BackupContents, error)
+	DeleteBackup(ctx context.Context, id, userID int64) (deleted bool, err error)
+
+	// DeleteExpiredBackups deletes daily Backups and those made before a Restore, of any User, that are older than madeBefore.
+	// It keeps the newest and the newest whole one of each origin.
+	DeleteExpiredBackups(ctx context.Context, madeBefore, now time.Time) ([]DeletedBackup, error)
+
+	DailyBackups(ctx context.Context, userID int64) (enabled bool, err error)
+	SetDailyBackups(ctx context.Context, userID int64, enabled bool) error
+	// MediaSourceBackupAttempts is keyed by Media Source ID.
+	MediaSourceBackupAttempts(ctx context.Context, userID int64) (map[int64]BackupAttempts, error)
+	RecordMediaSourceBackedUp(ctx context.Context, mediaSourceID int64, at time.Time) error
+	RecordMediaSourceBackupFailed(ctx context.Context, mediaSourceID int64, failure string, at time.Time) error
+	// TrackerBackupAttempts are forgotten once the Tracker is linked to another username.
+	TrackerBackupAttempts(ctx context.Context, userID int64, kind string) (BackupAttempts, error)
+	// RecordTrackerBackedUp changes nothing once the Tracker has another username, and nor does RecordTrackerBackupFailed.
+	RecordTrackerBackedUp(ctx context.Context, userID int64, kind, username string, at time.Time) error
+	RecordTrackerBackupFailed(ctx context.Context, userID int64, kind, username, failure string, at time.Time) error
+
+	// SaveRestorePlan replaces the user's earlier plan.
+	SaveRestorePlan(ctx context.Context, userID int64, p RestorePlan) error
+	RestorePlan(ctx context.Context, userID int64) (RestorePlan, error)
 
 	UpsertTracker(ctx context.Context, userID int64, kind, username string) error
 	UpsertAuthorisedTracker(ctx context.Context, userID int64, kind, username string, tokenEncrypted []byte) error

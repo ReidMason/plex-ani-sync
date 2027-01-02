@@ -29,16 +29,31 @@ type AppSetting struct {
 }
 
 type AuditRecord struct {
-	ID             int64
-	UserID         int64
-	CreatedAt      pgtype.Timestamptz
-	Trigger        string
-	AnilistID      int64
-	BeforeStatus   pgtype.Text
-	BeforeProgress pgtype.Int4
-	AfterStatus    string
-	AfterProgress  int32
-	Outcome        string
+	ID               int64
+	UserID           int64
+	CreatedAt        pgtype.Timestamptz
+	Trigger          string
+	AnilistID        int64
+	BeforeStatus     pgtype.Text
+	BeforeProgress   pgtype.Int4
+	AfterStatus      pgtype.Text
+	AfterProgress    pgtype.Int4
+	Outcome          string
+	DetailsEncrypted []byte
+}
+
+type Backup struct {
+	ID                int64
+	UserID            int64
+	MadeAt            pgtype.Timestamptz
+	Trigger           string
+	OriginKind        string
+	OriginAddress     string
+	OriginIdentity    string
+	Items             int32
+	ContentsEncrypted []byte
+	Incomplete        string
+	OriginAccountID   string
 }
 
 type JellyfinSignIn struct {
@@ -73,6 +88,9 @@ type MediaSource struct {
 	CreatedAt        pgtype.Timestamptz
 	Kind             string
 	IncludedInMirror bool
+	BackedUpAt       pgtype.Timestamptz
+	BackupFailure    string
+	BackupFailedAt   pgtype.Timestamptz
 }
 
 type MirrorLibrary struct {
@@ -108,12 +126,20 @@ type MirrorRecord struct {
 	Failure             string
 	ShownPlayedAt       pgtype.Timestamptz
 	MediaSourceIdentity string
+	WrittenBy           string
+	MarkedAs            string
 }
 
 type PlexAccount struct {
 	UserID         int64
 	TokenEncrypted []byte
 	UpdatedAt      pgtype.Timestamptz
+}
+
+type RestorePlan struct {
+	UserID        int64
+	PlanEncrypted []byte
+	MadeAt        pgtype.Timestamptz
 }
 
 type ScheduledSync struct {
@@ -156,11 +182,15 @@ type Tracker struct {
 	Username       string
 	CreatedAt      pgtype.Timestamptz
 	TokenEncrypted []byte
+	BackedUpAt     pgtype.Timestamptz
+	BackupFailure  string
+	BackupFailedAt pgtype.Timestamptz
 }
 
 type User struct {
-	ID          int64
-	OidcIssuer  string
-	OidcSubject string
-	CreatedAt   pgtype.Timestamptz
+	ID           int64
+	OidcIssuer   string
+	OidcSubject  string
+	CreatedAt    pgtype.Timestamptz
+	DailyBackups bool
 }

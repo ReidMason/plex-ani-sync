@@ -37,7 +37,28 @@ func (c *JellyfinServer) sendPlayed(ctx context.Context, serverURL string, s jel
 	if playedAt != nil {
 		query.Set("datePlayed", playedAt.UTC().Format(jellyfinDate))
 	}
-	resp, err := c.send(ctx, http.MethodPost, serverURL, "/UserPlayedItems/"+url.PathEscape(itemID)+"?"+query.Encode(), c.authorization(s.DeviceID, s.Token), nil)
+	state, err := c.sendMark(ctx, http.MethodPost, serverURL, s, itemID, query)
+	if err == nil && !state.isPlayed() {
+		return nil, fmt.Errorf("%w: the item is not played after marking it", jellyfin.ErrNotJellyfin)
+	}
+	return state, err
+}
+
+// MarkUnplayed also clears the play date, play count and resume position.
+func (c *JellyfinServer) MarkUnplayed(ctx context.Context, serverURL string, s jellyfin.SignIn, itemID string) error {
+	state, err := c.sendMark(ctx, http.MethodDelete, serverURL, s, itemID, url.Values{"userId": {s.UserID}})
+	if errors.Is(err, media.ErrNoAccess) || err == nil && state.isUnplayed() {
+		return err
+	}
+	readBack, readErr := c.userData(ctx, serverURL, s, itemID)
+	if readErr == nil && readBack.isUnplayed() {
+		return nil
+	}
+	return whyUnchanged(err, readErr, errStillPlayed)
+}
+
+func (c *JellyfinServer) sendMark(ctx context.Context, method, serverURL string, s jellyfin.SignIn, itemID string, query url.Values) (*jellyfinUserData, error) {
+	resp, err := c.send(ctx, method, serverURL, "/UserPlayedItems/"+url.PathEscape(itemID)+"?"+query.Encode(), c.authorization(s.DeviceID, s.Token), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -54,9 +75,6 @@ func (c *JellyfinServer) sendPlayed(ctx context.Context, serverURL string, s jel
 			return nil, fmt.Errorf("%w: %w", errRefused, err)
 		}
 		return nil, err
-	}
-	if !state.isPlayed() {
-		return nil, fmt.Errorf("%w: the item is not played after marking it", jellyfin.ErrNotJellyfin)
 	}
 	return &state, nil
 }

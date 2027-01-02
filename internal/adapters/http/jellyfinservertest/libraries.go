@@ -4,8 +4,10 @@ import (
 	"cmp"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -14,9 +16,12 @@ type library struct {
 	hidden, failing           bool
 	episodes                  []Episode
 	providerIDs               map[string]map[string]string
+	// contents is the library whose folder this one shares, if any.
+	contents *library
 }
 
 // Episode describes one episode of a show in a library. PlayedBy and StartedBy hold when each user last played it, by username; a zero time leaves the date out.
+// Without PlayCounts, either counts as one play, as Jellyfin counts from when playback starts.
 type Episode struct {
 	Show                string
 	Season              int
@@ -27,9 +32,15 @@ type Episode struct {
 	Virtual             bool
 	Title               string
 	PlayedBy, StartedBy map[string]time.Time
+	PlayCounts          map[string]int
+	ResumePositions     map[string]time.Duration
 	// ProviderIDs are by Jellyfin's provider names, such as "Tvdb".
 	ProviderIDs map[string]string
-	playCounts  map[string]int
+	// Path defaults to one of its own.
+	Path        string
+	WithoutPath bool
+	// OtherVersions has the paths of any further versions of the file.
+	OtherVersions []string
 }
 
 // AddLibrary adds a library of the given Jellyfin collection type, such as "tvshows" or "movies". An empty type is left out, as for mixed content.
@@ -37,6 +48,13 @@ func (s *Server) AddLibrary(key, collectionType, name string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.libraries = append(s.libraries, &library{key: key, collectionType: collectionType, name: name, providerIDs: map[string]map[string]string{}})
+}
+
+// AddLibraryOver adds a library over the same folder as another, so that both list the same items.
+func (s *Server) AddLibraryOver(key, name, otherKey string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.libraries = append(s.libraries, &library{key: key, collectionType: "tvshows", name: name, contents: s.library(otherKey)})
 }
 
 func (s *Server) RemoveLibrary(key string) {
@@ -153,7 +171,7 @@ func (s *Server) userViews(w http.ResponseWriter, r *http.Request, _ string) {
 func (s *Server) items(w http.ResponseWriter, r *http.Request, username string) {
 	q := r.URL.Query()
 	if q.Has("ids") {
-		s.itemsByID(w, q.Get("ids"), username)
+		s.itemsByID(w, strings.Split(q.Get("ids"), ","), fieldsOf(q), username)
 		return
 	}
 	l := s.library(q.Get("parentId"))
@@ -165,12 +183,16 @@ func (s *Server) items(w http.ResponseWriter, r *http.Request, username string) 
 		http.Error(w, "Error processing request.", http.StatusInternalServerError)
 		return
 	}
+	if l.contents != nil {
+		l = l.contents
+	}
 	var items []map[string]any
 	switch q.Get("includeItemTypes") {
 	case "Series":
 		items = l.seriesItems()
 	case "Episode":
 		items = l.episodeItems(username, q.Get("isMissing") == "false")
+		keepRequested(items, fieldsOf(q))
 	}
 	start, _ := strconv.Atoi(q.Get("startIndex"))
 	limit, err := strconv.Atoi(q.Get("limit"))
@@ -185,15 +207,29 @@ func (s *Server) items(w http.ResponseWriter, r *http.Request, username string) 
 	writeItems(w, append([]map[string]any{}, items[start:min(start+limit, len(items))]...), total, start)
 }
 
-func (s *Server) itemsByID(w http.ResponseWriter, id, username string) {
+func fieldsOf(q url.Values) []string { return strings.Split(q.Get("fields"), ",") }
+
+// Jellyfin only returns these when fields has them.
+func keepRequested(items []map[string]any, fields []string) {
+	for _, item := range items {
+		for _, name := range []string{"Path", "MediaSources", "MediaSourceCount"} {
+			if !slices.Contains(fields, name) {
+				delete(item, name)
+			}
+		}
+	}
+}
+
+func (s *Server) itemsByID(w http.ResponseWriter, ids, fields []string, username string) {
 	found := []map[string]any{}
 	for _, l := range s.libraries {
 		for _, item := range l.episodeItems(username, false) {
-			if item["Id"] == id {
+			if slices.Contains(ids, item["Id"].(string)) {
 				found = append(found, item)
 			}
 		}
 	}
+	keepRequested(found, fields)
 	writeItems(w, found, len(found), 0)
 }
 
@@ -201,7 +237,7 @@ func (l *library) itemID(index int) string { return l.key + "-episode-" + strcon
 
 func (e *Episode) userData(username string) map[string]any {
 	playedAt, played := e.PlayedBy[username]
-	data := map[string]any{"Played": played, "PlayCount": e.playCount(username)}
+	data := map[string]any{"Played": played, "PlayCount": e.playCount(username), "PlaybackPositionTicks": e.ResumePositions[username].Nanoseconds() / 100}
 	if at := cmp.Or(playedAt, e.StartedBy[username]); !at.IsZero() {
 		data["LastPlayedDate"] = at.UTC().Format("2006-01-02T15:04:05.0000000Z")
 	}
@@ -238,6 +274,18 @@ func (l *library) episodeItems(username string, withoutVirtual bool) []map[strin
 		}
 		if e.ProviderIDs == nil {
 			item["ProviderIds"] = map[string]string{}
+		}
+		if !e.WithoutPath {
+			path := cmp.Or(e.Path, "/media/"+l.itemID(i)+".mkv")
+			item["Path"] = path
+			sources := []map[string]any{{"Path": path}}
+			for _, other := range e.OtherVersions {
+				sources = append(sources, map[string]any{"Path": other})
+			}
+			item["MediaSources"] = sources
+			if len(sources) > 1 {
+				item["MediaSourceCount"] = len(sources)
+			}
 		}
 		if e.Virtual {
 			item["LocationType"] = "Virtual"

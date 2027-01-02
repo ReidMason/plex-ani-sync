@@ -93,6 +93,20 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("GET /api/mirror/run", h.authenticated(h.mirrorRun))
 	mux.HandleFunc("GET /api/mirror/records", h.authenticated(h.listMirrorRecords))
 
+	mux.HandleFunc("GET /api/backups", h.authenticated(h.listBackups))
+	mux.HandleFunc("POST /api/backups", h.authenticated(h.makeBackups))
+	mux.HandleFunc("GET /api/backups/status", h.authenticated(h.backupStatus))
+	mux.HandleFunc("GET /api/backups/daily", h.authenticated(h.dailyBackups))
+	mux.HandleFunc("PUT /api/backups/daily", h.authenticated(h.setDailyBackups))
+	mux.HandleFunc("GET /api/backups/{id}/file", h.authenticated(h.downloadBackup))
+	mux.HandleFunc("POST /api/backups/file", h.authenticated(h.uploadBackup))
+	mux.HandleFunc("DELETE /api/backups/{id}", h.authenticated(h.deleteBackup))
+
+	mux.HandleFunc("GET /api/restore/plan", h.authenticated(h.storedRestorePlan))
+	mux.HandleFunc("POST /api/restore/plan", h.authenticated(h.makeRestorePlan))
+	mux.HandleFunc("POST /api/restore/plan/apply", h.authenticated(h.applyRestorePlan))
+	mux.HandleFunc("GET /api/restore/run", h.authenticated(h.restoreRun))
+
 	mux.HandleFunc("GET /api/schedule", h.authenticated(h.getSchedule))
 	mux.HandleFunc("PUT /api/schedule", h.authenticated(h.putSchedule))
 

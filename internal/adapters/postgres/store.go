@@ -53,6 +53,20 @@ func int4(p *int) pgtype.Int4 {
 	return pgtype.Int4{Int32: int32(*p), Valid: true}
 }
 
+func textPtr(v pgtype.Text) *string {
+	if !v.Valid {
+		return nil
+	}
+	return &v.String
+}
+
+func optionalText(p *string) pgtype.Text {
+	if p == nil {
+		return pgtype.Text{}
+	}
+	return pgtype.Text{String: *p, Valid: true}
+}
+
 func (s *Store) Ping(ctx context.Context) error {
 	_, err := s.q.Ping(ctx)
 	return err
@@ -123,15 +137,18 @@ func (s *Store) UpsertAniListMedia(ctx context.Context, fetchedAt time.Time, med
 
 func (s *Store) DeleteAniListMedia(ctx context.Context) error { return s.q.DeleteAniListMedia(ctx) }
 
-func (s *Store) InsertAuditRecord(ctx context.Context, r store.AuditRecord) error {
-	p := dbgen.InsertAuditRecordParams{
+func (s *Store) InsertAuditRecord(ctx context.Context, r store.AuditRecord) (int64, error) {
+	return s.q.InsertAuditRecord(ctx, dbgen.InsertAuditRecordParams{
 		UserID: r.UserID, CreatedAt: ts(r.CreatedAt), Trigger: r.Trigger, AnilistID: r.AniListID,
-		BeforeProgress: int4(r.BeforeProgress), AfterStatus: r.AfterStatus, AfterProgress: int32(r.AfterProgress), Outcome: r.Outcome,
-	}
-	if r.BeforeStatus != nil {
-		p.BeforeStatus = pgtype.Text{String: *r.BeforeStatus, Valid: true}
-	}
-	return s.q.InsertAuditRecord(ctx, p)
+		BeforeStatus: optionalText(r.BeforeStatus), BeforeProgress: int4(r.BeforeProgress),
+		AfterStatus: optionalText(r.AfterStatus), AfterProgress: int4(r.AfterProgress), Outcome: r.Outcome, DetailsEncrypted: r.DetailsEncrypted,
+	})
+}
+
+func (s *Store) FinishAuditRecord(ctx context.Context, id int64, r store.AuditResult) error {
+	return s.q.FinishAuditRecord(ctx, dbgen.FinishAuditRecordParams{
+		ID: id, AfterStatus: optionalText(r.AfterStatus), AfterProgress: int4(r.AfterProgress), Outcome: r.Outcome, DetailsEncrypted: r.DetailsEncrypted,
+	})
 }
 
 func (s *Store) ListAuditRecords(ctx context.Context, userID int64) ([]store.AuditRecord, error) {
@@ -143,10 +160,8 @@ func (s *Store) ListAuditRecords(ctx context.Context, userID int64) ([]store.Aud
 	for i, r := range rows {
 		out[i] = store.AuditRecord{
 			ID: r.ID, UserID: userID, CreatedAt: r.CreatedAt.Time, Trigger: r.Trigger, AniListID: r.AnilistID,
-			BeforeProgress: intPtr(r.BeforeProgress), AfterStatus: r.AfterStatus, AfterProgress: int(r.AfterProgress), Outcome: r.Outcome,
-		}
-		if r.BeforeStatus.Valid {
-			out[i].BeforeStatus = &r.BeforeStatus.String
+			BeforeStatus: textPtr(r.BeforeStatus), BeforeProgress: intPtr(r.BeforeProgress),
+			AfterStatus: textPtr(r.AfterStatus), AfterProgress: intPtr(r.AfterProgress), Outcome: r.Outcome, DetailsEncrypted: r.DetailsEncrypted,
 		}
 	}
 	return out, nil
@@ -398,16 +413,17 @@ func (s *Store) UpsertSchedule(ctx context.Context, userID int64, enabled bool, 
 	return s.q.UpsertScheduledSync(ctx, dbgen.UpsertScheduledSyncParams{UserID: userID, Enabled: enabled, Mode: mode, Now: ts(now)})
 }
 
-func (s *Store) ListEnabledSchedules(ctx context.Context) ([]store.EnabledSchedule, error) {
-	rows, err := s.q.ListEnabledScheduledSyncs(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]store.EnabledSchedule, len(rows))
-	for i, r := range rows {
-		out[i] = store.EnabledSchedule{UserID: r.UserID, Username: r.Username, Mode: r.Mode, EnabledAt: timePtr(r.EnabledAt), LastSucceededAt: timePtr(r.LastSucceededAt)}
-	}
-	return out, nil
+func (s *Store) ListUsersWithDailyWork(ctx context.Context) ([]int64, error) {
+	return s.q.ListUsersWithDailyWork(ctx)
+}
+
+func (s *Store) EnabledSchedule(ctx context.Context, userID int64) (store.EnabledSchedule, error) {
+	r, err := s.q.GetEnabledScheduledSync(ctx, userID)
+	return found(enabledSchedule(r), err)
+}
+
+func enabledSchedule(r dbgen.GetEnabledScheduledSyncRow) store.EnabledSchedule {
+	return store.EnabledSchedule{UserID: r.UserID, Username: r.Username, Mode: r.Mode, EnabledAt: timePtr(r.EnabledAt), LastSucceededAt: timePtr(r.LastSucceededAt)}
 }
 
 func (s *Store) MarkScheduleSucceeded(ctx context.Context, userID int64, at time.Time) error {
@@ -457,7 +473,7 @@ func (s *Store) MirrorPlan(ctx context.Context, userID int64) (store.MirrorPlan,
 func (s *Store) InsertMirrorRecord(ctx context.Context, r store.MirrorRecord) (int64, error) {
 	e := r.Episode
 	return s.q.InsertMirrorRecord(ctx, dbgen.InsertMirrorRecordParams{
-		UserID: r.UserID, AttemptedAt: ts(r.AttemptedAt), MediaSourceUrl: r.MediaSourceURL, MediaSourceKind: r.MediaSourceKind, ItemID: r.ItemID,
+		UserID: r.UserID, WrittenBy: string(r.WrittenBy), MarkedAs: string(r.MarkedAs), AttemptedAt: ts(r.AttemptedAt), MediaSourceUrl: r.MediaSourceURL, MediaSourceKind: r.MediaSourceKind, ItemID: r.ItemID,
 		ShowTvdbID: e.ShowTVDBID, ShowTitle: r.ShowTitle, Season: int32(e.Season), EpisodeNumber: int4(e.Number), LastEpisodeNumber: int4(e.LastNumber),
 		EpisodeTitle: r.EpisodeTitle, EpisodeTvdbID: e.TVDBID, EpisodeTmdbID: e.TMDBID, EpisodeImdbID: e.IMDBID,
 		RealPlayedAt: tsOrNull(r.RealPlayedAt), Outcome: string(r.Result.Outcome), Failure: r.Result.Failure, MediaSourceIdentity: r.MediaSourceIdentity,
@@ -478,7 +494,7 @@ func (s *Store) ListMirrorRecords(ctx context.Context, userID int64) ([]store.Mi
 	out := make([]store.MirrorRecord, len(rows))
 	for i, r := range rows {
 		out[i] = store.MirrorRecord{
-			ID: r.ID, UserID: userID, AttemptedAt: r.AttemptedAt.Time, MediaSourceURL: r.MediaSourceUrl, MediaSourceKind: r.MediaSourceKind,
+			ID: r.ID, UserID: userID, WrittenBy: store.MirrorWriter(r.WrittenBy), MarkedAs: store.MarkedAs(r.MarkedAs), AttemptedAt: r.AttemptedAt.Time, MediaSourceURL: r.MediaSourceUrl, MediaSourceKind: r.MediaSourceKind,
 			ShowTitle: r.ShowTitle, EpisodeTitle: r.EpisodeTitle,
 			Episode: store.MirroredEpisode{Season: int(r.Season), Number: intPtr(r.EpisodeNumber), LastNumber: intPtr(r.LastEpisodeNumber)},
 			Result:  store.MirrorResult{Outcome: store.MirrorOutcome(r.Outcome), Failure: r.Failure},
@@ -500,10 +516,104 @@ func (s *Store) ListFalsePlays(ctx context.Context, userID int64) ([]store.False
 				ShowTVDBID: r.ShowTvdbID, Season: int(r.Season), Number: intPtr(r.EpisodeNumber), LastNumber: intPtr(r.LastEpisodeNumber),
 				TVDBID: r.EpisodeTvdbID, TMDBID: r.EpisodeTmdbID, IMDBID: r.EpisodeImdbID,
 			},
-			ShownPlayedAt: timePtr(r.ShownPlayedAt), RealPlayedAt: timePtr(r.RealPlayedAt),
+			ShownPlayedAt: timePtr(r.ShownPlayedAt), RealPlayedAt: timePtr(r.RealPlayedAt), UnwatchedAt: timePtr(r.UnwatchedAt),
 		}
 	}
 	return out, nil
+}
+
+func (s *Store) InsertBackup(ctx context.Context, b store.NewBackup) (int64, error) {
+	return s.q.InsertBackup(ctx, dbgen.InsertBackupParams{
+		UserID: b.UserID, MadeAt: ts(b.MadeAt), Trigger: b.Trigger, OriginKind: b.Origin.Kind, OriginAddress: b.Origin.Address, OriginIdentity: b.Origin.Identity, OriginAccountID: b.Origin.AccountID,
+		Items: int32(b.Items), Incomplete: b.Incomplete, ContentsEncrypted: b.ContentsEncrypted,
+	})
+}
+
+func (s *Store) ListBackups(ctx context.Context, userID int64) ([]store.Backup, error) {
+	rows, err := s.q.ListBackups(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.Backup, len(rows))
+	for i, r := range rows {
+		out[i] = store.Backup{
+			ID: r.ID, MadeAt: r.MadeAt.Time, Trigger: r.Trigger, Items: int(r.Items), Incomplete: r.Incomplete,
+			Origin: store.BackupOrigin{Kind: r.OriginKind, Address: r.OriginAddress, Identity: r.OriginIdentity},
+		}
+	}
+	return out, nil
+}
+
+func (s *Store) BackupContents(ctx context.Context, id, userID int64) (store.BackupContents, error) {
+	r, err := s.q.GetBackupContents(ctx, dbgen.GetBackupContentsParams{ID: id, UserID: userID})
+	return found(store.BackupContents{MadeAt: r.MadeAt.Time, OriginKind: r.OriginKind, Encrypted: r.ContentsEncrypted}, err)
+}
+
+func (s *Store) DeleteExpiredBackups(ctx context.Context, madeBefore, now time.Time) ([]store.DeletedBackup, error) {
+	rows, err := s.q.DeleteExpiredBackups(ctx, dbgen.DeleteExpiredBackupsParams{MadeBefore: ts(madeBefore), Now: ts(now)})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.DeletedBackup, len(rows))
+	for i, r := range rows {
+		out[i] = store.DeletedBackup(r)
+	}
+	return out, nil
+}
+
+func (s *Store) DailyBackups(ctx context.Context, userID int64) (bool, error) {
+	return found(s.q.GetDailyBackups(ctx, userID))
+}
+
+func (s *Store) SetDailyBackups(ctx context.Context, userID int64, enabled bool) error {
+	return s.q.SetDailyBackups(ctx, dbgen.SetDailyBackupsParams{ID: userID, DailyBackups: enabled})
+}
+
+func (s *Store) MediaSourceBackupAttempts(ctx context.Context, userID int64) (map[int64]store.BackupAttempts, error) {
+	rows, err := s.q.ListMediaSourceBackupAttempts(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64]store.BackupAttempts, len(rows))
+	for _, r := range rows {
+		out[r.ID] = store.BackupAttempts{LastMadeAt: timePtr(r.BackedUpAt), Failure: r.BackupFailure, FailedAt: timePtr(r.BackupFailedAt)}
+	}
+	return out, nil
+}
+
+func (s *Store) RecordMediaSourceBackedUp(ctx context.Context, mediaSourceID int64, at time.Time) error {
+	return s.q.RecordMediaSourceBackedUp(ctx, dbgen.RecordMediaSourceBackedUpParams{ID: mediaSourceID, BackedUpAt: ts(at)})
+}
+
+func (s *Store) RecordMediaSourceBackupFailed(ctx context.Context, mediaSourceID int64, failure string, at time.Time) error {
+	return s.q.RecordMediaSourceBackupFailed(ctx, dbgen.RecordMediaSourceBackupFailedParams{ID: mediaSourceID, BackupFailure: failure, BackupFailedAt: ts(at)})
+}
+
+func (s *Store) TrackerBackupAttempts(ctx context.Context, userID int64, kind string) (store.BackupAttempts, error) {
+	r, err := s.q.GetTrackerBackupAttempts(ctx, dbgen.GetTrackerBackupAttemptsParams{UserID: userID, Kind: kind})
+	return found(store.BackupAttempts{LastMadeAt: timePtr(r.BackedUpAt), Failure: r.BackupFailure, FailedAt: timePtr(r.BackupFailedAt)}, err)
+}
+
+func (s *Store) RecordTrackerBackedUp(ctx context.Context, userID int64, kind, username string, at time.Time) error {
+	return s.q.RecordTrackerBackedUp(ctx, dbgen.RecordTrackerBackedUpParams{UserID: userID, Kind: kind, Username: username, BackedUpAt: ts(at)})
+}
+
+func (s *Store) RecordTrackerBackupFailed(ctx context.Context, userID int64, kind, username, failure string, at time.Time) error {
+	return s.q.RecordTrackerBackupFailed(ctx, dbgen.RecordTrackerBackupFailedParams{UserID: userID, Kind: kind, Username: username, BackupFailure: failure, BackupFailedAt: ts(at)})
+}
+
+func (s *Store) SaveRestorePlan(ctx context.Context, userID int64, p store.RestorePlan) error {
+	return s.q.UpsertRestorePlan(ctx, dbgen.UpsertRestorePlanParams{UserID: userID, PlanEncrypted: p.PlanEncrypted, MadeAt: ts(p.MadeAt)})
+}
+
+func (s *Store) RestorePlan(ctx context.Context, userID int64) (store.RestorePlan, error) {
+	r, err := s.q.GetRestorePlan(ctx, userID)
+	return found(store.RestorePlan{PlanEncrypted: r.PlanEncrypted, MadeAt: r.MadeAt.Time}, err)
+}
+
+func (s *Store) DeleteBackup(ctx context.Context, id, userID int64) (bool, error) {
+	n, err := s.q.DeleteBackup(ctx, dbgen.DeleteBackupParams{ID: id, UserID: userID})
+	return n > 0, err
 }
 
 func (s *Store) UpsertTracker(ctx context.Context, userID int64, kind, username string) error {

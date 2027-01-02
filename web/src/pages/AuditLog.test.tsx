@@ -82,8 +82,43 @@ describe("audit log", () => {
   });
 });
 
+describe("AniList changes by a restore", () => {
+  const restored = (id: number, before: object | null, after: object | null, outcome = "succeeded", failure?: string) => ({
+    ...record(id, "Frieren", "2025-03-02T10:00:00Z", outcome, 1),
+    trigger: "restore",
+    before,
+    after,
+    details: { before, after, failure },
+  });
+  const openRestored = async (entry: object) => {
+    await renderApp({ "GET /api/audit-records": [entry] }, "/audit");
+    return (await screen.findByText("Frieren")).closest("tr")!;
+  };
+
+  it("says so, with every field that changed", async () => {
+    const row = await openRestored(restored(1, { status: "CURRENT", progress: 1, score: 50, notes: "Old" }, { status: "CURRENT", progress: 5, score: 80, notes: "New" }));
+
+    expect(row).toHaveTextContent("Frieren · Restore");
+    for (const text of ["Progress 1 → 5", "Score 50 of 100 → 80 of 100", "Notes changed"]) expect(row).toHaveTextContent(text);
+    expect(row).not.toHaveTextContent("Old");
+  });
+
+  it("shows a deletion", async () => {
+    expect(await openRestored(restored(1, { status: "CURRENT", progress: 2 }, null))).toHaveTextContent("Deleted from list, was Watching at 2");
+  });
+
+  it("shows why one failed or wasn't confirmed", async () => {
+    const row = await openRestored(restored(1, null, { status: "CURRENT", progress: 2 }, "unconfirmed", "AniList gave no clear answer"));
+
+    expect(row).toHaveTextContent("Unconfirmed");
+    expect(row).toHaveTextContent("AniList gave no clear answer");
+  });
+});
+
 const mirrorRecord = (id: number, showTitle: string, number: number | null, attemptedAt: string, outcome: string, failure?: string) => ({
   id,
+  writtenBy: id === 2 ? "restore" : "mirror",
+  markedAs: "watched",
   attemptedAt,
   showTitle,
   episode: { season: 1, number, lastNumber: null, title: `Title ${id}` },
@@ -100,7 +135,7 @@ const mirrorRecords = [
 
 async function openMirrorRecords(mirror: unknown) {
   const rendered = await renderApp({ "GET /api/audit-records": records, "GET /api/mirror/records": mirror }, "/audit");
-  await rendered.user.click(await screen.findByRole("tab", { name: "Mirror" }));
+  await rendered.user.click(await screen.findByRole("tab", { name: "Media servers" }));
   return rendered;
 }
 
@@ -110,11 +145,11 @@ const shownEpisodes = () =>
     .slice(1)
     .map((row) => within(row).getAllByRole("cell")[2].textContent);
 
-describe("mirror history", () => {
+describe("media server changes", () => {
   it("shows the show, episode, server, time and outcome of each record, newest first", async () => {
     await openMirrorRecords(mirrorRecords);
 
-    const table = await screen.findByRole("table", { name: "Mirror history" });
+    const table = await screen.findByRole("table", { name: "Media server changes" });
     await within(table).findByText("Bleach");
     expect(shownEpisodes()).toEqual(["Season 1, episode 10: Title 3", "Season 1, episode 9: Title 2", "Season 1, unnumbered episode: Title 1"]);
     const oldest = within(within(table).getAllByRole("row")[3]);
@@ -124,6 +159,20 @@ describe("mirror history", () => {
     expect(oldest.getByRole("time")).toHaveAttribute("datetime", "2025-03-01T10:00:00Z");
     expect(oldest.getByText("Failed")).toBeInTheDocument();
     expect(oldest.getByText("The server answered with an error")).toBeInTheDocument();
+  });
+
+  it("says which were written by a restore", async () => {
+    await openMirrorRecords(mirrorRecords);
+
+    const rows = within(await screen.findByRole("table", { name: "Media server changes" })).getAllByRole("row").slice(1);
+    expect(rows.map((row) => within(row).getAllByRole("cell")[1].textContent)).toEqual(["Frieren · Mirror", "Frieren · Restore", "Bleach · Mirror"]);
+  });
+
+  it("says which episodes were marked as unwatched", async () => {
+    await openMirrorRecords([mirrorRecords[0], { ...mirrorRecords[1], markedAs: "unwatched" }]);
+
+    const rows = within(await screen.findByRole("table", { name: "Media server changes" })).getAllByRole("row").slice(1);
+    expect(rows.map((row) => within(row).getAllByRole("cell")[1].textContent)).toEqual(["Frieren · Mirror", "Frieren · Restore · Marked as unwatched"]);
   });
 
   it("shows an unconfirmed write as neither a failure nor a success", async () => {
@@ -160,12 +209,12 @@ describe("mirror history", () => {
   it("says when there is no history yet", async () => {
     await openMirrorRecords([]);
 
-    expect(await screen.findByText("Mirror has not marked any episodes yet.")).toBeInTheDocument();
+    expect(await screen.findByText("No episodes have been marked on your media servers yet.")).toBeInTheDocument();
   });
 
   it("says when it could not be loaded", async () => {
     await openMirrorRecords({ status: 500 });
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the Mirror history");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the media server changes");
   });
 });

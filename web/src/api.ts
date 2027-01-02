@@ -98,15 +98,18 @@ const jellyfinErrors: Record<string, string> = {
 interface RequestOptions {
   method?: string;
   body?: unknown;
+  /** Sent as it is, instead of a body. */
+  file?: Blob;
   signal?: AbortSignal;
   failure: string;
   explain?: (res: Response) => Promise<Error>;
 }
 
-async function request(url: string, { method, body, signal, failure, explain }: RequestOptions): Promise<Response> {
+async function request(url: string, { method, body, file, signal, failure, explain }: RequestOptions): Promise<Response> {
   const res = await fetch(url, {
     method,
     signal,
+    ...(file && { headers: { "Content-Type": "application/gzip" }, body: file }),
     ...(body !== undefined && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
   });
   if (res.ok) return res;
@@ -397,7 +400,7 @@ export function useStoredSyncPlan() {
   });
 }
 
-const runInProgress = "A sync or Mirror is already running";
+const runInProgress = "A sync, Mirror, backup or restore is already running";
 
 const syncErrors: Record<string, string> = {
   anilist_not_linked: "Link your AniList username in Settings first",
@@ -494,14 +497,14 @@ export interface MirrorRun {
   startedAt: string;
 }
 
-const mirrorRunPollMs = 2000;
+const runPollMs = 2000;
 
 /** The Mirror plan being made or applied, wherever that was started from, or null. */
 export function useMirrorRun() {
   return useQuery({
     queryKey: ["mirror-run"],
     queryFn: (): Promise<MirrorRun | null> => requestJSON("/api/mirror/run", { failure: "Could not check whether Mirror is running" }),
-    refetchInterval: ({ state }) => (state.data ? mirrorRunPollMs : false),
+    refetchInterval: ({ state }) => (state.data ? runPollMs : false),
   });
 }
 
@@ -551,9 +554,11 @@ export function applyMirrorPlan(changes: MirrorChange[]): Promise<MirrorApplied>
   return requestJSON("/api/mirror/plan/apply", { method: "POST", body: { changes }, failure, explain: explainWith(mirrorErrors, failure) });
 }
 
-/** One attempt to mark a file on a server as played. The server may have been removed since. */
+/** One attempt by Mirror or a restore to mark a file on a server. The server may have been removed since. */
 export interface MirrorRecord {
   id: number;
+  writtenBy: "mirror" | "restore";
+  markedAs: "watched" | "unwatched";
   attemptedAt: string;
   showTitle: string;
   episode: MirrorEpisode;
@@ -566,9 +571,35 @@ export interface MirrorRecord {
 export function useMirrorRecords() {
   return useQuery({
     queryKey: ["mirror-records"],
-    queryFn: (): Promise<MirrorRecord[]> => requestJSON("/api/mirror/records", { failure: "Listing Mirror records failed" }),
+    queryFn: (): Promise<MirrorRecord[]> => requestJSON("/api/mirror/records", { failure: "Listing media server changes failed" }),
   });
 }
+
+/** Each part is left out when the User didn't give it. */
+export interface FuzzyDate {
+  year?: number;
+  month?: number;
+  day?: number;
+}
+
+/** Everything on an AniList entry that can be written. What is empty is left out. */
+export interface EntryValues {
+  status: string;
+  progress: number;
+  /** Out of 100. */
+  score?: number;
+  rewatches?: number;
+  priority?: number;
+  private?: boolean;
+  hiddenFromStatusLists?: boolean;
+  notes?: string;
+  customLists?: string[];
+  advancedScores?: Record<string, number>;
+  startedAt?: FuzzyDate;
+  completedAt?: FuzzyDate;
+}
+
+export type EntryField = keyof EntryValues;
 
 interface AuditState {
   status: string;
@@ -579,11 +610,15 @@ export interface AuditRecord {
   id: number;
   anilistId: number;
   title: string;
-  trigger: "manual" | "scheduled";
+  trigger: "manual" | "scheduled" | "restore";
   createdAt: string;
   before: AuditState | null;
-  after: AuditState;
-  outcome: "succeeded" | "failed" | "not_attempted";
+  /** Null when the entry was deleted. */
+  after: AuditState | null;
+  /** Unconfirmed means AniList gave no clear answer, so the entry may or may not have been changed. */
+  outcome: "succeeded" | "failed" | "not_attempted" | "unconfirmed";
+  /** Only for a restore. */
+  details?: { before: EntryValues | null; after: EntryValues | null; failure?: string };
 }
 
 export function useAuditRecords() {
@@ -652,4 +687,252 @@ const maintenanceRequests: Record<MaintenanceAction, { method: string; url: stri
 export async function runMaintenance(action: MaintenanceAction): Promise<void> {
   const { method, url, failure } = maintenanceRequests[action];
   await request(url, { method, failure });
+}
+
+export interface Backup {
+  id: number;
+  madeAt: string;
+  trigger: "manual" | "daily" | "before_restore" | "uploaded";
+  origin: { kind: MediaSource["kind"] | "anilist"; address: string };
+  items: number;
+  /** Absent for a whole one. */
+  incompleteReason?: string;
+}
+
+interface FailedBackup extends MediaSourceStatus {
+  reason: string;
+  failedAt?: string;
+}
+
+interface BackupStatus {
+  run: { startedAt: string; mediaSourceId?: number; tracker?: string } | null;
+  unavailableMediaSources: FailedBackup[];
+  failedTrackers: { kind: string; username: string; reason: string; failedAt?: string }[];
+}
+
+export function useBackups() {
+  return useQuery({
+    queryKey: ["backups"],
+    queryFn: (): Promise<Backup[]> => requestJSON("/api/backups", { failure: "Could not load your backups" }),
+  });
+}
+
+/** The run making Backups, wherever it was started from, and why the last one of each Media Source and Tracker failed. */
+export function useBackupStatus() {
+  return useQuery({
+    queryKey: ["backup-status"],
+    queryFn: (): Promise<BackupStatus> => requestJSON("/api/backups/status", { failure: "Could not check whether a backup is running" }),
+    refetchInterval: ({ state }) => (state.data?.run ? runPollMs : false),
+  });
+}
+
+interface DailyBackups {
+  enabled: boolean;
+  timezone: string;
+}
+
+export function useDailyBackups() {
+  return useQuery({
+    queryKey: ["daily-backups"],
+    queryFn: (): Promise<DailyBackups> => requestJSON("/api/backups/daily", { failure: "Could not check whether daily backups are on" }),
+  });
+}
+
+export async function setDailyBackups(enabled: boolean): Promise<void> {
+  await request("/api/backups/daily", { method: "PUT", body: { enabled }, failure: "Saving failed" });
+}
+
+const backupErrors: Record<string, string> = {
+  sync_in_progress: runInProgress,
+  no_media_sources: "Add a server or link AniList first",
+  not_found: "That server or AniList account is no longer linked. Reload the page",
+};
+
+/** Backs up everything without a target. */
+export async function makeBackups(target: { mediaSourceId?: number; tracker?: "anilist" } = {}): Promise<void> {
+  const failure = "Backing up failed";
+  await request("/api/backups", { method: "POST", body: target, failure, explain: explainWith(backupErrors, failure) });
+}
+
+const uploadErrors: Record<string, string> = {
+  backup_unrecognised: "This file isn't a backup. Choose one downloaded from this page",
+  backup_damaged: "This file is damaged or incomplete. Download it again if you still can",
+  backup_newer_version: "This backup was made by a newer version. Update, then upload it again",
+  backup_unknown_kind: "This is a backup of something this version can't back up. Update, then upload it again",
+  backup_invalid: "This file holds values that can't be right, so it isn't safe to restore from",
+  body_too_large: "This file is too large to be read",
+};
+
+export async function uploadBackup(file: File): Promise<void> {
+  const failure = "Uploading the backup failed";
+  await request("/api/backups/file", { method: "POST", file, failure, explain: explainWith(uploadErrors, failure) }).catch((err: unknown) => {
+    // The server stops reading a file that is too large, which a browser can report as a lost connection.
+    throw err instanceof TypeError ? new Error("The upload was cut off. The file may be too large, or the connection was lost") : err;
+  });
+}
+
+export const backupFileURL = (id: number) => `/api/backups/${id}/file`;
+
+export async function deleteBackup(id: number): Promise<void> {
+  const failure = "Deleting the backup failed";
+  await request(`/api/backups/${id}`, { method: "DELETE", failure, explain: explainWith({ not_found: "That backup was already deleted" }, failure) });
+}
+
+export interface RestoreEpisode extends MirrorEpisode {
+  itemId: string;
+  /** From the backup for an addition, and from the server for a removal. */
+  lastPlayedAt?: string;
+  /** Why it was approved but not marked. */
+  failure?: string;
+}
+
+export interface RestoreShow {
+  title: string;
+  library: string;
+  episodes: RestoreEpisode[];
+}
+
+export interface RestoreSkipped {
+  title: string;
+  library: string;
+  reason: string;
+  episodes: (MirrorEpisode & { watched: boolean })[];
+}
+
+interface PlannedRestore {
+  madeAt: string;
+  /** It may have been deleted since. */
+  backup: Pick<Backup, "id" | "madeAt" | "origin">;
+}
+
+export interface ServerRestorePlan extends PlannedRestore {
+  mediaSource: {
+    target: MediaSource;
+    /** Whether the backup was made of the target, at any address. */
+    sameServer: boolean;
+    /** Whether the backup was made with the account the server is read with now. "separate" when the two servers have no accounts in common to compare. */
+    account: "same" | "different" | "unknown" | "separate";
+    additions: RestoreShow[];
+    removals: RestoreShow[];
+    skipped: RestoreSkipped[];
+  };
+  anilist?: undefined;
+}
+
+/** The one change to an AniList entry. */
+export interface EntryChange {
+  mediaId: number;
+  title: string;
+  /** Null for an entry to add. */
+  current: EntryValues | null;
+  /** Null for an entry to delete. */
+  restored: EntryValues | null;
+  changes: EntryField[];
+  /** Those of the changes that lower, clear or overwrite something. */
+  removes: EntryField[];
+  notRestorable?: string[];
+  /** Why it was approved but not restored. */
+  failure?: string;
+}
+
+export interface AniListRestorePlan extends PlannedRestore {
+  anilist: {
+    username: string;
+    /** Whether the backup was made of the account linked now. */
+    account: "same" | "different";
+    /** Absent for a whole backup. */
+    incompleteReason?: string;
+    entries: EntryChange[];
+    skipped: { mediaId: number; title: string; reason: string }[];
+  };
+  mediaSource?: undefined;
+}
+
+export type RestorePlan = ServerRestorePlan | AniListRestorePlan;
+
+export function useRestorePlan() {
+  return useQuery({
+    queryKey: ["restore-plan"],
+    queryFn: async (): Promise<RestorePlan | null> => {
+      const res = await fetch("/api/restore/plan");
+      if (res.status === 404) return null;
+      if (!res.ok) throw new Error(`Could not load the restore plan (${res.status})`);
+      return res.json();
+    },
+  });
+}
+
+/** The Restore Plan being made or applied, wherever that was started from, or null. */
+export function useRestoreRun() {
+  return useQuery({
+    queryKey: ["restore-run"],
+    queryFn: (): Promise<{ kind: "plan" | "apply"; startedAt: string } | null> =>
+      requestJSON("/api/restore/run", { failure: "Could not check whether a restore is running" }),
+    refetchInterval: ({ state }) => (state.data ? runPollMs : false),
+  });
+}
+
+export class RestoreTargetUnavailable extends Error {
+  constructor(
+    message: string,
+    readonly unavailable: FailedBackup[],
+  ) {
+    super(message);
+  }
+}
+
+const restoreErrors: Record<string, string> = {
+  sync_in_progress: runInProgress,
+  not_found: "That backup was deleted. Choose another",
+  backup_unreadable: "That backup can't be read. It is damaged, or the app's encryption key has changed since",
+  backup_not_restorable: "That backup can't be restored to a media server",
+  anilist_not_linked: "Link AniList and authorise it first",
+  anilist_not_authorised: "AniList isn't authorised, or no longer accepts its authorisation. Authorise it in the settings first",
+  restore_target_missing: "The server this backup was made of isn't one of your media sources. On Jellyfin, you must also be signed in as the same user. Choose one of your servers to restore to instead",
+};
+
+const explainRestore = (errors: Record<string, string>, targetUnavailable: string, failure: string) => async (res: Response) => {
+  const body = await res.clone().json().catch(() => ({}));
+  if (body.error === "restore_tracker_unavailable") return new Error(`${targetUnavailable} ${body.failedTracker.reason}.`);
+  return body.error === "restore_target_unavailable" ? new RestoreTargetUnavailable(targetUnavailable, body.unavailableMediaSources) : explainWith(errors, failure)(res);
+};
+
+/** Restores to the server the backup was made of without a mediaSourceId. */
+export function makeRestorePlan(request: { backupId: number; mediaSourceId?: number }): Promise<RestorePlan> {
+  const failure = "Making the plan failed";
+  return requestJSON("/api/restore/plan", { method: "POST", body: request, failure, explain: explainRestore(restoreErrors, "No plan was made.", failure) });
+}
+
+/** Names the plan the User saw, as the same episode can be in another one too. */
+export type RestoreApproval = { planMadeAt: string } & ({ additions?: string[]; removals?: string[]; entries?: undefined } | { entries: number[]; removals?: undefined });
+
+/** Counts are of episodes, or of entries on AniList. Failed ones are still in the plan. */
+export interface RestoreApplied {
+  plan: RestorePlan;
+  written: number;
+  notNeeded: number;
+  failed: number;
+}
+
+const applyRestoreErrors: Record<string, string> = {
+  sync_in_progress: runInProgress,
+  no_plan: "There is no plan to restore from. Make a new one",
+  changes_not_in_plan: "Nothing was restored, because the plan has changed since you opened it. Check the plan and try again",
+  restore_target_missing: "Nothing was restored, because the server is no longer one of your media sources",
+  restore_account_changed: "Nothing was restored, because the Plex account this plan was made with couldn't be confirmed as the one you use now. Make a new plan",
+};
+
+const applyAniListRestoreErrors: Record<string, string> = {
+  ...applyRestoreErrors,
+  anilist_not_linked: "Nothing was restored, because AniList is no longer linked",
+  anilist_not_authorised: "Nothing was restored, because AniList isn't authorised, or no longer accepts its authorisation. Authorise it in the settings",
+  restore_account_changed: "Nothing was restored, because another AniList account is linked now than this plan was made for. Make a new plan",
+};
+
+export function applyRestorePlan(approval: RestoreApproval): Promise<RestoreApplied> {
+  const failure = "Restoring failed";
+  const explain = approval.entries
+    ? explainRestore(applyAniListRestoreErrors, "Nothing was restored, because AniList couldn't be backed up first.", failure)
+    : explainRestore(applyRestoreErrors, "Nothing was restored, because the server couldn't be backed up first.", failure);
+  return requestJSON("/api/restore/plan/apply", { method: "POST", body: approval, failure, explain });
 }
