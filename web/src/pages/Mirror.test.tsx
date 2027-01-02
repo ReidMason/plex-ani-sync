@@ -503,7 +503,7 @@ describe("Mirror page", () => {
       });
 
       const section = within(await screen.findByRole("region", { name: "Last run" }));
-      expect(await section.findByText(/^Last ran/)).toHaveTextContent("Last ran 3 hours ago · 4 episodes marked as played, 1 failed, 0 shows and 1 episode skipped");
+      expect(await section.findByText(/^Last ran/)).toHaveTextContent("Last ran 3 hours ago · Manual · 4 episodes marked as played, 1 failed, 0 shows and 1 episode skipped");
       const row = section.getByText("Naruto").closest("li");
       expect(row).toHaveTextContent("http://jellyfin.local:8096");
       expect(row).toHaveTextContent("The server refused to mark it");
@@ -549,6 +549,50 @@ describe("Mirror page", () => {
 
       expect(await screen.findByText(/cut short because the app was stopping/)).toBeVisible();
       expect(screen.getByText(/^Last ran/)).toHaveTextContent("1 episode marked as played");
+    });
+  });
+
+  describe("last run", () => {
+    const scheduledRun = { ...lastRun, trigger: "scheduled" };
+    const cannotHappen = { ...scheduledRun, marked: 0, failure: "too_few_reachable", unavailableMediaSources: [{ ...jellyfin, needsSignIn: false }] };
+    const schedule = (willRetry: boolean, enabled = true) => ({ enabled, timezone: "UTC", willRetry });
+
+    it("says when a scheduled one was made and what it did", async () => {
+      await openMirror({ "GET /api/mirror/last-run": { ...scheduledRun, unwatched: 2 } });
+
+      expect(await screen.findByText(/^Last ran/)).toHaveTextContent("Last ran 3 hours ago · Scheduled · 4 episodes marked as played, 2 marked unwatched");
+    });
+
+    it("says when there was nothing to change", async () => {
+      await openMirror({ "GET /api/mirror/last-run": { ...scheduledRun, marked: 0 } });
+
+      expect(await screen.findByText(/^Last ran/)).toHaveTextContent(/Scheduled · nothing to change$/);
+    });
+
+    it("still says what was skipped when there was nothing to change", async () => {
+      const skipped = [{ title: "Baki", mediaSource: plex, reason: "The IDs disagree", episodes: [episode(1, 1, "Synchronicity")] }];
+      await openMirror({ "GET /api/mirror/last-run": { ...scheduledRun, marked: 0, skipped } });
+
+      expect(await screen.findByText(/^Last ran/)).toHaveTextContent(/nothing to change, 0 shows and 1 episode skipped$/);
+    });
+
+    it("says why a scheduled one couldn't happen and that it will be tried again", async () => {
+      await openMirror({ "GET /api/mirror/last-run": cannotHappen, "GET /api/mirror/schedule": schedule(true) });
+
+      expect(await screen.findByText(/^Tried/)).toHaveTextContent("Tried 3 hours ago · Scheduled · nothing was marked");
+      expect(await screen.findByText(/It will be tried again within the hour/)).toHaveTextContent("The servers Mirror needs to copy from or to could not be read");
+      expect(screen.getByText(/Could not read http:\/\/jellyfin\.local:8096/)).toBeVisible();
+    });
+
+    it.each([
+      ["a manual one", { ...cannotHappen, trigger: "manual" }, schedule(true)],
+      ["one from before the scheduled mirror was turned off", cannotHappen, schedule(false, false)],
+    ])("doesn't say %s will be tried again", async (_, run, setting) => {
+      await openMirror({ "GET /api/mirror/last-run": run, "GET /api/mirror/schedule": setting });
+      await screen.findByRole("switch", { name: "Enable scheduled mirror" });
+
+      expect(await screen.findByText(/servers Mirror needs to copy from or to could not be read/)).toBeVisible();
+      expect(screen.queryByText(/tried again/)).not.toBeInTheDocument();
     });
   });
 

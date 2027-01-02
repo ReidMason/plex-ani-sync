@@ -710,3 +710,78 @@ func TestTheScheduledMirrorIsLoggedWithoutAddresses(t *testing.T) {
 		}
 	}
 }
+
+func TestTheLastRunShowsWhatAScheduledMirrorDidAndLeft(t *testing.T) {
+	t.Parallel()
+	p, b, plex, jellyfin := mirroredToJellyfin(t)
+	third := newJellyfinWithAnime(t)
+	b.addJellyfinAnime(third)
+	b.includeAllInMirror()
+	b.mirrorEveryNight()
+	third.SetDown(true)
+	addEpisodes(plex, "Frieren", 0, 1, 1, played(1))
+	jellyfin.AddEpisode(jellyfinAnime, jellyfinservertest.Episode{Show: "Frieren", Season: 0, Number: 1, Title: "x"})
+	addEpisodes(plex, "Frieren", 1, 4, 5, played(4))
+	addJellyfinEpisodes(jellyfin, "Frieren", "77", 4, 5, nil)
+	plex.Unwatch(plexItem(1))
+	jellyfin.RefuseMarks(jellyfinItem(5))
+
+	run := b.nextNight()
+
+	run.assertCounts(t, 1, 0, 1)
+	run.assertUnwatched(t, 1, 0, 0)
+	run.assertFailed(t, "Frieren 1x5 on "+jellyfin.URL+": The server refused to mark it")
+	if len(run.Skipped.lines()) != 1 || len(run.Unavailable) != 1 || run.Unavailable[0].URL != third.URL || run.Failure != "" {
+		t.Errorf("run %+v, want the special skipped and one server unavailable", run)
+	}
+	if p.clock.Now().Sub(run.RanAt) > time.Minute || b.scheduledMirror().WillRetry {
+		t.Errorf("ran at %v, setting %+v, want it done tonight", run.RanAt, b.scheduledMirror())
+	}
+}
+
+func TestARunThatCouldNotHappenIsShownAsToBeRetriedUntilOneSucceedsOrItIsTurnedOff(t *testing.T) {
+	t.Parallel()
+	p, b, _, jellyfin := plexToJellyfin(t)
+	b.mirrorEveryNight()
+	before := b.scheduledMirror().WillRetry
+	jellyfin.SetDown(true)
+
+	failed := b.nextNight()
+	_, byHand := b.mirrorNow()
+	replaced := b.lastMirrorRun()
+	p.advance(time.Hour)
+	b.awaitScheduledRunAfter(failed.RanAt.Add(time.Hour))
+	retrying := b.scheduledMirror().WillRetry
+	jellyfin.SetDown(false)
+	p.advance(time.Hour)
+	worked := b.awaitScheduledRunAfter(failed.RanAt.Add(2 * time.Hour))
+
+	if failed.Failure != "too_few_reachable" || byHand.Error != failed.Failure || len(failed.Unavailable) != 1 || replaced.Trigger != "manual" {
+		t.Errorf("failed %+v, by hand %+v, then kept %+v", failed, byHand, replaced)
+	}
+	if before || !retrying || worked.Failure != "" || b.scheduledMirror().WillRetry {
+		t.Errorf("to be retried before %t, after it failed %t, after %+v %t", before, retrying, worked, b.scheduledMirror().WillRetry)
+	}
+}
+
+func TestTheLastRunIsStillShownOnceItIsTurnedOffButNotAsToBeRetried(t *testing.T) {
+	t.Parallel()
+	p, b, _, jellyfin := plexToJellyfin(t)
+	b.mirrorEveryNight()
+	jellyfin.SetDown(true)
+	failed := b.nextNight()
+	jellyfin.SetDown(false)
+
+	b.setScheduledMirror(false)
+	p.advance(2 * time.Hour)
+	b.assertNoRunSince(t, failed)
+	off := b.scheduledMirror()
+	b.mustMakeMirrorPlan()
+
+	if last := b.lastMirrorRun(); off.WillRetry || !reflect.DeepEqual(*last, failed) {
+		t.Errorf("setting %+v, last run %+v, want still %+v after a dry run", off, last, failed)
+	}
+	if last := p.signedIn("sub-bob", "Bob").lastMirrorRun(); last != nil {
+		t.Errorf("bob sees %+v", last)
+	}
+}

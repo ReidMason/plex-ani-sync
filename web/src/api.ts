@@ -522,6 +522,7 @@ export interface MirrorPlan extends MirrorServers {
 /** The last time Mirror ran, or tried to. Counts are of episodes. */
 export interface MirrorRun extends MirrorServers {
   ranAt: string;
+  trigger: "manual" | "scheduled";
   /** An error code for why it couldn't happen, or "interrupted". */
   failure?: string;
   marked: number;
@@ -577,6 +578,8 @@ interface ScheduledMirror {
   enabled: boolean;
   timezone: string;
   nextRunAt?: string;
+  /** Today's run is still to be made, so one that couldn't happen is tried again by the hourly check. */
+  willRetry: boolean;
 }
 
 export function useScheduledMirror() {

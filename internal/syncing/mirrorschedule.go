@@ -13,11 +13,13 @@ type ScheduledMirrorView struct {
 	Enabled  bool       `json:"enabled"`
 	Timezone string     `json:"timezone"`
 	NextRun  *time.Time `json:"nextRunAt,omitempty"`
+	// WillRetry is true while today's run is still to be made, so that the hourly check tries one that couldn't happen again.
+	WillRetry bool `json:"willRetry"`
 }
 
 func (sc *schedule) ScheduledMirror(ctx context.Context, userID int64) (ScheduledMirrorView, error) {
 	row, err := sc.scheduledMirror(ctx, userID)
-	return ScheduledMirrorView{Enabled: row.Enabled, Timezone: sc.scheduler.loc.String(), NextRun: sc.nextScheduledRun(row.Enabled)}, err
+	return ScheduledMirrorView{Enabled: row.Enabled, Timezone: sc.scheduler.loc.String(), NextRun: sc.nextScheduledRun(row.Enabled), WillRetry: sc.isScheduledMirrorDue(row)}, err
 }
 
 // SetScheduledMirror also gives unwatches their starting point in the background when it turns it on. That waits for any run of the User's that is active.
@@ -54,6 +56,10 @@ func (sc *schedule) isMirrorDue(ctx context.Context, userID int64) bool {
 		sc.logScheduledMirrorError(ctx, userID, err)
 		return false
 	}
+	return sc.isScheduledMirrorDue(row)
+}
+
+func (sc *schedule) isScheduledMirrorDue(row store.ScheduledMirror) bool {
 	return row.Enabled && sc.isDue(row.EnabledAt, row.LastSucceededAt)
 }
 
