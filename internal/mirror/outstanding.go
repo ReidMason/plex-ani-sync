@@ -66,7 +66,7 @@ func (p *pooledShow) isWatchedAgain(pool []Source, i *item, o Outstanding, kept 
 		_, isOutstanding := kept[p.holding[e]]
 		return e.counts && !isOutstanding
 	}) || slices.ContainsFunc(inFile, func(e *heldEpisode) bool { return isPlayedSince(e, o.Since) }) ||
-		p.isRestoredSince(pool, inFile, o.Since) || p.isMarkedByUserSince(pool, inFile)
+		p.isRestoredSince(pool, inFile, o.Since) || p.isNoticedSince(inFile, o.Since)
 }
 
 func (p *pooledShow) leaveOut(i *item, o Outstanding) {

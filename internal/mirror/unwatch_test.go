@@ -37,11 +37,11 @@ func on(remembered map[string]mirror.Remembered, seasons ...media.Season) mirror
 		}
 	}
 	show := mirror.Show{Title: "Frieren", TVDBID: 77, Seasons: seasons}
-	known := mirror.Source{}.KnownEpisodes(show)
+	known := mirror.Source{}.ToRemember(show)
 	remembered = maps.Clone(remembered)
 	for id, r := range remembered {
 		if r.Episodes == nil {
-			r.Episodes = known[id]
+			r.Episodes = known[id].Episodes
 			remembered[id] = r
 		}
 	}

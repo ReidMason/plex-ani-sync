@@ -65,3 +65,114 @@ func TestAPlayWithAnOlderDateDecidesNothingOnAServerThatIsOnlyCopiedTo(t *testin
 		t.Error("played on plex again")
 	}
 }
+
+const clockBehind = -2 * time.Minute
+
+func TestAPlayOnAServerWhoseClockIsBehindCancelsAnUnwatch(t *testing.T) {
+	t.Parallel()
+	w := startWebhookMirror(t)
+	w.clock.Advance(time.Hour)
+	w.playOnPlex(22)
+	w.quiet()
+	w.clock.Advance(20 * time.Second)
+	w.plex.Unwatch(plexID(22))
+	w.clock.Advance(20 * time.Second)
+	w.jellyfin.PlayAt(jellyfinID(22), "alice", w.clock.Now().Add(clockBehind))
+
+	w.b.mustMirror()
+
+	assertUnmarks(t, w.jellyfin)
+	if w.plex.PlaysOf(plexID(22)).Count == 0 {
+		t.Error("unplayed on plex, want the play of jellyfin")
+	}
+}
+
+func TestAPlayNoticedWhileTheUnwatchedServerWasUnavailableStillCancelsIt(t *testing.T) {
+	t.Parallel()
+	p, b, plex, jellyfin := mirroredToJellyfin(t)
+	third := b.addMirrored(t, bothWays, playedByAlice(70))
+	b.mustMirror()
+	p.clock.Advance(time.Minute)
+	plex.Unwatch(plexItem(0))
+	plex.SetDown(true)
+	p.clock.Advance(20 * time.Second)
+	jellyfin.PlayAt(jellyfinItem(0), "alice", p.clock.Now().Add(clockBehind))
+	b.mustMirror()
+	p.clock.Advance(time.Hour)
+	plex.SetDown(false)
+
+	b.mustMirror()
+
+	assertUnmarks(t, jellyfin)
+	assertUnmarks(t, third)
+}
+
+func TestAPlayThatWasThereWhenTheUnwatchedOneWasLastSeenDoesNotCancelIt(t *testing.T) {
+	t.Parallel()
+	p, b, plex, jellyfin := mirroredToJellyfin(t)
+	p.clock.Advance(time.Hour)
+	jellyfin.PlayAt(jellyfinItem(0), "alice", p.clock.Now().Add(clockBehind))
+	b.mustMirror()
+	p.clock.Advance(time.Hour)
+	b.mustMirror()
+	plex.Unwatch(plexItem(0))
+
+	b.mustMirror()
+
+	assertUnmarks(t, jellyfin, jellyfinItem(0))
+}
+
+func TestTheDateOfAMarkOfMirrorsOwnDoesNotCancelAnUnwatch(t *testing.T) {
+	t.Parallel()
+	for name, off := range map[string]time.Duration{"a clock that is right": 0, "one that is behind": clockBehind, "one that is ahead": time.Hour} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := startWebhookMirror(t)
+			w.plex.SetClock(func() time.Time { return w.clock.Now().Add(off) })
+			w.clock.Advance(time.Hour)
+			w.playOnJellyfin(21)
+			w.quiet()
+			w.clock.Advance(time.Minute)
+			w.jellyfin.Unwatch(jellyfinID(21), "alice")
+
+			w.b.mustMirror()
+
+			assertUnmarks(t, w.plex, plexID(21))
+		})
+	}
+}
+
+func TestAPlayAfterAMarkOfMirrorsOwnCancelsAnUnwatchWhateverTheClock(t *testing.T) {
+	t.Parallel()
+	w := startWebhookMirror(t)
+	w.clock.Advance(time.Hour)
+	w.playOnPlex(21)
+	w.quiet()
+	w.clock.Advance(time.Minute)
+	w.plex.Unwatch(plexID(21))
+	w.clock.Advance(time.Minute)
+	w.jellyfin.PlayAt(jellyfinID(21), "alice", w.clock.Now().Add(clockBehind-10*time.Second))
+
+	w.b.mustMirror()
+
+	assertUnmarks(t, w.jellyfin)
+}
+
+func TestPlaysReadInTheSameRunAreNotLaterThanEachOther(t *testing.T) {
+	t.Parallel()
+	p, b, plex, jellyfin := mirroredToJellyfin(t)
+	p.clock.Advance(time.Hour)
+	jellyfin.PlayAt(jellyfinItem(0), "alice", p.clock.Now())
+	plex.PlayAt(plexItem(1), p.clock.Now())
+	p.clock.Advance(time.Hour)
+	p.clock.setTick(time.Millisecond)
+	b.mustMirror()
+	p.clock.Advance(time.Hour)
+	plex.Unwatch(plexItem(0))
+	jellyfin.Unwatch(jellyfinItem(1), "alice")
+
+	b.mustMirror()
+
+	assertUnmarks(t, jellyfin, jellyfinItem(0))
+	assertUnmarks(t, plex, plexItem(1))
+}

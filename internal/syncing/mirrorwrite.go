@@ -142,6 +142,7 @@ func (w *serverWrites) isStillUnplayed(ctx context.Context, copies []*copyToMark
 			return false
 		}
 		if state.Played {
+			c.markedPlayedAt, c.isPlayedMeanwhile = state.LastPlayedAt, true
 			for _, c := range copies {
 				c.outcome = copyNotNeeded
 			}
@@ -173,7 +174,7 @@ func (w *serverWrites) markOnce(ctx context.Context, recordID int64, c *copyToMa
 	}
 	c.failure = result.Failure
 	if err == nil {
-		c.outcome = copyWritten
+		c.outcome, c.markedPlayedAt = copyWritten, shownAt
 	}
 	if err := w.db.FinishMirrorRecord(context.WithoutCancel(ctx), recordID, result); err != nil {
 		w.log(ctx).Error("could not record mirror write result", "user_id", w.userID, "mirror_record_id", recordID, "shown_played_at", shownAt, "error", err)

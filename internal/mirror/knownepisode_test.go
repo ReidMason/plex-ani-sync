@@ -54,7 +54,7 @@ func TestAnItemKeepsTheShowItWasRememberedWithWhileThatIsNotFound(t *testing.T) 
 	server := on(items(mirror.Remembered{Watched: true, Episodes: then}, "a"), episode("a", "1x1", unwatched))
 	server.Shows[0].TVDBID = 0
 
-	if got := server.KnownEpisodes(server.Shows[0])["a"]; len(got) != 1 || got[0] != then[0] {
+	if got := server.ToRemember(server.Shows[0])["a"].Episodes; len(got) != 1 || got[0] != then[0] {
 		t.Errorf("known as %+v, want %+v", got, then)
 	}
 }

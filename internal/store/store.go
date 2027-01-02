@@ -254,6 +254,10 @@ type MirrorItemState struct {
 	ShowTVDBID int64
 	// Episodes is JSON that says which Episodes it holds. It is nil when the item was remembered before this was kept.
 	Episodes []byte
+	// ShownPlayedAt is the date its server gave by its own clock, even of a FalsePlay, or nil when it isn't known.
+	ShownPlayedAt *time.Time
+	// PlayNoticedAt is when a run first read that play, by the app's clock. It is nil when the play was there from the start, or a Mirror made it.
+	PlayNoticedAt *time.Time
 }
 
 // MirrorMark is a mark a server carried out, or may have.

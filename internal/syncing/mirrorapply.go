@@ -51,6 +51,9 @@ type copyToMark struct {
 	mirror.ItemDetails
 	// backedUpPlayedAt is the date the server gave when it was backed up, for one to unwatch.
 	backedUpPlayedAt *time.Time
+	// markedPlayedAt is the date the server gave once it was played, if it did. isPlayedMeanwhile means the User did so first.
+	markedPlayedAt    *time.Time
+	isPlayedMeanwhile bool
 
 	outcome copyOutcome
 	failure string
