@@ -177,6 +177,28 @@ func (b *browser) rawMirrorPlans() string {
 	return out.String()
 }
 
+func TestTheLogOnlyNamesEpisodesThatNeededTheirFile(t *testing.T) {
+	t.Parallel()
+	opt, logs := withLogsAt(slog.LevelDebug)
+	_, b, _, _ := plexAndJellyfinToMirror(t, []jellyfinservertest.Episode{
+		{Season: 1, Number: 1, Path: jellyfinRoot + `\Season 01\01.mkv`, ProviderIDs: map[string]string{"Tvdb": "1"}},
+		{Season: 0, Number: 4, Path: jellyfinRoot + `\Specials\OVA.mkv`},
+	}, func(plex *plexservertest.Server) {
+		addEpisodes(plex, "Frieren", 1, 1, 1, atPath(plexRoot+"/Season 01/01.mkv", playedWithGUIDs("tvdb://1")))
+		addEpisodes(plex, "Frieren", 0, 1, 1, atPath(plexRoot+"/Specials/OVA.mkv", played(1)))
+	}, opt)
+
+	b.rawMirrorPlans()
+
+	out := logs.String()
+	if !strings.Contains(out, " by_file=2 by_id=0 by_number=0 only_by_file=1 ") {
+		t.Errorf("log doesn't count both matches:\n%s", out)
+	}
+	if got := strings.Count(out, "episode matched only by file"); got != 1 {
+		t.Errorf("%d episodes named, want only the one that needed its file:\n%s", got, out)
+	}
+}
+
 func TestPathsStayOutOfMirrorPlansRecordsAndLogsWhichSayHowEpisodesWereMatched(t *testing.T) {
 	t.Parallel()
 	opt, logs := withLogsAt(slog.LevelDebug)

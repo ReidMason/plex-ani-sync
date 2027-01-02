@@ -19,9 +19,7 @@ func logMatching(logger *slog.Logger, report mirror.Report) {
 		matched[e.By] += e.Count()
 		if e.WithoutFile.IsOnlyByFile() {
 			onlyByFile += e.Count()
-		}
-		if e.By == mirror.ByFile {
-			logger.Debug("episode matched by file", append(describeEpisode(e.ReportedEpisode), "without_file", e.WithoutFile)...)
+			logger.Debug("episode matched only by file", append(describeEpisode(e.ReportedEpisode), "without_file", e.WithoutFile)...)
 		}
 	}
 	skipped, skippedBy := 0, map[string]int{}
