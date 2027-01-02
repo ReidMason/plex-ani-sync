@@ -205,6 +205,11 @@ func episodeFields(extent jellyfinExtent) string {
 }
 
 func (c *JellyfinServer) shows(ctx context.Context, serverURL string, s jellyfin.SignIn, libraryKey string, extent jellyfinExtent) ([]media.Show, error) {
+	done, err := c.turns.take(ctx, serverURL)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	var episodes, listed []jellyfinItem
 	g, gctx := errgroup.WithContext(ctx)
 	g.Go(func() (err error) {

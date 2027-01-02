@@ -25,6 +25,7 @@ type PlexServer struct {
 	library *http.Client
 	// sendOnce is for requests that must not be repeated.
 	sendOnce *http.Client
+	turns    readTurns
 }
 
 func NewPlexServer() *PlexServer {
@@ -260,6 +261,11 @@ func unchangedItems[T interface{ ratingKey() string }](ctx context.Context, s *S
 }
 
 func (s *Source) showsOf(ctx context.Context, conn media.Connection, libraryKey string, readLeaves leavesReader) ([]media.Show, error) {
+	done, err := s.client.turns.take(ctx, conn.URL)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	path := "/library/sections/" + url.PathEscape(libraryKey)
 	var leaves []leaf
 	var metas []showMeta
