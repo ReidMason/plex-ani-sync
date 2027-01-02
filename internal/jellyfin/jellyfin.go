@@ -61,6 +61,12 @@ type Client interface {
 	ShowsWithFiles(ctx context.Context, serverURL string, s SignIn, libraryKey string) ([]media.Show, error)
 	// DetailedShows is Shows with the Details of every Copy. It also has Episodes whose Show the server can't name.
 	DetailedShows(ctx context.Context, serverURL string, s SignIn, libraryKey string) ([]media.Show, error)
+	// ListShows is Shows without their Seasons. Of a Show split over several folders it has only one copy.
+	ListShows(ctx context.Context, serverURL string, s SignIn, libraryKey string) ([]media.Show, error)
+	// UnlistedShow finds a copy that ListShows left out. It fails like PlayState.
+	UnlistedShow(ctx context.Context, serverURL string, s SignIn, showID string) (media.Show, error)
+	// ShowWithFiles reads what ShowsWithFiles has for one Show that ListShows gave, which is one for each copy. It fails if the Show is gone or changes while it is read.
+	ShowWithFiles(ctx context.Context, serverURL string, s SignIn, listed media.Show) ([]media.Show, error)
 	// PlayState fails like Libraries, or returns media.ErrItemGone.
 	PlayState(ctx context.Context, serverURL string, s SignIn, itemID string) (media.PlayState, error)
 	// MarkPlayed returns the play date the server then shows, which is its current time without a playedAt, and repeating it can change that date or raise the play count.

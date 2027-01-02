@@ -261,6 +261,21 @@ func (o openJellyfin) DetailedShows(ctx context.Context, libraryKey string) ([]m
 	return shows, o.recordAndConvertError(ctx, err)
 }
 
+func (o openJellyfin) ListShows(ctx context.Context, libraryKey string) ([]media.Show, error) {
+	shows, err := o.connector.client.ListShows(ctx, o.source.URL, o.signIn, libraryKey)
+	return shows, o.recordAndConvertError(ctx, err)
+}
+
+func (o openJellyfin) UnlistedShow(ctx context.Context, showID string) (media.Show, error) {
+	show, err := o.connector.client.UnlistedShow(ctx, o.source.URL, o.signIn, showID)
+	return show, o.recordAndConvertError(ctx, err)
+}
+
+func (o openJellyfin) ShowWithFiles(ctx context.Context, listed media.Show) ([]media.Show, error) {
+	shows, err := o.connector.client.ShowWithFiles(ctx, o.source.URL, o.signIn, listed)
+	return shows, o.recordAndConvertError(ctx, err)
+}
+
 func (o openJellyfin) PlayState(ctx context.Context, itemID string) (media.PlayState, error) {
 	state, err := o.connector.client.PlayState(ctx, o.source.URL, o.signIn, itemID)
 	return state, o.recordAndConvertError(ctx, err)

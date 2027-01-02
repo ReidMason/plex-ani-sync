@@ -72,6 +72,8 @@ type part struct {
 
 // Episode describes one episode in a show library. A zero ViewCount means unwatched and omits the field, as Plex does.
 type Episode struct {
+	// ID defaults to one made from the library and how many episodes it has. ShowID defaults to one made from the Show.
+	ID, ShowID   string
 	Show         string
 	Season       int
 	Number       int
@@ -163,9 +165,9 @@ func (s *Server) DefaultFile(ratingKey string) string {
 func (s *Server) AddEpisode(libraryKey string, e Episode) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	key := libraryKey + "-episode-" + strconv.Itoa(len(s.episodes[libraryKey]))
+	key := cmp.Or(e.ID, libraryKey+"-episode-"+strconv.Itoa(len(s.episodes[libraryKey])))
 	out := episode{
-		RatingKey: key, GrandparentRatingKey: "show-" + e.Show, GrandparentTitle: e.Show, ParentIndex: e.Season,
+		RatingKey: key, GrandparentRatingKey: cmp.Or(e.ShowID, "show-"+e.Show), GrandparentTitle: e.Show, ParentIndex: e.Season,
 		Title: e.Title, ViewCount: e.ViewCount, LastViewedAt: e.LastViewedAt, ViewOffset: e.ViewOffset, PlexGUID: "plex://episode/" + key,
 		AddedAt: defaultAddedAt, Media: []file{{Part: []part{{File: cmp.Or(e.File, s.DefaultFile(key))}}}},
 	}
@@ -187,7 +189,7 @@ func (s *Server) SetShowGUIDs(libraryKey, show string, guids ...string) {
 	if s.guids[libraryKey] == nil {
 		s.guids[libraryKey] = map[string][]string{}
 	}
-	s.guids[libraryKey]["show-"+show] = guids
+	s.guids[libraryKey][show] = guids
 }
 
 func (s *Server) shows(w http.ResponseWriter, r *http.Request) {
@@ -198,12 +200,12 @@ func (s *Server) shows(w http.ResponseWriter, r *http.Request) {
 	var out []map[string]any
 	seen := map[string]bool{}
 	for _, e := range s.episodes[key] {
-		if seen[e.GrandparentRatingKey] {
+		if seen[e.GrandparentRatingKey] || e.missing {
 			continue
 		}
 		seen[e.GrandparentRatingKey] = true
 		var guids []map[string]string
-		for _, g := range s.guids[key][e.GrandparentRatingKey] {
+		for _, g := range s.guids[key][e.GrandparentTitle] {
 			guids = append(guids, map[string]string{"id": g})
 		}
 		out = append(out, map[string]any{"ratingKey": e.GrandparentRatingKey, "title": e.GrandparentTitle, "guid": "plex://show/" + e.GrandparentRatingKey, "Guid": guids})
@@ -221,10 +223,15 @@ func (s *Server) allLeaves(w http.ResponseWriter, r *http.Request) {
 	token := r.Header.Get("X-Plex-Token")
 	s.mu.Lock()
 	allowed, forbidden := s.allowed[token], s.forbidden[token]
-	key := r.PathValue("key")
+	key, show := r.PathValue("key"), r.PathValue("show")
+	for library, episodes := range s.episodes {
+		if slices.ContainsFunc(episodes, func(e episode) bool { return show != "" && e.GrandparentRatingKey == show && !e.missing }) {
+			key = library
+		}
+	}
 	known := slices.ContainsFunc(s.libraries, func(l library) bool { return l.Key == key })
 	failing := s.failing[key]
-	all := slices.DeleteFunc(slices.Clone(s.episodes[key]), func(e episode) bool { return e.missing })
+	all := slices.DeleteFunc(slices.Clone(s.episodes[key]), func(e episode) bool { return e.missing || show != "" && e.GrandparentRatingKey != show })
 	for i := range all {
 		all[i] = *s.seenBy(token, &all[i])
 	}
@@ -283,6 +290,7 @@ func New(t *testing.T) *Server {
 	mux.HandleFunc("GET /library/sections", s.sections)
 	mux.HandleFunc("GET /library/sections/{key}/allLeaves", s.allLeaves)
 	mux.HandleFunc("GET /library/sections/{key}/all", s.shows)
+	mux.HandleFunc("GET /library/metadata/{show}/allLeaves", s.allLeaves)
 	mux.HandleFunc("GET /library/metadata/{key}", s.metadata)
 	mux.HandleFunc("GET /:/scrobble", s.scrobble)
 	mux.HandleFunc("GET /:/unscrobble", s.unscrobble)

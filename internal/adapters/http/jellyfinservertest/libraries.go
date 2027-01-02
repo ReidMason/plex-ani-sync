@@ -23,6 +23,8 @@ type library struct {
 // Episode describes one episode of a show in a library. PlayedBy and StartedBy hold when each user last played it, by username; a zero time leaves the date out.
 // Without PlayCounts, either counts as one play, as Jellyfin counts from when playback starts.
 type Episode struct {
+	// ID defaults to one made from the library and how many episodes it has. ShowID defaults to one made from the Show.
+	ID, ShowID          string
 	Show                string
 	Season              int
 	Number              int
@@ -184,7 +186,10 @@ func (s *Server) items(w http.ResponseWriter, r *http.Request, username string) 
 		s.itemsByID(w, strings.Split(q.Get("ids"), ","), fieldsOf(q), username)
 		return
 	}
-	l := s.library(q.Get("parentId"))
+	l, show := s.library(q.Get("parentId")), ""
+	if l == nil {
+		l, show = s.holderOf(q.Get("parentId"))
+	}
 	switch {
 	case l == nil:
 		http.Error(w, "Error processing request.", http.StatusBadRequest)
@@ -201,7 +206,7 @@ func (s *Server) items(w http.ResponseWriter, r *http.Request, username string) 
 	case "Series":
 		items = l.seriesItems()
 	case "Episode":
-		items = s.episodeItems(l, username, q.Get("isMissing") == "false")
+		items = slices.DeleteFunc(s.episodeItems(l, username, q.Get("isMissing") == "false"), func(item map[string]any) bool { return show != "" && item["SeriesName"] != show })
 		keepRequested(items, fieldsOf(q))
 	}
 	start, _ := strconv.Atoi(q.Get("startIndex"))
@@ -215,6 +220,18 @@ func (s *Server) items(w http.ResponseWriter, r *http.Request, username string) 
 	}
 	start = min(start, len(items))
 	writeItems(w, append([]map[string]any{}, items[start:min(start+limit, len(items))]...), total, start)
+}
+
+// holderOf finds the library that holds a Show by the ID of any of its copies. Jellyfin gives the episodes of all of them for one.
+func (s *Server) holderOf(showID string) (l *library, show string) {
+	for _, l := range s.libraries {
+		for _, e := range l.episodes {
+			if e.showID() == showID {
+				return l, e.Show
+			}
+		}
+	}
+	return nil, ""
 }
 
 func fieldsOf(q url.Values) []string { return strings.Split(q.Get("fields"), ",") }
@@ -239,6 +256,9 @@ func (s *Server) itemsByID(w http.ResponseWriter, ids, fields []string, username
 			}
 		}
 	}
+	if l, show := s.holderOf(ids[0]); l != nil {
+		found = append(found, map[string]any{"Id": ids[0], "Name": show, "Type": "Series", "ProviderIds": maps.Clone(l.providerIDs[show]), "LocationType": "FileSystem"})
+	}
 	if s.hidesVersions {
 		fields = slices.DeleteFunc(fields, func(name string) bool { return name == "MediaSources" })
 	}
@@ -249,7 +269,11 @@ func (s *Server) itemsByID(w http.ResponseWriter, ids, fields []string, username
 // DefaultPath is the path of an episode added without one, by its item ID.
 func (s *Server) DefaultPath(itemID string) string { return "/media/" + s.id + "/" + itemID + ".mkv" }
 
-func (l *library) itemID(index int) string { return l.key + "-episode-" + strconv.Itoa(index) }
+func (l *library) itemID(index int) string {
+	return cmp.Or(l.episodes[index].ID, l.key+"-episode-"+strconv.Itoa(index))
+}
+
+func (e *Episode) showID() string { return cmp.Or(e.ShowID, "series-"+e.Show) }
 
 func (e *Episode) userData(username string) map[string]any {
 	playedAt, played := e.PlayedBy[username]
@@ -264,7 +288,7 @@ func (l *library) seriesItems() []map[string]any {
 	var items []map[string]any
 	seen := map[string]bool{}
 	for _, e := range l.episodes {
-		if seen[e.Show] {
+		if seen[e.Show] || e.missing {
 			continue
 		}
 		seen[e.Show] = true
@@ -272,7 +296,7 @@ func (l *library) seriesItems() []map[string]any {
 		for name, id := range l.providerIDs[e.Show] {
 			ids[name] = id
 		}
-		items = append(items, map[string]any{"Id": "series-" + e.Show, "Name": e.Show, "Type": "Series", "ProviderIds": ids, "LocationType": "FileSystem"})
+		items = append(items, map[string]any{"Id": e.showID(), "Name": e.Show, "Type": "Series", "ProviderIds": ids, "LocationType": "FileSystem"})
 	}
 	return items
 }
@@ -285,7 +309,7 @@ func (s *Server) episodeItems(l *library, username string, withoutVirtual bool) 
 		}
 		item := map[string]any{
 			"Id": l.itemID(i), "Name": e.Title, "Type": "Episode", "UserData": e.userData(username),
-			"SeriesId": "series-" + e.Show, "SeriesName": e.Show, "LocationType": "FileSystem",
+			"SeriesId": e.showID(), "SeriesName": e.Show, "LocationType": "FileSystem",
 			"ProviderIds": maps.Clone(e.ProviderIDs),
 		}
 		if e.ProviderIDs == nil {

@@ -109,6 +109,19 @@ func (o openPlex) DetailedShows(ctx context.Context, libraryKey string) ([]media
 	return o.servers.DetailedShows(ctx, o.conn, libraryKey)
 }
 
+func (o openPlex) ListShows(ctx context.Context, libraryKey string) ([]media.Show, error) {
+	return o.servers.ListShows(ctx, o.conn, libraryKey)
+}
+
+// Plex lists every Show.
+func (openPlex) UnlistedShow(context.Context, string) (media.Show, error) {
+	return media.Show{}, media.ErrItemGone
+}
+
+func (o openPlex) ShowWithFiles(ctx context.Context, listed media.Show) ([]media.Show, error) {
+	return o.servers.ShowWithFiles(ctx, o.conn, listed)
+}
+
 func (o openPlex) PlayState(ctx context.Context, itemID string) (media.PlayState, error) {
 	return o.servers.PlayState(ctx, o.conn, itemID)
 }

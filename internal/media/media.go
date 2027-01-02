@@ -91,6 +91,8 @@ type ExternalIDs struct {
 }
 
 type Show struct {
+	// ID is the server's own, and is only set by ListShows and ShowWithFiles.
+	ID          string
 	Title       string
 	ExternalIDs ExternalIDs
 	Seasons     []Season
@@ -108,6 +110,10 @@ type Source interface {
 	ShowsWithFiles(ctx context.Context, c Connection, libraryKey string) ([]Show, error)
 	// DetailedShows is Shows with the Details of every Copy, and fails if the Library keeps changing while it is read.
 	DetailedShows(ctx context.Context, c Connection, libraryKey string) ([]Show, error)
+	// ListShows is Shows without their Seasons.
+	ListShows(ctx context.Context, c Connection, libraryKey string) ([]Show, error)
+	// ShowWithFiles reads what ShowsWithFiles has for one Show that ListShows gave, and fails if the Show is gone or changes while it is read.
+	ShowWithFiles(ctx context.Context, c Connection, listed Show) ([]Show, error)
 }
 
 // Later returns the later of two dates, either of which can be unknown.
