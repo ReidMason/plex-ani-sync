@@ -107,6 +107,9 @@ type MirrorItem struct {
 	WaitingEpisodes  []byte
 	OutstandingSince pgtype.Timestamptz
 	ShowTvdbID       pgtype.Int8
+	Episodes         []byte
+	ShownPlayedAt    pgtype.Timestamptz
+	PlayNoticedAt    pgtype.Timestamptz
 }
 
 type MirrorLibrary struct {

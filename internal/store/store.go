@@ -252,6 +252,22 @@ type MirrorItemState struct {
 	OutstandingSince *time.Time
 	// ShowTVDBID is 0 when the Show had none, or the item was remembered before this was kept.
 	ShowTVDBID int64
+	// Episodes is JSON that says which Episodes it holds. It is nil when the item was remembered before this was kept.
+	Episodes []byte
+	// ShownPlayedAt is the date its server gave by its own clock, even of a FalsePlay, or nil when it isn't known.
+	ShownPlayedAt *time.Time
+	// PlayNoticedAt is when a run first read that play, by the app's clock. It is nil when the play was there from the start, or a Mirror made it.
+	PlayNoticedAt *time.Time
+}
+
+// MirrorMark is a mark a server carried out, or may have.
+type MirrorMark struct {
+	MediaSourceIdentity string
+	ItemID              string
+	MarkedAs            MarkedAs
+	AttemptedAt         time.Time
+	// ShownPlayedAt and RealPlayedAt are as in a FalsePlay. A server can have been given the real one without confirming it.
+	ShownPlayedAt, RealPlayedAt *time.Time
 }
 
 // RestorePlan is sealed, as it can hold private notes.
@@ -522,6 +538,8 @@ type Store interface {
 	SaveMirrorRun(ctx context.Context, userID int64, r MirrorRun) error
 	LastMirrorRun(ctx context.Context, userID int64) (MirrorRun, error)
 	ListMirrorItems(ctx context.Context, userID int64) ([]MirrorItem, error)
+	// ListMirrorMarksSinceRead has what was marked after the item was last remembered, oldest first, apart from what a Restore marked as unwatched.
+	ListMirrorMarksSinceRead(ctx context.Context, userID int64) ([]MirrorMark, error)
 	// SaveMirrorItems keeps what was read from one server through any of these Media Sources, for each that still mirrors the item's Library. One that can't be copied
 	// from now keeps no unwatches, whatever it allowed when it was read.
 	SaveMirrorItems(ctx context.Context, owner MirrorItemOwner, mediaSourceIDs []int64, items []MirrorItemState) error

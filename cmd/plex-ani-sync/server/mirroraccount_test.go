@@ -259,7 +259,8 @@ func TestAnUnwatchIsOnlySettledForAnUnconfirmedAccountWhenALaterRunCouldNotSeeWh
 	t.Parallel()
 	t.Run("a play with a date can be seen again", func(t *testing.T) {
 		t.Parallel()
-		p, b, plex, jellyfin := mirroredToJellyfin(t)
+		logs := &logBuffer{}
+		p, b, plex, jellyfin := mirroredToJellyfin(t, withConfigEdit(func(c *server.Config) { c.Logger = slog.New(slog.NewJSONHandler(logs, nil)) }))
 		plex.Unwatch(plexItem(1))
 		b.mirrorLeavingWaiting(jellyfin, jellyfinItem(1))
 		p.tv.SetDown(true)
@@ -267,11 +268,11 @@ func TestAnUnwatchIsOnlySettledForAnUnconfirmedAccountWhenALaterRunCouldNotSeeWh
 		jellyfin.PlayAt(jellyfinItem(1), "alice", p.clock.Now())
 		b.mustMirror().assertCounts(t, 1, 0, 0)
 		p.tv.SetDown(false)
-
 		plex.Unwatch(plexItem(1))
-		jellyfin.PlayAt(jellyfinItem(1), "alice", playedDaysAgo(2))
 
-		b.mustMakeMirrorPlan().assertToUnwatch(t, jellyfin.URL, "Frieren 1x2")
+		lines := linesOf(t, logs, func() { b.mustMakeMirrorPlan().assertToUnwatch(t, jellyfin.URL) })
+
+		assertLogged(t, lines, logLine{"msg": "unwatches compared", "found": 0.0, "waiting": 0.0, "cancelled": 1.0})
 	})
 	t.Run("a play without a date can't", func(t *testing.T) {
 		t.Parallel()

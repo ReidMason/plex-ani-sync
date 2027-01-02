@@ -67,7 +67,7 @@ func TestMirrorItemsRoundTripAndAreReplacedOnlyWhenSavedAgain(t *testing.T) {
 	uid := newUser(t, s)
 	id := mirroredLibraries(t, s, uid, "http://plex", "1")
 	at := time.Now().UTC().Truncate(time.Microsecond)
-	full := store.MirrorItemState{LibraryKey: "1", ItemID: "a", AddedAt: &at, ReadAt: at, UnwatchedSince: &at, WaitingEpisodes: []byte(`[{"season": 1}]`)}
+	full := store.MirrorItemState{LibraryKey: "1", ItemID: "a", AddedAt: &at, ReadAt: at, UnwatchedSince: &at, WaitingEpisodes: []byte(`[{"season": 1}]`), Episodes: []byte(`[{"number": 2}]`), ShownPlayedAt: ptr(at.Add(time.Second)), PlayNoticedAt: ptr(at.Add(time.Minute))}
 	saveItems(t, s, []int64{id}, full, store.MirrorItemState{LibraryKey: "1", ItemID: "b", ReadAt: at})
 
 	saveItems(t, s, []int64{id}, store.MirrorItemState{LibraryKey: "1", ItemID: "b", Watched: true, CopiedFrom: true, ReadAt: at})
@@ -79,11 +79,11 @@ func TestMirrorItemsRoundTripAndAreReplacedOnlyWhenSavedAgain(t *testing.T) {
 	for _, i := range items {
 		switch i.ItemID {
 		case "a":
-			if i.ServerIdentity != "plex:1" || i.AccountID != "5001" || i.Watched || i.CopiedFrom || !i.AddedAt.Equal(at) || !i.ReadAt.Equal(at) || !i.UnwatchedSince.Equal(at) || string(i.WaitingEpisodes) != `[{"season": 1}]` {
+			if i.ServerIdentity != "plex:1" || i.AccountID != "5001" || i.Watched || i.CopiedFrom || !i.AddedAt.Equal(at) || !i.ReadAt.Equal(at) || !i.UnwatchedSince.Equal(at) || string(i.WaitingEpisodes) != `[{"season": 1}]` || string(i.Episodes) != `[{"number": 2}]` || !i.ShownPlayedAt.Equal(at.Add(time.Second)) || !i.PlayNoticedAt.Equal(at.Add(time.Minute)) {
 				t.Errorf("a is %+v", i)
 			}
 		case "b":
-			if !i.Watched || !i.CopiedFrom || i.AddedAt != nil || i.UnwatchedSince != nil || i.WaitingEpisodes != nil {
+			if !i.Watched || !i.CopiedFrom || i.AddedAt != nil || i.UnwatchedSince != nil || i.WaitingEpisodes != nil || i.Episodes != nil || i.ShownPlayedAt != nil || i.PlayNoticedAt != nil {
 				t.Errorf("b is %+v", i)
 			}
 		}

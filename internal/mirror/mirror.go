@@ -24,6 +24,8 @@ type Source struct {
 	Shows          []Show
 	// ListsFilesWhole means a file holding several Episodes is one item there, so marking an item never marks another with its file.
 	ListsFilesWhole bool
+	// ReadAt is when reading the pool began, by the app's clock.
+	ReadAt time.Time
 	// Remembered is what earlier runs saw on this server, by item ID. It is nil when whose watched state was read isn't known.
 	Remembered map[string]Remembered
 	// Unwatched has the items a Mirror marked as unwatched since they were read, by ID.
@@ -202,7 +204,10 @@ type item struct {
 	shownPlayedAt *time.Time
 	// mirrored means a Mirror or a Restore played it.
 	mirrored bool
-	holds    []*heldEpisode
+	// playNoticedAt is when a run first read its play, and isPlayNew means that is this one. It is nil for a play that isn't known to have been made since.
+	playNoticedAt *time.Time
+	isPlayNew     bool
+	holds         []*heldEpisode
 }
 
 func (i *item) ref() EpisodeRef {
@@ -304,7 +309,7 @@ func (p *pooledShow) compare(pool []Source) ([]SourceChanges, []Skipped) {
 	p.reportNumbering(pool)
 	played := p.leaveOutPlaysOn(pool)
 	p.sharingFile = groupByFile(p.items, pool)
-	p.startUnwatching()
+	p.startUnwatching(pool)
 	p.leaveOutOutstanding(pool)
 	played = append(played, p.stopCounting()...)
 	p.settleUnwatches(pool)

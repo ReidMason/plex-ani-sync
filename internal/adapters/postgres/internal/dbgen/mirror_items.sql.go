@@ -40,7 +40,7 @@ func (q *Queries) DeleteMirrorItemsOfMediaSource(ctx context.Context, mediaSourc
 }
 
 const listMirrorItems = `-- name: ListMirrorItems :many
-SELECT mi.media_source_id, mi.library_key, mi.item_id, mi.server_identity, mi.account_id, mi.watched, mi.copied_from, mi.added_at, mi.read_at, mi.unwatched_since, mi.waiting_episodes, mi.outstanding_since, mi.show_tvdb_id
+SELECT mi.media_source_id, mi.library_key, mi.item_id, mi.server_identity, mi.account_id, mi.watched, mi.copied_from, mi.added_at, mi.read_at, mi.unwatched_since, mi.waiting_episodes, mi.outstanding_since, mi.show_tvdb_id, mi.episodes, mi.shown_played_at, mi.play_noticed_at
 FROM mirror_items mi
 JOIN media_sources ms ON ms.id = mi.media_source_id
 WHERE ms.user_id = $1
@@ -69,6 +69,56 @@ func (q *Queries) ListMirrorItems(ctx context.Context, userID int64) ([]MirrorIt
 			&i.WaitingEpisodes,
 			&i.OutstandingSince,
 			&i.ShowTvdbID,
+			&i.Episodes,
+			&i.ShownPlayedAt,
+			&i.PlayNoticedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMirrorMarksSinceRead = `-- name: ListMirrorMarksSinceRead :many
+SELECT DISTINCT r.id, r.media_source_identity, r.item_id, r.marked_as, r.attempted_at, r.shown_played_at, r.real_played_at
+FROM mirror_items mi
+JOIN media_sources ms ON ms.id = mi.media_source_id
+JOIN mirror_records r ON r.user_id = ms.user_id AND r.media_source_identity = mi.server_identity AND r.item_id = mi.item_id AND r.attempted_at >= mi.read_at
+WHERE ms.user_id = $1 AND (r.marked_as = 'watched' OR r.written_by = 'mirror') AND r.outcome <> 'failed'
+ORDER BY r.id
+`
+
+type ListMirrorMarksSinceReadRow struct {
+	ID                  int64
+	MediaSourceIdentity string
+	ItemID              string
+	MarkedAs            string
+	AttemptedAt         pgtype.Timestamptz
+	ShownPlayedAt       pgtype.Timestamptz
+	RealPlayedAt        pgtype.Timestamptz
+}
+
+func (q *Queries) ListMirrorMarksSinceRead(ctx context.Context, userID int64) ([]ListMirrorMarksSinceReadRow, error) {
+	rows, err := q.db.Query(ctx, listMirrorMarksSinceRead, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMirrorMarksSinceReadRow
+	for rows.Next() {
+		var i ListMirrorMarksSinceReadRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.MediaSourceIdentity,
+			&i.ItemID,
+			&i.MarkedAs,
+			&i.AttemptedAt,
+			&i.ShownPlayedAt,
+			&i.RealPlayedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -128,21 +178,23 @@ func (q *Queries) StopCopyingFromMediaSource(ctx context.Context, mediaSourceID 
 }
 
 const upsertMirrorItems = `-- name: UpsertMirrorItems :exec
-INSERT INTO mirror_items (media_source_id, library_key, item_id, server_identity, account_id, watched, copied_from, added_at, read_at, unwatched_since, waiting_episodes, outstanding_since, show_tvdb_id)
+INSERT INTO mirror_items (media_source_id, library_key, item_id, server_identity, account_id, watched, copied_from, added_at, read_at, unwatched_since, waiting_episodes, outstanding_since, show_tvdb_id, episodes, shown_played_at, play_noticed_at)
 SELECT ml.media_source_id, ml.library_key, items.item_id, $1, $2, items.watched, items.copied_from AND can_copy_from, items.added_at, items.read_at,
-    CASE WHEN can_copy_from THEN items.unwatched_since END, CASE WHEN can_copy_from OR items.outstanding_since IS NOT NULL THEN items.waiting_episodes END, items.outstanding_since, items.show_tvdb_id
+    CASE WHEN can_copy_from THEN items.unwatched_since END, CASE WHEN can_copy_from OR items.outstanding_since IS NOT NULL THEN items.waiting_episodes END, items.outstanding_since, items.show_tvdb_id, items.episodes, items.shown_played_at, items.play_noticed_at
 FROM (
     SELECT unnest($3::text[]) AS library_key, unnest($4::text[]) AS item_id, unnest($5::boolean[]) AS watched, unnest($6::boolean[]) AS copied_from,
         unnest($7::timestamptz[]) AS added_at, unnest($8::timestamptz[]) AS read_at,
         unnest($9::timestamptz[]) AS unwatched_since, unnest($10::jsonb[]) AS waiting_episodes,
-        unnest($11::timestamptz[]) AS outstanding_since, unnest($12::bigint[]) AS show_tvdb_id
+        unnest($11::timestamptz[]) AS outstanding_since, unnest($12::bigint[]) AS show_tvdb_id, unnest($13::jsonb[]) AS episodes,
+        unnest($14::timestamptz[]) AS shown_played_at, unnest($15::timestamptz[]) AS play_noticed_at
 ) items
-JOIN mirror_libraries ml ON ml.library_key = items.library_key AND ml.media_source_id = ANY($13::bigint[])
+JOIN mirror_libraries ml ON ml.library_key = items.library_key AND ml.media_source_id = ANY($16::bigint[])
 JOIN media_sources ms ON ms.id = ml.media_source_id
 CROSS JOIN LATERAL (SELECT ms.mirror_direction IN ('both_ways', 'copy_from') AS can_copy_from) direction
 ON CONFLICT (media_source_id, library_key, item_id) DO UPDATE
 SET server_identity = EXCLUDED.server_identity, account_id = EXCLUDED.account_id, watched = EXCLUDED.watched, copied_from = EXCLUDED.copied_from, added_at = EXCLUDED.added_at, read_at = EXCLUDED.read_at,
-    unwatched_since = EXCLUDED.unwatched_since, waiting_episodes = EXCLUDED.waiting_episodes, outstanding_since = EXCLUDED.outstanding_since, show_tvdb_id = EXCLUDED.show_tvdb_id
+    unwatched_since = EXCLUDED.unwatched_since, waiting_episodes = EXCLUDED.waiting_episodes, outstanding_since = EXCLUDED.outstanding_since, show_tvdb_id = EXCLUDED.show_tvdb_id, episodes = EXCLUDED.episodes,
+    shown_played_at = EXCLUDED.shown_played_at, play_noticed_at = EXCLUDED.play_noticed_at
 `
 
 type UpsertMirrorItemsParams struct {
@@ -158,6 +210,9 @@ type UpsertMirrorItemsParams struct {
 	WaitingEpisodes  [][]byte
 	OutstandingSince []pgtype.Timestamptz
 	ShowTvdbIds      []int64
+	Episodes         [][]byte
+	ShownPlayedAt    []pgtype.Timestamptz
+	PlayNoticedAt    []pgtype.Timestamptz
 	MediaSourceIds   []int64
 }
 
@@ -175,6 +230,9 @@ func (q *Queries) UpsertMirrorItems(ctx context.Context, arg UpsertMirrorItemsPa
 		arg.WaitingEpisodes,
 		arg.OutstandingSince,
 		arg.ShowTvdbIds,
+		arg.Episodes,
+		arg.ShownPlayedAt,
+		arg.PlayNoticedAt,
 		arg.MediaSourceIds,
 	)
 	return err

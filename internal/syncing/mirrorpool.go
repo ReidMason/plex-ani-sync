@@ -90,6 +90,7 @@ func (sy *syncer) readWhatCanBe(ctx context.Context, userID int64, setUp mirrorS
 	if out.reads, out.unavailable, err = sy.readServers(ctx, userID, setUp.servers, read); err != nil {
 		return out, err
 	}
+	readAtOnce(out.reads)
 	out.unavailable = append(out.unavailable, setUp.unidentified...)
 	slices.SortFunc(out.unavailable, func(a, b unavailableSource) int { return cmp.Compare(a.source.ID, b.source.ID) })
 	out.unread = slices.DeleteFunc(slices.Clone(out.unavailable), func(u unavailableSource) bool {
@@ -98,6 +99,17 @@ func (sy *syncer) readWhatCanBe(ctx context.Context, userID int64, setUp mirrorS
 		})
 	})
 	return out, nil
+}
+
+// readAtOnce gives them all the earliest time, which tells what one run read from what a later one did.
+func readAtOnce(reads []sourceRead) {
+	if len(reads) == 0 {
+		return
+	}
+	began := slices.MinFunc(reads, func(a, b sourceRead) int { return a.readAt.Compare(b.readAt) }).readAt
+	for i := range reads {
+		reads[i].readAt = began
+	}
 }
 
 // whyTooFew returns a TooFewReachableError unless there is a server to copy from and a different one to copy to among those read.
@@ -260,7 +272,7 @@ func (sy *syncer) mirrorSources(ctx context.Context, userID int64, reads []sourc
 	sources := make([]mirror.Source, len(reads))
 	for i, read := range reads {
 		sources[i].MediaSource = mirror.MediaSource(toMediaSourceJSON(read.source))
-		sources[i].ServerIdentity = read.identity
+		sources[i].ServerIdentity, sources[i].ReadAt = read.identity, read.readAt
 		sources[i].CanCopyFrom, sources[i].CanCopyTo = read.direction.CanCopyFrom(), read.direction.CanCopyTo()
 		sources[i].ListsFilesWhole = mediasource.Kind(read.source.Kind).ListsFilesWhole()
 		for _, s := range read.shows {

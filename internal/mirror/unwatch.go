@@ -17,11 +17,14 @@ const (
 	reasonCopyWatched     = "Another copy on the server is still watched"
 	reasonPlayedSince     = "It was played since it was last seen watched"
 	reasonRestoredSince   = "A restore marked it as played since it was last seen watched"
-	reasonMarkedSince     = "It was marked as played on another server since the last run"
+	reasonNoticedSince    = "It was played or marked as played on another server since the last run"
 	reasonDoneElsewhere   = "No other server that can be copied to has it watched"
 	reasonAddedAgain      = "Its added date changed"
 	reasonNoAddedDate     = "The server gave no added date"
 	reasonNotSeenWatching = "Nothing was remembered about it"
+	reasonAnotherEpisode  = "It is identified as another episode than when it was last read"
+	reasonUnknownEpisode  = "Which episode it was when it was last read isn't known"
+	reasonMirrorUnwatched = "An earlier mirror may have marked it unwatched itself"
 )
 
 // Remembered is what an earlier run saw of an item.
@@ -33,6 +36,14 @@ type Remembered struct {
 	SeenWatchedAt *time.Time
 	// Waiting has the Episodes of an item whose unwatch is waiting.
 	Waiting []WaitingEpisode
+	// ShownPlayedAt is the date its server gave, or nil when it isn't known. PlayNoticedAt is when a run first read that play, or nil when it was always there.
+	ShownPlayedAt, PlayNoticedAt *time.Time
+	// Episodes is empty for an item remembered before they were kept.
+	Episodes []KnownEpisode
+	// MayBeUnwatched means a Mirror marked it as unwatched after it was last seen, or tried to without a clear answer.
+	MayBeUnwatched bool
+	// MarkedPlays are what a Mirror or a Restore may have marked it as played with after it was last seen.
+	MarkedPlays []MarkedPlay
 	// Outstanding is nil unless an unwatch made elsewhere is outstanding for it.
 	Outstanding *Outstanding
 }
@@ -81,10 +92,10 @@ type Unwatch struct {
 	Reason  string
 	// IsNew means no earlier run noticed it.
 	IsNew bool
-	// ByUndatedPlay means it was cancelled by a play without a date, which a later comparison can't tell was made since.
-	ByUndatedPlay bool
-	SeenWatchedAt time.Time
-	Episodes      []WaitingEpisode
+	// ByPlaySinceRead means it was cancelled by a play that wasn't there when its item was last read, which a later comparison may not be able to tell.
+	ByPlaySinceRead bool
+	SeenWatchedAt   time.Time
+	Episodes        []WaitingEpisode
 }
 
 // NewStart is an unplayed item that can't be told to be unwatched, as what was remembered isn't about it.
@@ -106,12 +117,13 @@ type unwatching struct {
 	outstanding map[*item]Outstanding
 }
 
-func (p *pooledShow) startUnwatching() {
+func (p *pooledShow) startUnwatching(pool []Source) {
 	p.unwatching = unwatching{toUnwatch: map[*item]bool{}, held: map[*item]bool{}, skippedUnwatches: map[*item]string{}, holding: map[*heldEpisode]*item{}, outstanding: map[*item]Outstanding{}}
 	for _, i := range p.items {
 		for _, e := range i.holds {
 			p.holding[e] = i
 		}
+		i.playNoticedAt, i.isPlayNew = p.noticePlay(pool[i.source], i)
 	}
 }
 
@@ -169,8 +181,8 @@ func (p *pooledShow) findUnwatched(pool []Source) []unwatched {
 		if !pool[i.source].CanCopyFrom || pool[i.source].Unwatched[i.id] || i.played || !isKnown || r.SeenWatchedAt == nil || r.Outstanding != nil {
 			continue
 		}
-		if !isSameAddedDate(i.addedAt, r.AddedAt) {
-			p.reportNewStart(pool, i, whyNewStart(i))
+		if reason := p.whyNewStart(i, r); reason != "" {
+			p.reportNewStart(pool, i, reason)
 			continue
 		}
 		found = append(found, unwatched{item: i, isNew: r.Watched, seenAt: *r.SeenWatchedAt})
@@ -182,11 +194,22 @@ func isSameAddedDate(a, b *time.Time) bool {
 	return a != nil && b != nil && dateKey(*a) == dateKey(*b)
 }
 
-func whyNewStart(i *item) string {
-	if i.addedAt == nil {
+// whyNewStart is empty when an unplayed item that was Watched must have been unwatched by the User.
+func (p *pooledShow) whyNewStart(i *item, r Remembered) string {
+	isAnother, isKnown := r.isAnother(p.tvdbID, i.holds)
+	switch {
+	case i.addedAt == nil:
 		return reasonNoAddedDate
+	case !isSameAddedDate(i.addedAt, r.AddedAt):
+		return reasonAddedAgain
+	case r.Watched && !isKnown:
+		return reasonUnknownEpisode
+	case isKnown && isAnother:
+		return reasonAnotherEpisode
+	case r.Watched && r.MayBeUnwatched:
+		return reasonMirrorUnwatched
 	}
-	return reasonAddedAgain
+	return ""
 }
 
 // reachedFrom has every other Episode found from e, also through others.
@@ -225,8 +248,8 @@ func (p *pooledShow) settle(pool []Source, u unwatched) (UnwatchOutcome, string)
 		return UnwatchCancelled, reasonPlayedSince
 	case p.isRestoredSince(pool, u.inFile, u.seenAt):
 		return UnwatchCancelled, reasonRestoredSince
-	case p.isMarkedByUserSince(pool, u.inFile):
-		return UnwatchCancelled, reasonMarkedSince
+	case p.isNoticedSince(u.inFile, u.seenAt):
+		return UnwatchCancelled, reasonNoticedSince
 	case p.isCertain(pool, u) && !slices.ContainsFunc(u.involved, func(c *heldEpisode) bool { return c.played }):
 		return UnwatchFinished, reasonDoneElsewhere
 	case pool[u.source].Unavailable:
@@ -256,12 +279,11 @@ func (p *pooledShow) isRestoredSince(pool []Source, inFile []*heldEpisode, since
 	})
 }
 
-// isMarkedByUserSince is for a play without a date, which may be from since the unwatched item was last seen Watched.
-func (p *pooledShow) isMarkedByUserSince(pool []Source, inFile []*heldEpisode) bool {
+// isNoticedSince goes by when a run first read a play, as its date can be one the User chose, or from a clock that is behind.
+func (p *pooledShow) isNoticedSince(inFile []*heldEpisode, since time.Time) bool {
 	return slices.ContainsFunc(inFile, func(c *heldEpisode) bool {
 		i := p.holding[c]
-		r, isKnown := pool[i.source].Remembered[i.id]
-		return c.counts && c.lastPlayedAt == nil && isKnown && !r.Watched && !i.mirrored && isSameAddedDate(i.addedAt, r.AddedAt)
+		return c.counts && (i.isPlayNew || i.playNoticedAt != nil && i.playNoticedAt.After(since))
 	})
 }
 
@@ -376,7 +398,7 @@ func (p *pooledShow) withSkippedUnwatches(pool []Source, source int, skipped []S
 }
 
 func (p *pooledShow) unwatchOf(pool []Source, u unwatched, outcome UnwatchOutcome, reason string) Unwatch {
-	out := Unwatch{ReportedEpisode: p.reported(pool, u.item, u.ref()), ItemID: u.id, Outcome: outcome, Reason: reason, IsNew: u.isNew, ByUndatedPlay: reason == reasonMarkedSince, SeenWatchedAt: u.seenAt}
+	out := Unwatch{ReportedEpisode: p.reported(pool, u.item, u.ref()), ItemID: u.id, Outcome: outcome, Reason: reason, IsNew: u.isNew, ByPlaySinceRead: reason == reasonNoticedSince, SeenWatchedAt: u.seenAt}
 	for _, e := range u.holds {
 		out.Episodes = append(out.Episodes, p.waitingEpisode(e))
 	}

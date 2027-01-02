@@ -63,3 +63,31 @@ func TestTheRealDateOfAnEpisodeWithoutANumberOrIDsIsOnlyKeptWhileItIsCertainlyTh
 		})
 	}
 }
+
+func TestAPlayOfUnknownDateOnlyCountsAsFalseWhereItWasMade(t *testing.T) {
+	t.Parallel()
+	attempted := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	played := attempted.Add(time.Minute)
+	for name, c := range map[string]struct {
+		markedOn, readFrom string
+		isFalse            bool
+	}{
+		"the same server":                  {markedOn: "a", readFrom: "a", isFalse: true},
+		"another server":                   {markedOn: "a", readFrom: "b"},
+		"marked on a server not known":     {readFrom: "b", isFalse: true},
+		"read from a server not known now": {markedOn: "a", isFalse: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ids := media.ExternalIDs{TVDB: "5"}
+			plays := mirror.NewFalsePlays([]mirror.FalsePlay{{TVDBID: 77, EpisodeRef: mirror.EpisodeRef{Season: 1, Number: ptr(1)}, ServerIdentity: c.markedOn, ItemID: "7", ExternalIDs: ids, AttemptedAt: attempted}})
+			seasons := []media.Season{{Number: 1, Episodes: []media.Episode{{Number: 1, Watched: true, LastWatchedAt: &played, Copies: []media.Copy{{ItemID: "7", Watched: true, LastWatchedAt: &played, ExternalIDs: ids}}}}}}
+
+			plays.Correct(c.readFrom, 77, seasons)
+
+			if got := seasons[0].Episodes[0].Copies[0].Mirrored; got != c.isFalse {
+				t.Errorf("taken as false: %v, want %v", got, c.isFalse)
+			}
+		})
+	}
+}

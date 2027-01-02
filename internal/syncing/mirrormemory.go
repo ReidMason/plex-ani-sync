@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/ReidMason/plex-ani-sync/internal/mediasource"
 	"github.com/ReidMason/plex-ani-sync/internal/mirror"
@@ -36,6 +37,8 @@ type rememberedServer struct {
 	// items has the latest row of each item, and rows has all of them.
 	items map[string]store.MirrorItem
 	rows  []store.MirrorItem
+	// marks has what was marked there without it being remembered, by item.
+	marks map[string][]store.MirrorMark
 }
 
 // isAbout says whether the item was last known to hold an Episode of a Show that was read. One that held others too doesn't count.
@@ -73,7 +76,26 @@ func (sy *syncer) recall(ctx context.Context, userID int64, pool mirrorPoolRead)
 	if err != nil {
 		return mirrorMemory{}, err
 	}
-	return recallFrom(rows, pool, accounts), nil
+	marks, err := sy.db.ListMirrorMarksSinceRead(ctx, userID)
+	if err != nil {
+		return mirrorMemory{}, err
+	}
+	memory := recallFrom(rows, pool, accounts)
+	memory.addMarks(marks)
+	return memory, nil
+}
+
+func (m mirrorMemory) addMarks(marks []store.MirrorMark) {
+	for i := range m.servers {
+		server := &m.servers[i]
+		server.marks = map[string][]store.MirrorMark{}
+		for _, mark := range marks {
+			known, isKnown := server.items[mark.ItemID]
+			if isKnown && mark.MediaSourceIdentity == server.owner.ServerIdentity && !mark.AttemptedAt.Before(known.ReadAt) {
+				server.marks[mark.ItemID] = append(server.marks[mark.ItemID], mark)
+			}
+		}
+	}
 }
 
 // knownAccounts has the account of each Media Source, by ID, and lacks those it couldn't be confirmed for.
@@ -230,6 +252,13 @@ func (m mirrorMemory) addTo(sources []mirror.Source) ([]mirror.Source, error) {
 			if err != nil {
 				return nil, err
 			}
+			for _, mark := range server.marks[id] {
+				if mark.MarkedAs == store.MarkedAsUnwatched {
+					r.MayBeUnwatched = true
+					continue
+				}
+				r.MarkedPlays = append(r.MarkedPlays, mirror.MarkedPlay{ShownAt: mark.ShownPlayedAt, RealAt: mark.RealPlayedAt})
+			}
 			remembered[id] = r
 		}
 		if i < len(sources) {
@@ -246,9 +275,14 @@ func (m mirrorMemory) addTo(sources []mirror.Source) ([]mirror.Source, error) {
 }
 
 func rememberedOf(i store.MirrorItem) (mirror.Remembered, error) {
-	out := mirror.Remembered{Watched: i.Watched, AddedAt: i.AddedAt, SeenWatchedAt: i.UnwatchedSince}
+	out := mirror.Remembered{Watched: i.Watched, AddedAt: i.AddedAt, SeenWatchedAt: i.UnwatchedSince, ShownPlayedAt: i.ShownPlayedAt, PlayNoticedAt: i.PlayNoticedAt}
 	if i.Watched && i.CopiedFrom {
 		out.SeenWatchedAt = &i.ReadAt
+	}
+	if len(i.Episodes) > 0 {
+		if err := json.Unmarshal(i.Episodes, &out.Episodes); err != nil {
+			return mirror.Remembered{}, err
+		}
 	}
 	if len(i.WaitingEpisodes) == 0 {
 		return out, nil
@@ -273,7 +307,7 @@ type sourceItem struct {
 // remember keeps what a run read and marked. Anything it didn't read stays as it was, apart from unwatches that are settled.
 func (sy *syncer) remember(ctx context.Context, work mirrorWork, changes []*mirrorChange) error {
 	pool, memory := work.pool, work.memory
-	marked := markedByRun(changes)
+	marked := sy.markedByRun(changes)
 	after := work.planAfter(marked)
 	found := map[sourceItem]mirror.Unwatch{}
 	for _, u := range after.Unwatches {
@@ -289,7 +323,7 @@ func (sy *syncer) remember(ctx context.Context, work mirrorWork, changes []*mirr
 		switch {
 		case server.isUnowned:
 		case i < len(pool.reads):
-			states[i], err = statesRead(pool.reads[i], pool.sources[i], marked, found, outstanding)
+			states[i], err = statesRead(pool.reads[i], work.sources[i], marked, found, outstanding)
 		default:
 			states[i] = statesSettled(server, found)
 		}
@@ -310,25 +344,40 @@ func (sy *syncer) remember(ctx context.Context, work mirrorWork, changes []*mirr
 	})
 }
 
-// markedByRun has what each item certainly is since, whether or not the run had to mark it.
-func markedByRun(changes []*mirrorChange) map[sourceItem]mirror.MarkAs {
-	out := map[sourceItem]mirror.MarkAs{}
+// markedItem is what an item certainly is since a run, whether or not the run had to mark it.
+type markedItem struct {
+	as mirror.MarkAs
+	// shownPlayedAt and playNoticedAt are as in a store.MirrorItemState.
+	shownPlayedAt, playNoticedAt *time.Time
+}
+
+func (sy *syncer) markedByRun(changes []*mirrorChange) map[sourceItem]markedItem {
+	now := sy.now()
+	out := map[sourceItem]markedItem{}
 	for _, c := range changes {
 		for _, each := range c.copies {
-			if each.outcome == copyWritten || each.outcome == copyNotNeeded {
-				out[sourceItem{c.mediaSource.ID, each.itemID}] = c.MarkAs
+			marked := markedItem{as: c.MarkAs, shownPlayedAt: each.markedPlayedAt}
+			switch {
+			case each.outcome == copyNotNeeded && c.MarkAs == mirror.MarkAsWatched:
+				if !each.isPlayedMeanwhile {
+					continue
+				}
+				marked.playNoticedAt = &now
+			case each.outcome != copyWritten && each.outcome != copyNotNeeded:
+				continue
 			}
+			out[sourceItem{c.mediaSource.ID, each.itemID}] = marked
 		}
 	}
 	return out
 }
 
 // planAfter finds the unwatches of the User again, as one is finished once it has been carried out everywhere.
-func (w mirrorWork) planAfter(marked map[sourceItem]mirror.MarkAs) mirror.Plan {
+func (w mirrorWork) planAfter(marked map[sourceItem]markedItem) mirror.Plan {
 	sources := slices.Clone(w.sources)
 	isAnyUnwatched := false
-	for item, as := range marked {
-		if as != mirror.MarkAsUnwatched {
+	for item, m := range marked {
+		if m.as != mirror.MarkAsUnwatched {
 			continue
 		}
 		isAnyUnwatched = true
@@ -347,10 +396,11 @@ func (w mirrorWork) planAfter(marked map[sourceItem]mirror.MarkAs) mirror.Plan {
 // listing is an item as listed in one Library.
 type listing struct{ libraryKey, itemID string }
 
-func statesRead(read sourceRead, identified mirror.Source, marked map[sourceItem]mirror.MarkAs, unwatches map[sourceItem]mirror.Unwatch, outstanding map[sourceItem]mirror.Outstanding) ([]store.MirrorItemState, error) {
+func statesRead(read sourceRead, identified mirror.Source, marked map[sourceItem]markedItem, unwatches map[sourceItem]mirror.Unwatch, outstanding map[sourceItem]mirror.Outstanding) ([]store.MirrorItemState, error) {
 	seen := map[listing]bool{}
 	var out []store.MirrorItemState
 	for n, show := range read.shows {
+		memory := identified.ToRemember(identified.Shows[n])
 		for _, season := range show.Seasons {
 			for _, e := range season.Episodes {
 				for _, c := range e.Copies {
@@ -360,7 +410,14 @@ func statesRead(read sourceRead, identified mirror.Source, marked map[sourceItem
 					}
 					seen[at] = true
 					item := sourceItem{read.source.ID, c.ItemID}
-					state := store.MirrorItemState{LibraryKey: show.LibraryKey, ItemID: c.ItemID, Watched: marked[item] == mirror.MarkAsWatched || c.Watched && marked[item] == "", CopiedFrom: read.direction.CanCopyFrom(), AddedAt: c.AddedAt, ReadAt: read.readAt, ShowTVDBID: identified.Shows[n].TVDBID}
+					state := store.MirrorItemState{LibraryKey: show.LibraryKey, ItemID: c.ItemID, Watched: c.Watched, CopiedFrom: read.direction.CanCopyFrom(), AddedAt: c.AddedAt, ReadAt: read.readAt, ShowTVDBID: identified.Shows[n].TVDBID, ShownPlayedAt: c.ShownWatchedAt(), PlayNoticedAt: memory[c.ItemID].PlayNoticedAt}
+					if m, isMarked := marked[item]; isMarked {
+						state.Watched, state.ShownPlayedAt, state.PlayNoticedAt = m.as != mirror.MarkAsUnwatched, m.shownPlayedAt, m.playNoticedAt
+					}
+					var err error
+					if state.Episodes, err = json.Marshal(memory[c.ItemID].Episodes); err != nil {
+						return nil, err
+					}
 					if u, isUnwatched := unwatches[item]; isUnwatched && !state.Watched && u.Outcome == mirror.UnwatchWaiting {
 						episodes, err := json.Marshal(u.Episodes)
 						if err != nil {
@@ -390,7 +447,7 @@ func statesSettled(server rememberedServer, unwatches map[sourceItem]mirror.Unwa
 	for _, item := range server.rows {
 		u, isFound := unwatches[sourceItem{server.source.ID, item.ItemID}]
 		at := listing{item.LibraryKey, item.ItemID}
-		if !isFound || u.Outcome == mirror.UnwatchWaiting || server.onlyUndated && !u.ByUndatedPlay || seen[at] {
+		if !isFound || u.Outcome == mirror.UnwatchWaiting || server.onlyUndated && !u.ByPlaySinceRead || seen[at] {
 			continue
 		}
 		seen[at] = true

@@ -36,6 +36,8 @@ type fakeClock struct {
 	now     time.Time
 	tickers map[*fakeTicker]struct{}
 	waiters map[*fakeWaiter]struct{}
+	// tick passes each time the clock is read.
+	tick time.Duration
 }
 
 type fakeWaiter struct {
@@ -53,9 +55,16 @@ func newFakeClock() *fakeClock {
 	return &fakeClock{now: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), tickers: map[*fakeTicker]struct{}{}, waiters: map[*fakeWaiter]struct{}{}}
 }
 
+func (c *fakeClock) setTick(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.tick = d
+}
+
 func (c *fakeClock) Now() time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.now = c.now.Add(c.tick)
 	return c.now
 }
 

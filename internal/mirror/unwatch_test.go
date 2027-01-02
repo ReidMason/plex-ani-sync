@@ -2,6 +2,7 @@ package mirror_test
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -24,7 +25,7 @@ var (
 	after    = lastRead.AddDate(0, 0, 1)
 )
 
-// on gives every item of a server an added date, and says which of them were remembered as what.
+// on gives every item of a server an added date, and says which of them were remembered as what. They held the same Episodes then, unless it says otherwise.
 func on(remembered map[string]mirror.Remembered, seasons ...media.Season) mirror.Source {
 	for _, season := range seasons {
 		for _, e := range season.Episodes {
@@ -35,7 +36,16 @@ func on(remembered map[string]mirror.Remembered, seasons ...media.Season) mirror
 			}
 		}
 	}
-	return mirror.Source{Shows: []mirror.Show{{Title: "Frieren", TVDBID: 77, Seasons: seasons}}, Remembered: remembered, CanCopyFrom: true, CanCopyTo: true}
+	show := mirror.Show{Title: "Frieren", TVDBID: 77, Seasons: seasons}
+	known := mirror.Source{}.ToRemember(show)
+	remembered = maps.Clone(remembered)
+	for id, r := range remembered {
+		if r.Episodes == nil {
+			r.Episodes = known[id].Episodes
+			remembered[id] = r
+		}
+	}
+	return mirror.Source{Shows: []mirror.Show{show}, Remembered: remembered, CanCopyFrom: true, CanCopyTo: true}
 }
 
 func numbered(servers ...mirror.Source) []mirror.Source {
