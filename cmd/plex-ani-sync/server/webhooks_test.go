@@ -203,6 +203,8 @@ func examplePlexWebhook(t *testing.T, name string, imageBytes int) recordedWebho
 	readTestdata(t, "plex_webhooks_unconfirmed/"+name, &example)
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
+	// Tests replace IDs in the whole body, and a random boundary can hold the same digits.
+	_ = form.SetBoundary("example-boundary")
 	_ = form.WriteField("payload", string(example.Payload))
 	if imageBytes > 0 {
 		image, _ := form.CreateFormFile("thumb", "thumb.jpg")
