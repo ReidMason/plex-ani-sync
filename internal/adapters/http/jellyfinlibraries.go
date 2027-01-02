@@ -143,6 +143,47 @@ func (c *JellyfinServer) DetailedShows(ctx context.Context, serverURL string, s 
 	return c.shows(ctx, serverURL, s, libraryKey, withDetails)
 }
 
+func (c *JellyfinServer) ListShows(ctx context.Context, serverURL string, s jellyfin.SignIn, libraryKey string) ([]media.Show, error) {
+	listed, err := c.childrenOf(ctx, serverURL, s, libraryKey, "Series", "ProviderIds")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]media.Show, len(listed))
+	for i, item := range listed {
+		out[i] = item.show()
+	}
+	return out, nil
+}
+
+func (c *JellyfinServer) UnlistedShow(ctx context.Context, serverURL string, s jellyfin.SignIn, showID string) (media.Show, error) {
+	item, err := c.seriesByID(ctx, serverURL, s, showID)
+	if err != nil {
+		return media.Show{}, err
+	}
+	if item.ID == "" {
+		return media.Show{}, media.ErrItemGone
+	}
+	return item.show(), nil
+}
+
+// ShowWithFiles needs only the listed copy, as Jellyfin gives the Episodes of every copy in the same Library for any one of them.
+func (c *JellyfinServer) ShowWithFiles(ctx context.Context, serverURL string, s jellyfin.SignIn, listed media.Show) ([]media.Show, error) {
+	episodes, err := c.childrenOf(ctx, serverURL, s, listed.ID, "Episode", episodeFields(withFiles))
+	if err != nil {
+		return nil, err
+	}
+	known := jellyfinItem{ID: listed.ID, Name: listed.Title, ProviderIDs: map[string]string{"Tvdb": listed.ExternalIDs.TVDB, "Tmdb": listed.ExternalIDs.TMDB, "Imdb": listed.ExternalIDs.IMDB}}
+	shows, copies, err := c.showsOf(ctx, serverURL, s, episodes, []jellyfinItem{known}, withFiles)
+	for i := range shows {
+		shows[i].ID = copies[i].ID
+	}
+	return shows, err
+}
+
+func (i jellyfinItem) show() media.Show {
+	return media.Show{ID: i.ID, Title: i.Name, ExternalIDs: jellyfinExternalIDs(i.ProviderIDs)}
+}
+
 type jellyfinExtent int
 
 const (
@@ -153,30 +194,39 @@ const (
 	withDetails
 )
 
-func (c *JellyfinServer) shows(ctx context.Context, serverURL string, s jellyfin.SignIn, libraryKey string, extent jellyfinExtent) ([]media.Show, error) {
-	episodeFields := "ProviderIds"
+func episodeFields(extent jellyfinExtent) string {
 	switch extent {
 	case withFiles:
-		episodeFields += ",Path,DateCreated,MediaSourceCount"
+		return "ProviderIds,Path,DateCreated,MediaSourceCount"
 	case withDetails:
-		episodeFields += ",Path,MediaSourceCount"
+		return "ProviderIds,Path,MediaSourceCount"
 	}
+	return "ProviderIds"
+}
+
+func (c *JellyfinServer) shows(ctx context.Context, serverURL string, s jellyfin.SignIn, libraryKey string, extent jellyfinExtent) ([]media.Show, error) {
 	var episodes, listed []jellyfinItem
 	g, gctx := errgroup.WithContext(ctx)
 	g.Go(func() (err error) {
-		episodes, err = c.libraryItems(gctx, serverURL, s, libraryKey, "Episode", episodeFields)
+		episodes, err = c.childrenOf(gctx, serverURL, s, libraryKey, "Episode", episodeFields(extent))
 		return err
 	})
 	g.Go(func() (err error) {
-		listed, err = c.libraryItems(gctx, serverURL, s, libraryKey, "Series", "ProviderIds")
+		listed, err = c.childrenOf(gctx, serverURL, s, libraryKey, "Series", "ProviderIds")
 		return err
 	})
 	if err := g.Wait(); err != nil {
 		return nil, err
 	}
+	out, _, err := c.showsOf(ctx, serverURL, s, episodes, listed, extent)
+	return out, err
+}
+
+// showsOf also returns what each Show is on the server.
+func (c *JellyfinServer) showsOf(ctx context.Context, serverURL string, s jellyfin.SignIn, episodes, listed []jellyfinItem, extent jellyfinExtent) (out []media.Show, found []jellyfinItem, err error) {
 	if extent != withoutFiles {
 		if err := c.readVersions(ctx, serverURL, s, episodes); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	if extent == withDetails {
@@ -186,19 +236,19 @@ func (c *JellyfinServer) shows(ctx context.Context, serverURL string, s jellyfin
 	}
 	shows, err := groupJellyfinEpisodes(episodes)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	series, err := c.seriesOf(ctx, serverURL, s, shows, listed, extent == withDetails)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var out []media.Show
 	for i, show := range shows {
 		if series[i].ID != "" || extent == withDetails {
 			out = append(out, media.Show{Title: cmp.Or(series[i].Name, show.title), ExternalIDs: jellyfinExternalIDs(series[i].ProviderIDs), Seasons: show.sortedSeasons()})
+			found = append(found, series[i])
 		}
 	}
-	return out, nil
+	return out, found, nil
 }
 
 // A bulk read with MediaSources is several times slower, so only items with several versions are asked for them.
@@ -263,31 +313,39 @@ func (c *JellyfinServer) seriesOf(ctx context.Context, serverURL string, s jelly
 			continue
 		}
 		g.Go(func() error {
-			// Asking for several at once would leave out copies again.
-			found, err := c.items(gctx, serverURL, s, "/Items", url.Values{"ids": {show.seriesID}, "fields": {"ProviderIds"}})
+			found, err := c.seriesByID(gctx, serverURL, s, show.seriesID)
 			if err != nil {
 				return err
 			}
-			if len(found.Items) != 1 || found.Items[0].ID != show.seriesID {
+			if found.ID == "" {
 				// Nothing is known about these, so they aren't worth losing the rest of the Library for.
 				if len(show.seasons) == 0 || mayBeUnknown {
 					return nil
 				}
 				return fmt.Errorf("%w: an episode belongs to a series that can't be found", jellyfin.ErrNotJellyfin)
 			}
-			out[i] = found.Items[0]
+			out[i] = found
 			return nil
 		})
 	}
 	return out, g.Wait()
 }
 
+// seriesByID returns an empty item when there is none. Asking for several at once would leave out copies.
+func (c *JellyfinServer) seriesByID(ctx context.Context, serverURL string, s jellyfin.SignIn, id string) (jellyfinItem, error) {
+	found, err := c.items(ctx, serverURL, s, "/Items", url.Values{"ids": {id}, "fields": {"ProviderIds"}})
+	if err != nil || len(found.Items) != 1 || found.Items[0].ID != id {
+		return jellyfinItem{}, err
+	}
+	return found.Items[0], nil
+}
+
 var errJellyfinItemsChanged = errors.New("items changed while they were read")
 
 // When a Library changes midway, items can move to a page that was already read.
-func (c *JellyfinServer) libraryItems(ctx context.Context, serverURL string, s jellyfin.SignIn, libraryKey, itemType, fields string) ([]jellyfinItem, error) {
+func (c *JellyfinServer) childrenOf(ctx context.Context, serverURL string, s jellyfin.SignIn, parentID, itemType, fields string) ([]jellyfinItem, error) {
 	query := url.Values{
-		"parentId": {libraryKey}, "includeItemTypes": {itemType}, "recursive": {"true"}, "isMissing": {"false"},
+		"parentId": {parentID}, "includeItemTypes": {itemType}, "recursive": {"true"}, "isMissing": {"false"},
 		"fields": {fields}, "enableUserData": {"true"}, "sortBy": {"SortName,DateCreated"},
 	}
 	for range jellyfinReadAttempts {

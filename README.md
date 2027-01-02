@@ -138,19 +138,21 @@ A plan only shows what it would change. **Mirror now** reads the servers again a
 
 The **Scheduled Mirror** does the same as Mirror now every day at midnight, after the daily Backup and before the Scheduled Sync. It is off until a User turns it on, and applies every change without asking, so make a plan first. Turning it on only reads the servers, to remember what is watched from then on, and the first run is at the next midnight. A run that couldn't happen, was missed or was cut short is tried again on startup and then every hour. One that only failed some changes isn't, as the next night's run tries those again. The Mirror page shows how the last run went, whichever way it was started.
 
+The **Webhook Mirror** mirrors an Episode soon after it is finished or marked unwatched, when a server sends a [webhook message](#webhooks) about it. It is off until a User turns it on, separately from the Scheduled Mirror, and applies every change without asking. A message only says which Show to look at: that Show is read again on every server in Mirror, and only what the servers say counts. It waits until no message has come for 30 seconds, but at most five minutes, and for any other run to finish. It tries nothing again, and messages waiting when the app stops are lost. Plex sends nothing when an Episode is marked by hand. All of that waits for the next Scheduled Mirror or Mirror now, so turning on both is best. The Mirror page shows the last webhook change that failed until a later run succeeds for that Show.
+
 A file holding several Episodes is one item on Jellyfin and one per Episode on Plex. Marking the Jellyfin item unwatched does the same to each of its Episodes on Plex. The other way round, the Jellyfin item is skipped with a reason until all of them are unwatched. Playing any Episode in the file on a server that is copied from, or restoring one, cancels the unwatch for all of it.
 
-Each plan and run has its own `run_id` on all its log lines. They show what started it, how long each server took to read, and the changes and skips by reason. To also log each Episode changed or skipped, set `LOG_LEVEL=debug` in `.env` and run `docker compose up -d`. These lines then hold show titles, but never tokens, server addresses or file paths.
+Each plan and run has its own `run_id` on all its log lines. They show what started it, how long each server took to read, and the changes and skips by reason. A Webhook Mirror also logs each Episode it changed, and why it left a message alone. To log each Episode changed or skipped in every run, set `LOG_LEVEL=debug` in `.env` and run `docker compose up -d`. Lines about an Episode hold show titles, but never tokens, server addresses or file paths.
 
 ## Webhooks
 
-Plex and Jellyfin can send a message when an Episode is finished, and Jellyfin also when one is marked by hand. Each server's card on the Media Sources page has its own address, the setup steps and when the last message arrived. Nothing acts on these messages yet.
+Plex and Jellyfin can send a message when an Episode is finished, and Jellyfin also when one is marked by hand. Each server's card on the Media Sources page has its own address, the setup steps and when the last message arrived. The Webhook Mirror acts on them, once turned on.
 
 - Plex needs the server owner's Plex Pass. Jellyfin needs its Webhook plugin, which only an administrator can set up.
 - The server must be able to reach `PUBLIC_BASE_URL`. If a login page is in front of the app, let `/api/webhooks/` through.
 - The address is the only thing that protects it, so keep it private, and replace it on the card if it leaks. The app never logs it, but a reverse proxy may, and Jellyfin does when a message fails.
 
-Each message is logged with its `media_source_id`, event and whether it was passed on or why not. `LOG_LEVEL=debug` adds the names of the fields received, never their values.
+Each message is logged with its `media_source_id`, event and whether it was passed on or why not. The `message_id` on those lines is also on the one that says why the Webhook Mirror ignored it, or which `run_id` it waits for. `LOG_LEVEL=debug` adds the names of the fields received, never their values.
 
 ## Backups
 

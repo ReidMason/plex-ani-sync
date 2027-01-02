@@ -38,6 +38,23 @@ type rememberedServer struct {
 	rows  []store.MirrorItem
 }
 
+// isAbout says whether the item was last known to hold an Episode of a Show that was read. One that held others too doesn't count.
+func (o shownIDs) isAbout(item store.MirrorItem) bool {
+	if o == nil {
+		return true
+	}
+	if len(item.WaitingEpisodes) == 0 {
+		return o[item.ShowTVDBID]
+	}
+	episodes, err := waitingEpisodesOf(item)
+	return err == nil && len(episodes) > 0 && !slices.ContainsFunc(episodes, func(e mirror.WaitingEpisode) bool { return !o[e.TVDBID] })
+}
+
+func waitingEpisodesOf(i store.MirrorItem) (episodes []mirror.WaitingEpisode, err error) {
+	err = json.Unmarshal(i.WaitingEpisodes, &episodes)
+	return episodes, err
+}
+
 func (s *rememberedServer) add(item store.MirrorItem) {
 	s.rows = append(s.rows, item)
 	known, isKnown := s.items[item.ItemID]
@@ -144,13 +161,18 @@ func recallFrom(rows []store.MirrorItem, pool mirrorPoolRead, accounts knownAcco
 		i, isRead := readBy[row.MediaSourceID]
 		at := slices.IndexFunc(pool.reads, func(r sourceRead) bool { return r.identity == row.ServerIdentity })
 		isUnowned := at >= 0 && memory.servers[at].isUnowned
+		isAbout := pool.only.isAbout(row)
+		isListed := at >= 0 && !isUnowned && listed[at][row.ItemID]
+		isGoneOrMissing := isRead && !memory.servers[i].isUnowned || at >= 0 && accounts.isAnother(row, pool.reads[at].source.ID) || accounts.isAnother(row, row.MediaSourceID)
 		switch {
+		case !isAbout && !isListed && isGoneOrMissing:
+			continue
 		case isRead && at != i && !memory.servers[i].isUnowned,
 			at >= 0 && accounts.isAnother(row, pool.reads[at].source.ID),
 			accounts.isAnother(row, row.MediaSourceID):
 			memory.gone = append(memory.gone, keyOf(row))
 			continue
-		case at >= 0 && !isUnowned && listed[at][row.ItemID]:
+		case isListed:
 			memory.servers[at].add(row)
 			continue
 		case isRead && !memory.servers[i].isUnowned && row.OutstandingSince != nil:
@@ -167,6 +189,10 @@ func recallFrom(rows []store.MirrorItem, pool mirrorPoolRead, accounts knownAcco
 		}
 		uncompared[n].onlyUndated = uncompared[n].onlyUndated || isUnowned || isRead && memory.servers[i].isUnowned
 		uncompared[n].direction = uncompared[n].direction.With(source.MirrorDirection)
+		if !isAbout {
+			// Whether it is Watched still matters to the others, but not what waits for it.
+			row.WaitingEpisodes = nil
+		}
 		uncompared[n].add(row)
 	}
 	memory.servers = append(memory.servers, uncompared...)
@@ -227,8 +253,8 @@ func rememberedOf(i store.MirrorItem) (mirror.Remembered, error) {
 	if len(i.WaitingEpisodes) == 0 {
 		return out, nil
 	}
-	var episodes []mirror.WaitingEpisode
-	if err := json.Unmarshal(i.WaitingEpisodes, &episodes); err != nil {
+	episodes, err := waitingEpisodesOf(i)
+	if err != nil {
 		return mirror.Remembered{}, err
 	}
 	if i.OutstandingSince == nil {
@@ -263,7 +289,7 @@ func (sy *syncer) remember(ctx context.Context, work mirrorWork, changes []*mirr
 		switch {
 		case server.isUnowned:
 		case i < len(pool.reads):
-			states[i], err = statesRead(pool.reads[i], marked, found, outstanding)
+			states[i], err = statesRead(pool.reads[i], pool.sources[i], marked, found, outstanding)
 		default:
 			states[i] = statesSettled(server, found)
 		}
@@ -321,10 +347,10 @@ func (w mirrorWork) planAfter(marked map[sourceItem]mirror.MarkAs) mirror.Plan {
 // listing is an item as listed in one Library.
 type listing struct{ libraryKey, itemID string }
 
-func statesRead(read sourceRead, marked map[sourceItem]mirror.MarkAs, unwatches map[sourceItem]mirror.Unwatch, outstanding map[sourceItem]mirror.Outstanding) ([]store.MirrorItemState, error) {
+func statesRead(read sourceRead, identified mirror.Source, marked map[sourceItem]mirror.MarkAs, unwatches map[sourceItem]mirror.Unwatch, outstanding map[sourceItem]mirror.Outstanding) ([]store.MirrorItemState, error) {
 	seen := map[listing]bool{}
 	var out []store.MirrorItemState
-	for _, show := range read.shows {
+	for n, show := range read.shows {
 		for _, season := range show.Seasons {
 			for _, e := range season.Episodes {
 				for _, c := range e.Copies {
@@ -334,7 +360,7 @@ func statesRead(read sourceRead, marked map[sourceItem]mirror.MarkAs, unwatches 
 					}
 					seen[at] = true
 					item := sourceItem{read.source.ID, c.ItemID}
-					state := store.MirrorItemState{LibraryKey: show.LibraryKey, ItemID: c.ItemID, Watched: marked[item] == mirror.MarkAsWatched || c.Watched && marked[item] == "", CopiedFrom: read.direction.CanCopyFrom(), AddedAt: c.AddedAt, ReadAt: read.readAt}
+					state := store.MirrorItemState{LibraryKey: show.LibraryKey, ItemID: c.ItemID, Watched: marked[item] == mirror.MarkAsWatched || c.Watched && marked[item] == "", CopiedFrom: read.direction.CanCopyFrom(), AddedAt: c.AddedAt, ReadAt: read.readAt, ShowTVDBID: identified.Shows[n].TVDBID}
 					if u, isUnwatched := unwatches[item]; isUnwatched && !state.Watched && u.Outcome == mirror.UnwatchWaiting {
 						episodes, err := json.Marshal(u.Episodes)
 						if err != nil {

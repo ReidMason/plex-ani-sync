@@ -1,0 +1,132 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/library/metadata/1200/allLeaves",
+    "query": {
+      "includeGuids": "1"
+    },
+    "headers": {
+      "X-Plex-Container-Start": "0",
+      "X-Plex-Container-Size": "200"
+    }
+  },
+  "status": 200,
+  "contentType": "application/json",
+  "body": {
+    "MediaContainer": {
+      "size": 3,
+      "totalSize": 3,
+      "offset": 0,
+      "Metadata": [
+        {
+          "ratingKey": "1203",
+          "key": "/library/metadata/1203",
+          "parentRatingKey": "1202",
+          "grandparentRatingKey": "1200",
+          "guid": "plex://episode/000000000000000000000210",
+          "parentGuid": "plex://season/000000000000000000000202",
+          "grandparentGuid": "plex://show/000000000000000000000201",
+          "type": "episode",
+          "title": "Episode 1",
+          "grandparentKey": "/library/metadata/1200",
+          "parentKey": "/library/metadata/1202",
+          "grandparentTitle": "Show 1",
+          "index": 1,
+          "parentIndex": 1,
+          "addedAt": 1610274030,
+          "Media": [
+            {
+              "id": 2200,
+              "Part": [
+                {
+                  "id": 3200,
+                  "file": "/media/Show 1/Season 01/Show 1 S01E01.mkv"
+                }
+              ]
+            }
+          ],
+          "Guid": [
+            {
+              "id": "tmdb://9000210"
+            },
+            {
+              "id": "tvdb://9000210"
+            }
+          ]
+        },
+        {
+          "ratingKey": "1204",
+          "key": "/library/metadata/1204",
+          "parentRatingKey": "1202",
+          "grandparentRatingKey": "1200",
+          "guid": "plex://episode/000000000000000000000211",
+          "parentGuid": "plex://season/000000000000000000000202",
+          "grandparentGuid": "plex://show/000000000000000000000201",
+          "type": "episode",
+          "title": "Episode 2",
+          "grandparentKey": "/library/metadata/1200",
+          "parentKey": "/library/metadata/1202",
+          "grandparentTitle": "Show 1",
+          "index": 2,
+          "parentIndex": 1,
+          "addedAt": 1610360430,
+          "Media": [
+            {
+              "id": 2201,
+              "Part": [
+                {
+                  "id": 3201,
+                  "file": "/media/Show 1/Season 01/Show 1 S01E02-E03.mkv"
+                }
+              ]
+            }
+          ],
+          "Guid": [
+            {
+              "id": "tmdb://9000211"
+            },
+            {
+              "id": "tvdb://9000211"
+            }
+          ]
+        },
+        {
+          "ratingKey": "1205",
+          "key": "/library/metadata/1205",
+          "parentRatingKey": "1202",
+          "grandparentRatingKey": "1200",
+          "guid": "plex://episode/000000000000000000000212",
+          "parentGuid": "plex://season/000000000000000000000202",
+          "grandparentGuid": "plex://show/000000000000000000000201",
+          "type": "episode",
+          "title": "Episode 3",
+          "grandparentKey": "/library/metadata/1200",
+          "parentKey": "/library/metadata/1202",
+          "grandparentTitle": "Show 1",
+          "index": 3,
+          "parentIndex": 1,
+          "addedAt": 1610446830,
+          "Media": [
+            {
+              "id": 2202,
+              "Part": [
+                {
+                  "id": 3202,
+                  "file": "/media/Show 1/Season 01/Show 1 S01E02-E03.mkv"
+                }
+              ]
+            }
+          ],
+          "Guid": [
+            {
+              "id": "tmdb://9000212"
+            },
+            {
+              "id": "tvdb://9000212"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

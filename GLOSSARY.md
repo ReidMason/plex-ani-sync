@@ -82,8 +82,12 @@ _Avoid_: Sync Plan
 A Mirror the project makes for a User every day at midnight, once enabled, after the Daily Backup and before the Scheduled Sync. It applies every change unattended, like one the User starts, and leaves the Mirror Plan alone. Turning it on changes no Media Source, but remembers what is Watched, so that an Unwatch before the first run is noticed. One that couldn't happen or was cut short is tried again every hour; one that only missed an Unavailable Media Source, or failed some changes, counts as done. A User who enabled it after the most recent midnight waits for the next.
 _Avoid_: Auto mirror, background mirror
 
+**Webhook Mirror**:
+A Mirror of only the Shows that messages to a Webhook Address are about, once enabled, which is separate from enabling the Scheduled Mirror. It reads those Shows from every Media Source in Mirror once no message has come for 30 seconds, or five minutes after the first, and applies every change unattended. It leaves the Mirror Plan, the last run and what is remembered of other Shows alone, and never tries a change again: that is left to the next Mirror of everything. The last change that failed is shown until a later Mirror succeeds for its Show. Turning it on remembers what is Watched, as for the Scheduled Mirror.
+_Avoid_: Instant mirror, live mirror, webhook sync
+
 **Mirror Record**:
-A permanent note of one attempt to mark an Episode as played or unwatched on a Media Source: which User, Episode and server, which of the two, whether a Scheduled Mirror or the User started it, whether it worked, and for a play the play date the server then showed and the real one, if known. Kept after the Media Source is removed, so a date Mirror created is never taken for a real one. The User doesn't approve what a Mirror changes, so this is where they can review it. A Restore keeps the same note of each Episode it marks, saying that it was a Restore.
+A permanent note of one attempt to mark an Episode as played or unwatched on a Media Source: which User, Episode and server, which of the two, whether a Scheduled Mirror, a Webhook Mirror or the User started it, whether it worked, and for a play the play date the server then showed and the real one, if known. Kept after the Media Source is removed, so a date Mirror created is never taken for a real one. The User doesn't approve what a Mirror changes, so this is where they can review it. A Restore keeps the same note of each Episode it marks, saying that it was a Restore.
 _Avoid_: Audit Record (that is a change on a Tracker)
 
 **False Play**:

@@ -1,0 +1,83 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/Items",
+    "query": {
+      "userId": "00000000000000000000000000000002",
+      "recursive": "true",
+      "enableUserData": "true",
+      "isMissing": "false",
+      "fields": "ProviderIds",
+      "parentId": "00000000000000000000000000000007",
+      "includeItemTypes": "Series"
+    }
+  },
+  "status": 200,
+  "contentType": "application/json; charset=utf-8",
+  "body": {
+    "Items": [
+      {
+        "Name": "Example Show",
+        "ServerId": "00000000000000000000000000000001",
+        "Id": "00000000000000000000000000000052",
+        "ProductionYear": 2020,
+        "ProviderIds": {
+          "Tvdb": "9000001"
+        },
+        "IsFolder": true,
+        "Type": "Series",
+        "UserData": {
+          "PlayedPercentage": 0,
+          "UnplayedItemCount": 3,
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 0,
+          "IsFavorite": false,
+          "Played": false,
+          "ItemId": "00000000000000000000000000000052"
+        },
+        "LocationType": "FileSystem"
+      },
+      {
+        "Name": "Other Show",
+        "ServerId": "00000000000000000000000000000001",
+        "Id": "00000000000000000000000000000056",
+        "ProductionYear": 2021,
+        "ProviderIds": {
+          "Tvdb": "9000002"
+        },
+        "IsFolder": true,
+        "Type": "Series",
+        "UserData": {
+          "PlayedPercentage": 0,
+          "UnplayedItemCount": 1,
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 0,
+          "IsFavorite": false,
+          "Played": false,
+          "ItemId": "00000000000000000000000000000056"
+        },
+        "LocationType": "FileSystem"
+      },
+      {
+        "Name": "Plain Show",
+        "ServerId": "00000000000000000000000000000001",
+        "Id": "00000000000000000000000000000057",
+        "ProviderIds": {},
+        "IsFolder": true,
+        "Type": "Series",
+        "UserData": {
+          "PlayedPercentage": 0,
+          "UnplayedItemCount": 1,
+          "PlaybackPositionTicks": 0,
+          "PlayCount": 0,
+          "IsFavorite": false,
+          "Played": false,
+          "ItemId": "00000000000000000000000000000057"
+        },
+        "LocationType": "FileSystem"
+      }
+    ],
+    "TotalRecordCount": 3,
+    "StartIndex": 0
+  }
+}

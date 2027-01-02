@@ -152,6 +152,21 @@ type ScheduledMirror struct {
 	NeedsStartingPoint bool
 }
 
+// WebhookFailure is the last change from a webhook message that failed.
+type WebhookFailure struct {
+	Failure  []byte
+	FailedAt time.Time
+}
+
+// WebhookMirror is one User's setting.
+type WebhookMirror struct {
+	Enabled bool
+	// EnabledAt is nil while it is off.
+	EnabledAt *time.Time
+	// NeedsStartingPoint is as for a ScheduledMirror.
+	NeedsStartingPoint bool
+}
+
 type SyncPlan struct {
 	Plan       []byte
 	ComputedAt time.Time
@@ -235,6 +250,8 @@ type MirrorItemState struct {
 	WaitingEpisodes []byte
 	// OutstandingSince is when an Episode unwatched elsewhere was last seen Watched there, if this item still shows an earlier play of it.
 	OutstandingSince *time.Time
+	// ShowTVDBID is 0 when the Show had none, or the item was remembered before this was kept.
+	ShowTVDBID int64
 }
 
 // RestorePlan is sealed, as it can hold private notes.
@@ -264,7 +281,7 @@ type MirrorRecord struct {
 	ID        int64
 	UserID    int64
 	WrittenBy MirrorWriter
-	// Trigger is what started it, "manual" or "scheduled".
+	// Trigger is what started it, "manual", "scheduled" or "webhook".
 	Trigger         string
 	MarkedAs        MarkedAs
 	AttemptedAt     time.Time
@@ -474,7 +491,18 @@ type Store interface {
 	// FinishStartingPoint does nothing when the setting was turned on again since enabledAt.
 	FinishStartingPoint(ctx context.Context, userID int64, enabledAt time.Time) error
 	MarkScheduledMirrorSucceeded(ctx context.Context, userID int64, at time.Time) error
-	// ListUsersWithDailyWork returns the IDs of Users with daily Backups, the Scheduled Mirror or the Scheduled Sync switched on.
+	// WebhookMirror returns ErrNotFound when the User has never turned it on or off.
+	WebhookMirror(ctx context.Context, userID int64) (WebhookMirror, error)
+	// SetWebhookMirror says the same as SetScheduledMirror.
+	SetWebhookMirror(ctx context.Context, userID int64, enabled bool, now time.Time) (needsStartingPoint bool, err error)
+	// FinishWebhookStartingPoint does for the Webhook Mirror what FinishStartingPoint does for the Scheduled Mirror.
+	FinishWebhookStartingPoint(ctx context.Context, userID int64, enabledAt time.Time) error
+	// SaveWebhookFailure replaces the user's earlier one.
+	SaveWebhookFailure(ctx context.Context, userID int64, f WebhookFailure) error
+	// WebhookFailure returns ErrNotFound when there is none.
+	WebhookFailure(ctx context.Context, userID int64) (WebhookFailure, error)
+	DeleteWebhookFailure(ctx context.Context, userID int64) error
+	// ListUsersWithDailyWork returns the IDs of Users with daily Backups, the Scheduled Mirror or the Scheduled Sync switched on, or a Webhook Mirror still without its starting point.
 	ListUsersWithDailyWork(ctx context.Context) ([]int64, error)
 	// EnabledSchedule returns ErrNotFound when the User's schedule is off or they have no Tracker.
 	EnabledSchedule(ctx context.Context, userID int64) (EnabledSchedule, error)

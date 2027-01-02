@@ -11,6 +11,14 @@ Recorded from a throwaway Jellyfin 12.4.0 server with the TheTVDB plugin, for th
 - While Quick Connect is turned off, every secret gets the `quick_connect_*_disabled` answers. Codes given out before work again once it is turned back on.
 - Libraries a user hid from their home screen are missing from `/UserViews` unless `includeHidden=true`.
 
+## One Show
+
+`one_show_*` were recorded from a sixth throwaway 12.4.0 server, which had no internet access, with made-up Shows named after a TheTVDB ID. `Example Show` is split over two folders of the Library, and a third copy is in another Library.
+
+- With a Show as `parentId`, Jellyfin returns the Episodes of every copy of it in the same Library, for the listed copy and for the others. It never gave those in the other Library.
+- `ids` finds an unlisted copy by its ID. `parentId` has no effect along with it, so it doesn't say which Library the copy is in.
+- An unknown `parentId` gets 400 with a text body.
+
 ## Marking an Episode as played
 
 `mark_played_*` were recorded from a second throwaway 12.4.0 server without the TheTVDB plugin. Each has a `*_state` file with the Episode read back straight afterwards. The three for an already played Episode are in order: `mark_played_no_date`, `mark_played_again_no_date`, `mark_played_again_past_date`.

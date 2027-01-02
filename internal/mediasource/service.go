@@ -262,6 +262,12 @@ type OpenSource interface {
 	ShowsWithFiles(ctx context.Context, libraryKey string) ([]media.Show, error)
 	// DetailedShows is Shows with the Details of every Copy, for a Backup.
 	DetailedShows(ctx context.Context, libraryKey string) ([]media.Show, error)
+	// ListShows is Shows without their Seasons, and with the ID of each.
+	ListShows(ctx context.Context, libraryKey string) ([]media.Show, error)
+	// UnlistedShow finds a Show by its ID that ListShows left out as another copy of one it has. It can also return media.ErrItemGone.
+	UnlistedShow(ctx context.Context, showID string) (media.Show, error)
+	// ShowWithFiles reads what ShowsWithFiles has for one Show that ListShows gave, including the copies it left out.
+	ShowWithFiles(ctx context.Context, listed media.Show) ([]media.Show, error)
 	// PlayState can also return media.ErrItemGone.
 	PlayState(ctx context.Context, itemID string) (media.PlayState, error)
 	// MarkPlayed returns the play date the server then shows, which can differ from playedAt, and repeating it can raise the play count.

@@ -106,6 +106,7 @@ type MirrorItem struct {
 	UnwatchedSince   pgtype.Timestamptz
 	WaitingEpisodes  []byte
 	OutstandingSince pgtype.Timestamptz
+	ShowTvdbID       pgtype.Int8
 }
 
 type MirrorLibrary struct {
@@ -230,4 +231,17 @@ type WebhookAddress struct {
 	AddressHash      []byte
 	AddressEncrypted []byte
 	LastMessageAt    pgtype.Timestamptz
+}
+
+type WebhookMirror struct {
+	UserID             int64
+	Enabled            bool
+	EnabledAt          pgtype.Timestamptz
+	NeedsStartingPoint bool
+}
+
+type WebhookMirrorFailure struct {
+	UserID   int64
+	Failure  []byte
+	FailedAt pgtype.Timestamptz
 }

@@ -558,7 +558,7 @@ export function useLastMirrorRun() {
 }
 
 interface ActiveMirror {
-  /** A starting point only reads the servers, once the scheduled mirror is turned on. */
+  /** A starting point only reads the servers, once the scheduled or webhook mirror is turned on. */
   kind: "plan" | "mirror" | "starting_point";
   startedAt: string;
 }
@@ -591,6 +591,36 @@ export function useScheduledMirror() {
 
 export async function setScheduledMirror(enabled: boolean): Promise<void> {
   await request("/api/mirror/schedule", { method: "PUT", body: { enabled }, failure: "Saving failed" });
+}
+
+export function useWebhookMirror() {
+  return useQuery({
+    queryKey: ["mirror-webhooks"],
+    queryFn: (): Promise<{ enabled: boolean }> => requestJSON("/api/mirror/webhooks", { failure: "Could not check whether the webhook mirror is on" }),
+  });
+}
+
+/** The last change from a webhook message that failed, until a later run succeeds for its show. */
+export interface WebhookFailure {
+  /** Empty, with no episode, when the server that sent the message couldn't be read. */
+  showTitle: string;
+  episode: MirrorEpisode | null;
+  markAs?: MirrorPlanEpisode["markAs"];
+  mediaSource: MediaSource;
+  reason: string;
+  failedAt: string;
+}
+
+export function useWebhookFailure() {
+  return useQuery({
+    queryKey: ["mirror-webhook-failure"],
+    queryFn: (): Promise<WebhookFailure | null> =>
+      requestJSON("/api/mirror/webhooks/last-failure", { failure: "Could not load the last webhook change that failed" }),
+  });
+}
+
+export async function setWebhookMirror(enabled: boolean): Promise<void> {
+  await request("/api/mirror/webhooks", { method: "PUT", body: { enabled }, failure: "Saving failed" });
 }
 
 const mirrorErrors: Record<string, string> = {
@@ -634,7 +664,7 @@ export function mirrorNow(): Promise<MirrorRun> {
 export interface MirrorRecord {
   id: number;
   writtenBy: "mirror" | "restore";
-  trigger: "manual" | "scheduled";
+  trigger: "manual" | "scheduled" | "webhook";
   markedAs: "watched" | "unwatched";
   attemptedAt: string;
   showTitle: string;

@@ -596,6 +596,108 @@ describe("Mirror page", () => {
     });
   });
 
+  describe("webhook mirror", () => {
+    const waiting = /Missed messages, failed changes and episodes marked by hand on Plex wait until you use Mirror now/;
+
+    it("is off at first and says every change is applied without asking", async () => {
+      await openMirror();
+
+      expect(await screen.findByRole("switch", { name: "Enable webhook mirror" })).not.toBeChecked();
+      expect(within(screen.getByRole("region", { name: "Webhook mirror" })).getByText(/Every change is applied without asking/)).toBeVisible();
+      expect(screen.queryByText(waiting)).not.toBeInTheDocument();
+    });
+
+    it("can be turned on alone, and then says what waits and suggests the scheduled mirror too", async () => {
+      let enabled = false;
+      const { user, api } = await openMirror({
+        "GET /api/mirror/webhooks": () => ({ enabled }),
+        "PUT /api/mirror/webhooks": () => {
+          enabled = true;
+          return { status: 200 };
+        },
+      });
+
+      await user.click(await screen.findByRole("switch", { name: "Enable webhook mirror" }));
+
+      expect(await screen.findByText(waiting)).toHaveTextContent("Turn on the scheduled mirror too");
+      expect(screen.getByRole("switch", { name: "Enable webhook mirror" })).toBeChecked();
+      expect(screen.getByRole("switch", { name: "Enable scheduled mirror" })).not.toBeChecked();
+      expect(await api.requestsTo("PUT", "/api/mirror/webhooks")[0].json()).toEqual({ enabled: true });
+      expect(api.requestsTo("PUT", "/api/mirror/schedule")).toHaveLength(0);
+    });
+
+    it("says nothing waits for Mirror now when both are on", async () => {
+      await openMirror({
+        "GET /api/mirror/webhooks": { enabled: true },
+        "GET /api/mirror/schedule": { enabled: true, timezone: "UTC", willRetry: false },
+      });
+
+      await waitFor(() => expect(screen.getByRole("switch", { name: "Enable webhook mirror" })).toBeChecked());
+      await waitFor(() => expect(screen.getByRole("switch", { name: "Enable scheduled mirror" })).toBeChecked());
+      expect(screen.queryByText(waiting)).not.toBeInTheDocument();
+    });
+
+    it("says so when it can't be saved, and stays off", async () => {
+      const { user } = await openMirror({ "PUT /api/mirror/webhooks": { status: 500 } });
+
+      await user.click(await screen.findByRole("switch", { name: "Enable webhook mirror" }));
+
+      expect(await screen.findByText(/^Saving failed/)).toBeVisible();
+      expect(screen.getByRole("switch", { name: "Enable webhook mirror" })).not.toBeChecked();
+    });
+  });
+
+  describe("last webhook change that failed", () => {
+    const failure = {
+      showTitle: "Frieren",
+      episode: episode(1, 2, "It Didn't Have to Be Magic"),
+      markAs: "unwatched",
+      mediaSource: jellyfin,
+      reason: "Not tried, because the server could not be backed up first",
+      failedAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
+    };
+    const shown = async () => within((await screen.findByRole("heading", { name: "Last change that failed" })).closest("section")!);
+
+    it("shows the show, episode, server, reason and time, even when the webhook mirror is off", async () => {
+      await openMirror({ "GET /api/mirror/webhooks/last-failure": failure });
+
+      const section = await shown();
+      expect(section.getByText(/^Frieren/)).toHaveTextContent("Frieren · Season 1, episode 2: It Didn't Have to Be Magic Mark unwatched");
+      expect(section.getByText(failure.reason)).toBeVisible();
+      expect(section.getByText(/jellyfin\.local/)).toHaveTextContent("http://jellyfin.local:8096 · 2 hours ago");
+      expect(screen.getByRole("switch", { name: "Enable webhook mirror" })).not.toBeChecked();
+    });
+
+    it("says so when the show isn't known", async () => {
+      await openMirror({ "GET /api/mirror/webhooks/last-failure": { ...failure, showTitle: "", episode: null, markAs: undefined } });
+
+      expect((await shown()).getByText("A show")).toBeVisible();
+    });
+
+    it("shows nothing when there has been none", async () => {
+      await openMirror();
+      await screen.findByRole("switch", { name: "Enable webhook mirror" });
+
+      expect(screen.queryByText("Last change that failed")).not.toBeInTheDocument();
+    });
+
+    it("goes once Mirror now succeeds", async () => {
+      let isFixed = false;
+      const { user } = await openMirror({
+        "GET /api/mirror/webhooks/last-failure": () => (isFixed ? null : failure),
+        "POST /api/mirror/run": () => {
+          isFixed = true;
+          return lastRun;
+        },
+      });
+      await shown();
+
+      await user.click(screen.getByRole("button", { name: "Mirror now" }));
+
+      await waitFor(() => expect(screen.queryByText("Last change that failed")).not.toBeInTheDocument());
+    });
+  });
+
   describe("scheduled mirror", () => {
     const midnight = new Date(Date.now() + 5 * 60 * 60 * 1000).toISOString();
 

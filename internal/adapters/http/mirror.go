@@ -82,3 +82,27 @@ func (h *handlers) setScheduledMirror(w http.ResponseWriter, r *http.Request, s 
 		h.noContent(w, h.Sync.SetScheduledMirror(r.Context(), s.UserID, enabled))
 	}
 }
+
+func (h *handlers) webhookMirror(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
+	setting, err := h.Sync.WebhookMirror(r.Context(), s.UserID)
+	if err != nil {
+		internalError(w, h.Logger, err)
+		return
+	}
+	writeJSON(w, setting)
+}
+
+func (h *handlers) setWebhookMirror(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
+	if enabled, ok := decodeSwitch(w, r); ok {
+		h.noContent(w, h.Sync.SetWebhookMirror(r.Context(), s.UserID, enabled))
+	}
+}
+
+func (h *handlers) lastWebhookFailure(w http.ResponseWriter, r *http.Request, s store.SessionUser) {
+	failure, err := h.Sync.LastWebhookFailure(r.Context(), s.UserID)
+	if err != nil {
+		internalError(w, h.Logger, err)
+		return
+	}
+	writeJSON(w, failure)
+}

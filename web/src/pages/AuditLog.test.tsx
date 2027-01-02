@@ -169,6 +169,13 @@ describe("media server changes", () => {
     expect(rows.map((row) => within(row).getAllByRole("cell")[1].textContent)).toEqual(["Frieren · Scheduled", "Frieren · Restore", "Bleach · Manual"]);
   });
 
+  it("says which came from a webhook", async () => {
+    await openMirrorRecords([{ ...mirrorRecords[0], trigger: "webhook" }]);
+
+    const [, row] = within(await screen.findByRole("table", { name: "Media server changes" })).getAllByRole("row");
+    expect(within(row).getAllByRole("cell")[1]).toHaveTextContent("Frieren · Webhook");
+  });
+
   it("says which episodes were marked as unwatched", async () => {
     await openMirrorRecords([mirrorRecords[0], { ...mirrorRecords[1], markedAs: "unwatched" }]);
 
