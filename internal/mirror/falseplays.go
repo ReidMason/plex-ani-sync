@@ -7,7 +7,7 @@ import (
 	"github.com/ReidMason/plex-ani-sync/internal/media"
 )
 
-// A mark the server didn't confirm can have been carried out late, or by a clock that is off. An Episode started after it takes longer than this to play.
+// A mark the server didn't confirm can have been carried out late, or by a clock that is off. An Episode started there after it takes longer than this to play.
 const undatedTolerance = 10 * time.Minute
 
 // FalsePlay is a play a Mirror or a Restore put on a server. ShownPlayedAt is nil when its date couldn't be read back, and then it may not exist.
@@ -110,7 +110,7 @@ func (f FalsePlays) find(c readCopy) (realPlayedAt *time.Time, found bool) {
 	}
 	if best == unrelated {
 		for _, p := range f.undated {
-			if c.LastWatchedAt.Sub(p.AttemptedAt).Abs() <= undatedTolerance {
+			if p.mayBeOn(c.serverIdentity) && c.LastWatchedAt.Sub(p.AttemptedAt).Abs() <= undatedTolerance {
 				consider(p)
 			}
 		}
@@ -121,11 +121,15 @@ func (f FalsePlays) find(c readCopy) (realPlayedAt *time.Time, found bool) {
 	return realPlayedAt, best != unrelated
 }
 
+// mayBeOn is also true when either server isn't known.
+func (p FalsePlay) mayBeOn(serverIdentity string) bool {
+	return p.ServerIdentity == serverIdentity || p.ServerIdentity == "" || serverIdentity == ""
+}
+
 func (p FalsePlay) likenessTo(c readCopy) likeness {
 	isSameServer := p.ServerIdentity != "" && p.ServerIdentity == c.serverIdentity
-	isUnknownServer := p.ServerIdentity == "" || c.serverIdentity == ""
 	// Item IDs repeat across servers.
-	isSameItem := p.ItemID == c.ItemID && (isSameServer || isUnknownServer)
+	isSameItem := p.ItemID == c.ItemID && p.mayBeOn(c.serverIdentity)
 	isSameShow := p.TVDBID == c.tvdbID
 	if p.TVDBID == 0 || c.tvdbID == 0 {
 		isSameShow = isSameItem && isSameServer
